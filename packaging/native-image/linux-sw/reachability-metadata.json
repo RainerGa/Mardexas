@@ -3995,9 +3995,6 @@
   ],
   "resources": [
     {
-      "bundle": "com.gluonhq.richtextarea.rich-text-area"
-    },
-    {
       "bundle": "com.sun.javafx.tk.quantum.QuantumMessagesBundle"
     },
     {
@@ -4008,9 +4005,6 @@
     },
     {
       "bundle": "com/sun/javafx/scene/control/skin/resources/controls"
-    },
-    {
-      "bundle": "de.richmarkdown.i18n.messages"
     },
     {
       "bundle": "sun.awt.resources.awt"
@@ -4032,28 +4026,6 @@
     },
     {
       "glob": "META-INF/services/javax.print.PrintServiceLookup"
-    },
-    {
-      "module": "com.gluonhq.richtextarea",
-      "glob": "com/gluonhq/richtextarea/rich-text-area.css"
-    },
-    {
-      "module": "com.gluonhq.richtextarea",
-      "glob": "com/gluonhq/richtextarea/rich-text-area.properties"
-    },
-    {
-      "module": "com.gluonhq.richtextarea",
-      "glob": "com/gluonhq/richtextarea/rich-text-area_de.properties"
-    },
-    {
-      "glob": "com/gluonhq/richtextarea/rich-text-area_de.properties"
-    },
-    {
-      "module": "com.gluonhq.richtextarea",
-      "glob": "com/gluonhq/richtextarea/rich-text-area_de_DE.properties"
-    },
-    {
-      "glob": "com/gluonhq/richtextarea/rich-text-area_de_DE.properties"
     },
     {
       "module": "javafx.graphics",
@@ -4120,21 +4092,6 @@
     {
       "module": "java.desktop",
       "glob": "com/sun/swing/internal/plaf/metal/resources/metal_de_DE.properties"
-    },
-    {
-      "module": "RichMarkDownEditor",
-      "glob": "de/richmarkdown/i18n/messages.properties"
-    },
-    {
-      "glob": "de/richmarkdown/i18n/messages.properties"
-    },
-    {
-      "module": "RichMarkDownEditor",
-      "glob": "de/richmarkdown/i18n/messages_de.properties"
-    },
-    {
-      "module": "RichMarkDownEditor",
-      "glob": "de/richmarkdown/ui/app.css"
     },
     {
       "module": "java.base",

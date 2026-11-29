@@ -67,6 +67,96 @@ class EditorIntegrationTest {
         return null;
     }
 
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory;
+
+    @Test void hostVisibilityHidesEveryPresentationAndRestoresIndependently() throws Exception {
+        EditorPane pane = mount(EditorPane.Presentation.RIBBON, "chapter");
+        var ids = List.of("menu.new", "menu.open", "menu.newFromTemplate", "menu.openReadOnly");
+        FxTestUtil.runAndWait(() -> {
+            ids.forEach(id -> pane.getCommands().setVisible(id, false));
+            I18n.setCurrentLanguage("de");
+            pane.getCommands().refresh();
+            for (String id : ids) {
+                assertFalse(pane.getCommands().get(id).isVisible());
+                assertFalse(item(pane.menuSource(), id).isVisible());
+                assertNull(item(pane.menuSource(), id).getAccelerator());
+                assertFalse(pane.getCommands().execute(id));
+            }
+            var tabs = (TabPane) pane.lookup(".tab-pane");
+            tabs.getSelectionModel().select(tabs.getTabs().stream().filter(t -> "ribbon-tab-file".equals(t.getId())).findFirst().orElseThrow());
+        });
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            assertFalse(pane.lookup("#ribbon-group-files").isVisible());
+            assertFalse(pane.lookup("#ribbon-group-files").isManaged());
+            var other = pane(EditorPane.Presentation.CLASSIC);
+            assertTrue(other.getCommands().get("menu.new").isVisible());
+            ids.forEach(id -> pane.getCommands().setVisible(id, true));
+            assertTrue(pane.getCommands().get("menu.new").isVisible());
+            assertNotNull(item(pane.menuSource(), "menu.new").getAccelerator());
+        });
+    }
+
+    @Test void hiddenFileShortcutsReachHostExactlyOnce() throws Exception {
+        EditorPane pane = mount(EditorPane.Presentation.RIBBON, "chapter");
+        FxTestUtil.runAndWait(() -> {
+            var calls = new AtomicInteger();
+            pane.getCommands().setHandler("menu.new", () -> fail("Editor new must stay hidden"));
+            pane.getCommands().setHandler("menu.open", () -> fail("Editor open must stay hidden"));
+            pane.getCommands().setVisible("menu.new", false);
+            pane.getCommands().setVisible("menu.open", false);
+            pane.addEventHandler(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
+                if (event.isShortcutDown()) { calls.incrementAndGet(); event.consume(); }
+            });
+            for (var key : List.of(javafx.scene.input.KeyCode.N, javafx.scene.input.KeyCode.O)) {
+                javafx.event.Event.fireEvent(pane.getEditor().getControl(), new javafx.scene.input.KeyEvent(
+                    javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", key, false, true, false, false));
+            }
+            assertEquals(2, calls.get());
+            pane.close();
+            assertThrows(IllegalStateException.class, () -> pane.getCommands().setVisible("menu.new", true));
+        });
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "paragraph", "- item", "# Heading", "| A | B |\n| --- | --- |\n| 1 | 2 |", "```java\nint a;\n```", "![image](image.png)"})
+    void appendOutsideLastBlockPreservesContentAndOneUndo(String initial) throws Exception {
+        if (initial.contains("image.png")) {
+            var image = directory.resolve("image.png");
+            java.nio.file.Files.write(image, java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII="));
+            initial = initial.replace("image.png", image.toUri().toString());
+        }
+        EditorPane pane = mount(EditorPane.Presentation.RIBBON, initial);
+        String before = FxTestUtil.callAndWait(() -> pane.getEditor().getMarkdownSource());
+        FxTestUtil.runAndWait(() -> new de.richmarkdown.features.editing.EditingCommands(pane.getEditor())
+                .appendMarkdown("## Added\n\n**Unicode ä 😀**"));
+        GuiTestSupport.pulses();
+        String after = FxTestUtil.callAndWait(() -> pane.getEditor().getMarkdownSource());
+        assertTrue(after.contains("## Added")); assertTrue(after.contains("**Unicode ä 😀**"));
+        if (initial.isEmpty()) assertTrue(after.startsWith("## Added"));
+        FxTestUtil.runAndWait(() -> pane.getCommands().execute("menu.undo")); GuiTestSupport.pulses();
+        assertEquals(before, FxTestUtil.callAndWait(() -> pane.getEditor().getMarkdownSource()));
+        FxTestUtil.runAndWait(() -> pane.getCommands().execute("menu.redo")); GuiTestSupport.pulses();
+        assertEquals(after, FxTestUtil.callAndWait(() -> pane.getEditor().getMarkdownSource()));
+    }
+
+    @Test void exportKeepsAssociationAndDirtyEvenWhenPaneCloses() throws Exception {
+        EditorPane pane = mount(EditorPane.Presentation.RIBBON, "original");
+        var file = directory.resolve("original.md").toFile();
+        FxTestUtil.callAndWait(() -> pane.getEditor().saveAsync(file)).get(20, java.util.concurrent.TimeUnit.SECONDS);
+        var copy = directory.resolve("copy.md").toFile();
+        var future = FxTestUtil.callAndWait(() -> {
+            new de.richmarkdown.features.editing.EditingCommands(pane.getEditor()).appendMarkdown("**copy**");
+            var editor = pane.getEditor();
+            assertThrows(IllegalArgumentException.class, () -> editor.exportMarkdownAsync(file));
+            var result = editor.exportMarkdownAsync(copy);
+            assertTrue(editor.isModified()); assertEquals(file, editor.getCurrentFile().orElseThrow());
+            pane.close(); return result;
+        });
+        future.get(20, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(java.nio.file.Files.readString(copy.toPath()).contains("**copy**"));
+    }
+
     @ParameterizedTest @EnumSource(EditorPane.Presentation.class)
     void everyPresentationRendersAndPreservesDocumentHistoryAcrossSwitches(EditorPane.Presentation mode) throws Exception {
         EditorPane pane = mount(mode, "alpha beta"); select(pane, 0, 5);
@@ -88,6 +178,39 @@ class EditorIntegrationTest {
         FxTestUtil.runAndWait(() -> assertTrue(pane.getCommands().execute("menu.undo"))); GuiTestSupport.pulses();
         FxTestUtil.runAndWait(() -> assertEquals("alpha beta", pane.getEditor().getMarkdownSource().strip()));
     }
+    @Test void exportsKeepSnapshotsImageBasesAndOrderedWritesWithoutCleaningEdits() throws Exception {
+        var image = directory.resolve("image.png");
+        java.nio.file.Files.write(image, java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII="));
+        var pane = mount(EditorPane.Presentation.RIBBON, "# Source\n\n![image](" + image.toUri() + ")");
+        var editor = FxTestUtil.callAndWait(pane::getEditor);
+        var original = directory.resolve("source.md");
+        FxTestUtil.callAndWait(() -> editor.saveAsync(original.toFile())).get(20, java.util.concurrent.TimeUnit.SECONDS);
+        var copies = java.nio.file.Files.createDirectory(directory.resolve("copies"));
+        var first = copies.resolve("first.md"); var latest = copies.resolve("latest.md");
+        var operations = FxTestUtil.callAndWait(() -> {
+            var one = editor.exportMarkdownAsync(first.toFile());
+            var two = editor.exportMarkdownAsync(latest.toFile());
+            new de.richmarkdown.features.editing.EditingCommands(editor).appendMarkdown("**Later edit**");
+            var selection = editor.getControl().getSelection();
+            var three = editor.exportMarkdownAsync(latest.toFile());
+            assertEquals(selection, editor.getControl().getSelection());
+            return java.util.concurrent.CompletableFuture.allOf(one, two, three);
+        });
+        operations.get(20, java.util.concurrent.TimeUnit.SECONDS);
+        assertFalse(java.nio.file.Files.readString(first).contains("Later edit"));
+        assertTrue(java.nio.file.Files.readString(latest).contains("**Later edit**"));
+        assertTrue(java.nio.file.Files.readString(first).contains("../image.png"));
+        assertFalse(java.nio.file.Files.readString(original).contains("Later edit"));
+        var failed = FxTestUtil.callAndWait(() -> editor.exportMarkdownAsync(copies.toFile()));
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> failed.get(20, java.util.concurrent.TimeUnit.SECONDS));
+        FxTestUtil.runAndWait(() -> {
+            assertTrue(editor.isModified()); assertEquals(original.toFile(), editor.getCurrentFile().orElseThrow());
+            assertTrue(pane.getCommands().execute("menu.undo"));
+        });
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> assertFalse(editor.getMarkdownSource().contains("Later edit")));
+    }
+
     @Test void hostMenusFollowActiveDocumentAndPreserveHostItems() throws Exception {
         EditorPane left = paneOnFx(), right = paneOnFx();
         MenuBar bar = new MenuBar();

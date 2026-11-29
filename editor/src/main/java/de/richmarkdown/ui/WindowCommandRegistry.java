@@ -18,6 +18,9 @@ public final class WindowCommandRegistry implements AutoCloseable {
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     private final Map<String, Runnable> handlers = new HashMap<>();
     private final Set<String> blocked = new HashSet<>();
+    private record HiddenState(boolean visible, javafx.scene.input.KeyCombination shortcut) { }
+    private final Map<String, HiddenState> hidden = new HashMap<>();
+    private final Map<SeparatorMenuItem, Boolean> separators = new LinkedHashMap<>();
     private java.util.function.Consumer<RuntimeException> errorHandler;
     private final List<Runnable> removers = new ArrayList<>();
     private final InvalidationListener listener = observable -> schedule();
@@ -52,7 +55,10 @@ public final class WindowCommandRegistry implements AutoCloseable {
         if (item instanceof Menu menu) {
             var explanation = javafx.beans.binding.Bindings.createStringBinding(() -> menu.getText().replace("_", ""), menu.textProperty());
             installTooltip(menu, explanation);
-            for (MenuItem child : menu.getItems()) if (!(child instanceof SeparatorMenuItem)) collect(child);
+            for (MenuItem child : menu.getItems()) {
+                if (child instanceof SeparatorMenuItem separator) separators.put(separator, separator.isVisible());
+                else collect(child);
+            }
             return;
         }
         EditorCommand command = new EditorCommand(item.getId(), item.getText().replace("_", ""),
@@ -92,6 +98,11 @@ public final class WindowCommandRegistry implements AutoCloseable {
         if (closed || refreshing) return;
         refreshing = true;
         try {
+            separators.forEach(MenuItem::setVisible);
+            // Restore source state before contextual refresh; host suppression is applied afterwards.
+            hidden.forEach((id, state) -> {
+                var item = require(id).item(); item.setVisible(state.visible()); item.setAccelerator(state.shortcut());
+            });
             for (Menu menu : menuBar.getMenus()) refreshContext(menu);
             var selectionStyles = selectionStyles();
             for (Entry entry : entries.values()) {
@@ -104,9 +115,27 @@ public final class WindowCommandRegistry implements AutoCloseable {
                 if (FORMAT_TOGGLES.contains(entry.command().id())) selected = formatSelected(entry.command().id(), selectionStyles);
                 entry.command().presentation(entry.item().getText().replace("_", ""),
                         Objects.toString(entry.item().getProperties().get("command.description"), entry.item().getText().replace("_", "")));
-                entry.command().update(available && visible && !blocked.contains(entry.command().id()), visible, selected, entry.item().getAccelerator());
+                String id = entry.command().id();
+                if (hidden.containsKey(id)) {
+                    hidden.put(id, new HiddenState(entry.item().isVisible(), entry.item().getAccelerator()));
+                    entry.item().setVisible(false); entry.item().setAccelerator(null); visible = false;
+                }
+                entry.command().update(available && visible && !blocked.contains(id), visible, selected, entry.item().getAccelerator());
             }
+            for (Menu menu : menuBar.getMenus()) pruneSeparators(menu);
         } finally { refreshing = false; }
+    }
+    private static void pruneSeparators(Menu menu) {
+        SeparatorMenuItem last = null; boolean content = false;
+        for (MenuItem item : menu.getItems()) {
+            if (item instanceof Menu nested) pruneSeparators(nested);
+            if (!item.isVisible()) continue;
+            if (item instanceof SeparatorMenuItem separator) {
+                if (!content) separator.setVisible(false);
+                else { last = separator; content = false; }
+            } else { content = true; last = null; }
+        }
+        if (last != null) last.setVisible(false);
     }
 
     private static boolean mutatesDocument(String id) {
@@ -181,6 +210,32 @@ public final class WindowCommandRegistry implements AutoCloseable {
         if (allowed) blocked.remove(id); else blocked.add(id);
         refresh();
     }
+    /**
+     * Sets a host presentation filter, independent of contextual visibility and capability
+     * gates. A hidden command cannot execute and does not reserve its keyboard shortcut.
+     * Restoring visibility still respects the command's original contextual visibility.
+     * The filter is local to this registry and applies to every command presentation.
+     *
+     * @param id registered command identifier
+     * @param visible whether the host permits displaying the command
+     * @throws IllegalArgumentException if the identifier is unknown
+     * @throws IllegalStateException if called off the JavaFX thread or after disposal
+     */
+    public void setVisible(String id, boolean visible) {
+        checkThread();
+        var entry = require(id);
+        if (closed) throw new IllegalStateException("Command registry is closed");
+        if (visible) {
+            var state = hidden.remove(id);
+            if (state != null) {
+                refreshing = true;
+                try { entry.item().setVisible(state.visible()); entry.item().setAccelerator(state.shortcut()); }
+                finally { refreshing = false; }
+            }
+        } else hidden.putIfAbsent(id, new HiddenState(entry.item().isVisible(), entry.item().getAccelerator()));
+        refresh();
+    }
+
     /** Receives failed commands instead of displaying the default error dialog. */
     public void setErrorHandler(java.util.function.Consumer<RuntimeException> handler) {
         checkThread(); errorHandler = handler;
@@ -217,13 +272,13 @@ public final class WindowCommandRegistry implements AutoCloseable {
         }
         for (Entry entry : entries.values()) {
             var key = entry.item().getAccelerator();
-            if (key != null && key.match(event)) { execute(entry.command().id()); event.consume(); return; }
+            if (entry.command().isVisible() && key != null && key.match(event)) { execute(entry.command().id()); event.consume(); return; }
         }
     }
     @Override public void close() {
         if (closed) return;
         closed = true; removers.forEach(Runnable::run); removers.clear();
-        handlers.clear(); blocked.clear(); errorHandler = null;
+        handlers.clear(); blocked.clear(); hidden.clear(); separators.clear(); errorHandler = null;
         window.getEditor().removeChangeListener(documentListener);
         CommandDocumentSnapshot.clear(window.getEditor());
         window.getEditorRoot().removeEventFilter(KeyEvent.KEY_PRESSED, keys);

@@ -1031,6 +1031,34 @@ public class MarkdownEditor {
         });
     }
 
+    /**
+     * Writes an immutable Markdown copy without changing association, disk fingerprint,
+     * selection, undo history or saved state. Captures the snapshot on the JavaFX thread,
+     * then serializes and writes atomically in the same ordered queue as {@link #saveAsync}.
+     * Local images are written relative to the target directory. Accepted exports complete
+     * even after the owning pane closes, without accessing its controls. Future completion,
+     * including failures, runs on the JavaFX thread.
+     *
+     * @param target destination for the copy
+     * @return completion of the accepted write
+     * @throws NullPointerException if the target is null
+     * @throws IllegalArgumentException if the normalized target is the current document;
+     *         use {@link #saveAsync} for that path
+     * @throws IllegalStateException if called off the JavaFX thread or before the editor is ready
+     */
+    public java.util.concurrent.CompletableFuture<Void> exportMarkdownAsync(File target) {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("Use the JavaFX application thread");
+        Objects.requireNonNull(target, "target");
+        Path destination = target.toPath().toAbsolutePath().normalize();
+        if (currentFile != null && destination.equals(currentFile.toPath().toAbsolutePath().normalize()))
+            throw new IllegalArgumentException("Use saveAsync for the current document");
+        var captured = getDocumentSnapshot();
+        return background(() -> {
+            fileHandler.write(target, new de.richmarkdown.markdown.MarkdownWriter().write(captured, destination.getParent()));
+            return true;
+        }, ignored -> { });
+    }
+
     /** Reads and parses off FX; stale loads never replace a newer document or an intervening edit. */
     public java.util.concurrent.CompletableFuture<Void> openAsync(File file) {
         Objects.requireNonNull(file, "file");

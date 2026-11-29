@@ -71,8 +71,8 @@ public class MarkdownWriter {
     }
 
     /**
-     * Schreibt ein Document und wandelt Bilddateien innerhalb des
-     * Quelldateiverzeichnisses wieder in relative Pfade um.
+     * Schreibt ein Document und wandelt lokale Bilddateien relativ zum
+     * Zielverzeichnis um, einschließlich übergeordneter Verzeichnisse.
      *
      * @param document Quelldokument
      * @param imageBaseDirectory Verzeichnis, relativ zu dem lokale Bilder
@@ -103,7 +103,7 @@ public class MarkdownWriter {
             return image.getUrl();
         }
         Path imagePath = Paths.get(uri).toAbsolutePath().normalize();
-        if (!imagePath.startsWith(baseDirectory)) {
+        if (!java.util.Objects.equals(imagePath.getRoot(), baseDirectory.getRoot())) {
             return image.getUrl();
         }
         return baseDirectory.relativize(imagePath).toString().replace('\\', '/');

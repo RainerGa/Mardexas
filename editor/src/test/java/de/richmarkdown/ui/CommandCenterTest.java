@@ -46,6 +46,22 @@ class CommandCenterTest {
             assertFalse(window.getEditor().isModified());
         });
     }
+    @Test void hiddenFavoritesAndSearchReleaseTheirSpace() {
+        FxTestUtil.runAndWait(() -> {
+            var command = command("Alpha");
+            center.pin(command, true);
+            var bar = (javafx.scene.layout.HBox) window.getChrome().getChildren().getLast();
+            Button button = (Button) bar.getChildren().getFirst();
+            alpha.setVisible(false);
+            assertTrue(center.matching("Alpha").isEmpty());
+            assertFalse(button.isVisible()); assertFalse(button.isManaged());
+            assertFalse(bar.isVisible()); assertFalse(bar.isManaged());
+            assertFalse(center.execute(command));
+            alpha.setVisible(true);
+            assertEquals(1, center.matching("Alpha").size()); assertTrue(bar.isManaged());
+        });
+    }
+
     @Test void rejectsCollisionsReservedAndMalformedShortcuts() {
         FxTestUtil.runAndWait(() -> {
             var a = command("Alpha"); var b = command("Beta");

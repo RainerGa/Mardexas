@@ -4,18 +4,20 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 
 def command(project, arguments, java_home=None):
     project = Path(project)
     inputs = project / 'editor/target/library-input'
     modules = sorted(inputs.glob('*.jar'))
-    for directory, pattern in (('editor', 'RichMarkDownEditor-*.jar'), ('integration-demos', 'mardexas-integration-demos-*.jar')):
-        jars = [path for path in (project / directory / 'target').glob(pattern)
-                if not any(path.stem.endswith('-' + classifier) for classifier in ('fat', 'sources', 'javadoc', 'tests'))]
-        if len(jars) != 1:
-            raise ValueError(f'Build a single thin JAR first: {directory}/target')
-        modules.extend(jars)
+    for directory in ('editor', 'integration-demos'):
+        pom = ET.parse(project / directory / 'pom.xml').getroot()
+        artifact, version = (pom.findtext('{*}' + name) for name in ('artifactId', 'version'))
+        jar = project / directory / 'target' / f'{artifact}-{version}.jar'
+        if not jar.is_file():
+            raise ValueError(f'Build the current thin JAR first: {jar}')
+        modules.append(jar)
     if not any(path.name.startswith('javafx-controls-') for path in modules):
         raise ValueError('Missing JavaFX runtime: run packaging/build-library.sh first')
     java = str(Path(java_home) / 'bin' / ('java.exe' if os.name == 'nt' else 'java')) if java_home else 'java'

@@ -1,0 +1,31 @@
+{
+  "resources": [
+    {
+      "glob": "de/richmarkdown/**",
+      "module": "RichMarkDownEditor"
+    },
+    {
+      "glob": "com/gluonhq/richtextarea/**",
+      "module": "com.gluonhq.richtextarea"
+    },
+    {
+      "glob": "com/gluonhq/emoji/**",
+      "module": "com.gluonhq.emoji"
+    },
+    {
+      "glob": "de/richmarkdown/**"
+    },
+    {
+      "glob": "com/gluonhq/richtextarea/**"
+    },
+    {
+      "glob": "com/gluonhq/emoji/**"
+    },
+    {
+      "bundle": "de.richmarkdown.i18n.messages"
+    },
+    {
+      "bundle": "com.gluonhq.richtextarea.rich-text-area"
+    }
+  ]
+}

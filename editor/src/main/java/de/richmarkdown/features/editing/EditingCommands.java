@@ -93,6 +93,32 @@ public final class EditingCommands {
         model().setCaretPosition(model().getTextBuffer().getInternalPosition(range.end()));
         focus();
     }
+    /**
+     * Appends formatted Markdown outside the final document block as one undoable edit.
+     * Uses the current document directory to resolve images, preserves document metadata,
+     * clears the selection and places the caret after the insertion. Nonempty documents
+     * receive an ordinary paragraph separator; empty documents receive no leading blanks.
+     *
+     * @param markdown Markdown to append; {@code null} and empty strings are ignored
+     * @throws IllegalStateException when called off the JavaFX thread, or when a nonempty
+     *         insertion is requested before the editor is ready or while it is read-only
+     */
+    public void appendMarkdown(String markdown) {
+        if (!javafx.application.Platform.isFxApplicationThread())
+            throw new IllegalStateException("Use the JavaFX application thread");
+        if (markdown == null || markdown.isEmpty()) return;
+        requireEditable();
+        var source = editor.getDocumentSnapshot();
+        String text = source.getText();
+        int trailing = 0;
+        for (int i = text.length() - 1; i >= 0 && text.charAt(i) == '\n'; i--) trailing++;
+        String separator = text.isEmpty() ? "" : "\n".repeat(Math.max(0, 2 - trailing));
+        var insertion = new MarkdownParser().parseInto(separator + markdown,
+                editor.getCurrentFile().map(file -> file.toPath().toAbsolutePath().getParent()).orElse(null));
+        var result = DocumentEdits.replace(source, text.length(), text.length(), insertion);
+        apply(result, result.getText().length(), Selection.UNDEFINED);
+    }
+
     public void paste(String text, boolean parseMarkdown) {
         if (text == null || text.isEmpty()) return;
         requireEditable();

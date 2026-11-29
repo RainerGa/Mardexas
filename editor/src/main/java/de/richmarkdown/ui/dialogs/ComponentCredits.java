@@ -30,7 +30,7 @@ public final class ComponentCredits {
     private static final String APACHE = "https://www.apache.org/licenses/LICENSE-2.0";
     private static final String CLASSPATH = "https://openjdk.org/legal/gplv2+ce.html";
     private static final List<Component> COMPONENTS = List.of(
-        new Component("application", Group.APPLICATION, "Mardexas", "1.1.0", "Rainer Garbotz",
+        new Component("application", Group.APPLICATION, "Mardexas", "1.2.0", "Rainer Garbotz",
             "GPL-3.0-or-later", "https://github.com/RainerGa/Mardexas", GPL),
         new Component("rich-text-area", Group.RUNTIME, "RichTextArea fork", "3.5-RG",
             "Gluon / Rainer Garbotz", "GPL-3.0",

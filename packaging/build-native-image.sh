@@ -128,8 +128,10 @@ fi
 
 rm -rf "$OUTPUT_DIR"
 mkdir -p "$OUTPUT_DIR"
+# Enumerate JARs so the Native Image driver discovers their embedded metadata.
+MODULE_PATH="$(python3 -c 'import os,pathlib,sys; print(os.pathsep.join(map(str,sorted(pathlib.Path(sys.argv[1]).glob("*.jar")))))' "$INPUT_DIR")"
 "$NATIVE_IMAGE" \
-    --module-path "$INPUT_DIR" \
+    --module-path "$MODULE_PATH" \
     --module RichMarkDownEditor/de.richmarkdown.Launcher \
     --add-exports=com.gluonhq.richtextarea/com.gluonhq.richtextarea.viewmodel=RichMarkDownEditor \
     --enable-url-protocols=http,https \

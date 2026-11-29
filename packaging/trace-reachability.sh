@@ -15,7 +15,7 @@ PLATFORM="${1:-linux}"
 shift || true
 MODE="${1:-all}"
 
-TRACE_BASE="$PROJECT_DIR/packaging/native-image/trace-output"
+TRACE_BASE="$PROJECT_DIR/editor/target/native-agent"
 TRACE_DIR="$TRACE_BASE/$PLATFORM"
 INPUT_DIR="$PROJECT_DIR/editor/target/native-image-input"
 APP_VERSION="$(sed -n 's/^[[:space:]]*<version>\([^<]*\)<\/version>[[:space:]]*$/\1/p' "$PROJECT_DIR/editor/pom.xml" | head -n1)"

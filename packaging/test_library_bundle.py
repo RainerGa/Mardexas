@@ -75,6 +75,8 @@ class LibraryBundleTest(unittest.TestCase):
                          'integration-demos/target/mardexas-integration-demos-1.0.0.jar',
                          'editor/target/library-input/javafx-controls-25.0.4-linux.jar'):
                 target = root / name; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(b'jar')
+            for directory, artifact in (('editor', 'RichMarkDownEditor'), ('integration-demos', 'mardexas-integration-demos')):
+                (root / directory / 'pom.xml').write_text(f'<project><artifactId>{artifact}</artifactId><version>1.0.0</version></project>')
             command = demo.command(root, ['--case=RIBBON'], root / 'jdk with spaces')
             self.assertIn('jdk with spaces', command[0])
             self.assertEqual('--case=RIBBON', command[-1])
@@ -85,6 +87,22 @@ class LibraryBundleTest(unittest.TestCase):
             (root / 'editor/target/library-input/javafx-controls-25.0.4-linux.jar').unlink()
             with self.assertRaisesRegex(ValueError, 'Missing JavaFX'):
                 demo.command(root, [])
+
+class PortableMetadataTest(unittest.TestCase):
+    def test_editor_jar_resource_metadata_is_portable_and_covers_editor_assets(self):
+        import json
+        root = Path(__file__).resolve().parent.parent
+        path = root / 'editor/src/main/resources/META-INF/native-image/de.richmarkdown/RichMarkDownEditor/reachability-metadata.json'
+        data = json.loads(path.read_text())
+        self.assertEqual({'resources'}, set(data))
+        resources = data['resources']
+        for prefix in ('de/richmarkdown/', 'com/gluonhq/richtextarea/', 'com/gluonhq/emoji/'):
+            self.assertIn({'glob': prefix + '**'}, resources)
+        for module, prefix in (('RichMarkDownEditor', 'de/richmarkdown/'), ('com.gluonhq.richtextarea', 'com/gluonhq/richtextarea/'), ('com.gluonhq.emoji', 'com/gluonhq/emoji/')):
+            self.assertIn({'module': module, 'glob': prefix + '**'}, resources)
+        text = path.read_text()
+        for forbidden in ('rainer.', 'MainWindow', 'Test', '/home/', 'libglass', 'RichMarkDownEditorApp'):
+            self.assertNotIn(forbidden, text)
 
 
 if __name__ == '__main__':

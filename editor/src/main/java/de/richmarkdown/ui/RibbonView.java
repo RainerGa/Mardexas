@@ -148,6 +148,7 @@ public final class RibbonView extends VBox implements AutoCloseable {
         if (!source.icons().isEmpty()) {
             HBox iconRow = new HBox(2); iconRow.getStyleClass().add("rme-ribbon-icon-row");
             source.icons().forEach(id -> iconRow.getChildren().add(sizedButton(id, "icon")));
+            bindVisibleCommands(iconRow, source.icons());
             iconStack = new VBox(8, iconRow); actions.getChildren().add(iconStack);
         }
         if (!source.overflow().isEmpty()) {
@@ -158,11 +159,14 @@ public final class RibbonView extends VBox implements AutoCloseable {
             more.setTooltip(new Tooltip(more.getAccessibleText()));
             source.overflow().forEach(id -> more.getItems().add(proxy(registry.get(id))));
             HBox extra = new HBox(3, more);
+            bindVisibleCommands(extra, source.overflow());
             HBox expanded = new HBox(3);
             expanded.visibleProperty().bind(forceExpanded); expanded.managedProperty().bind(forceExpanded);
             for (int i = 0; i < source.overflow().size(); i += 3) {
                 VBox column = new VBox(2);
-                column.visibleProperty().bind(forceExpanded); column.managedProperty().bind(forceExpanded);
+                var available = anyVisible(source.overflow().subList(i, Math.min(i + 3, source.overflow().size())));
+                var shown = forceExpanded.and(available); bindings.add(shown);
+                column.visibleProperty().bind(shown); column.managedProperty().bind(shown);
                 for (int row = i; row < Math.min(i + 3, source.overflow().size()); row++)
                     column.getChildren().add(sizedButton(source.overflow().get(row), "small"));
                 expanded.getChildren().add(column);
@@ -204,14 +208,24 @@ public final class RibbonView extends VBox implements AutoCloseable {
         VBox.setVgrow(body, Priority.ALWAYS);
         VBox box = new VBox(2, body, title); box.setId("ribbon-group-" + source.id());
         box.getStyleClass().add("rme-ribbon-group"); box.setMinHeight(106); box.setPrefHeight(106); box.setMaxHeight(106);
+        bindVisibleCommands(box, source.all());
         parent.getChildren().add(box); return new GroupLayout(box, actions, compact, compactGraphic, compactLabel, title, forceExpanded);
     }
     private void addColumns(HBox actions, List<String> ids, String size) {
         for (int i = 0; i < ids.size(); i += 3) {
             VBox column = new VBox(2); column.getStyleClass().add("rme-ribbon-column");
             for (int row = i; row < Math.min(i + 3, ids.size()); row++) column.getChildren().add(sizedButton(ids.get(row), size));
+            bindVisibleCommands(column, ids.subList(i, Math.min(i + 3, ids.size())));
             actions.getChildren().add(column);
         }
+    }
+    private javafx.beans.binding.BooleanBinding anyVisible(List<String> ids) {
+        var binding = Bindings.createBooleanBinding(() -> ids.stream().anyMatch(id -> registry.get(id).isVisible()),
+                ids.stream().map(id -> registry.get(id).visibleProperty()).toArray(javafx.beans.Observable[]::new));
+        bindings.add(binding); return binding;
+    }
+    private void bindVisibleCommands(Node node, List<String> ids) {
+        node.visibleProperty().bind(anyVisible(ids)); node.managedProperty().bind(node.visibleProperty());
     }
     private ButtonBase sizedButton(String id, String size) {
         ButtonBase button = button(registry.get(id));
@@ -237,7 +251,9 @@ public final class RibbonView extends VBox implements AutoCloseable {
         return button;
     }
     private void adapt(Tab tab, double available) {
-        List<GroupLayout> groups = layouts.get(tab); if (groups == null || available <= 0) return;
+        List<GroupLayout> allGroups = layouts.get(tab); if (allGroups == null || available <= 0) return;
+        List<GroupLayout> groups = allGroups.stream().filter(group -> group.box().isVisible()).toList();
+        if (groups.isEmpty()) return;
         boolean narrow = available < 650 && !expandedGroups.get(tab).get();
         // Measure both presentations without toggling visible/managed nodes. Resetting
         // every group to expanded before measuring invalidates the ScrollPane layout

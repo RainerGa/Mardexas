@@ -227,6 +227,7 @@ public class EditorWindow extends Stage {
         CommandCenter[] centerHolder = new CommandCenter[1];
         searchCommands.setOnAction(event -> centerHolder[0].show());
         commandRegistry = new WindowCommandRegistry(this, menuBar);
+        toolBar.bindFileCommands(commandRegistry);
         centerHolder[0] = new CommandCenter(this, commandRegistry);
         commandSurface = new CommandSurfaceController(this, menuBar, commandRegistry, followApplicationMode);
         addFeatureDisposer(commandSurface::close); addFeatureDisposer(commandRegistry::close);

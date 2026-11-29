@@ -1,11 +1,14 @@
 {
-  "resources": [
-    {"module": "com.gluonhq.emoji", "glob": "com/gluonhq/emoji/emoji.csv"},
-    {"module": "com.gluonhq.emoji", "glob": "com/gluonhq/emoji/noto/**"},
-    {"module": "RichMarkDownEditor", "glob": "de/richmarkdown/ui/credits.css"},
+  "reflection": [
     {
-      "module": "RichMarkDownEditor",
-      "glob": "de/richmarkdown/ui/icons/tabler/**"
+      "type": "de.richmarkdown.RichMarkDownEditorApp",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
     }
-  ]
+  ],
+  "resources": []
 }

@@ -139,8 +139,7 @@ public final class CommandIcons {
         path.setStrokeLineCap(StrokeLineCap.ROUND);
         path.setStrokeLineJoin(StrokeLineJoin.ROUND);
         path.getStyleClass().addAll("rme-command-icon-shape", "rme-icon-shape");
-        path.setStyle(filled ? "-fx-fill: -fx-text-base-color; -fx-stroke: transparent;"
-                : "-fx-fill: transparent; -fx-stroke: -fx-text-base-color;");
+        path.getStyleClass().add(filled ? "rme-command-icon-filled" : "rme-command-icon-outline");
         return path;
     }
 

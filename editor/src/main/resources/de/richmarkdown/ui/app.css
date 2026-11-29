@@ -528,3 +528,19 @@
 }
 .rme-dark .rme-toolbar-button, .rme-high-contrast .rme-toolbar-button { -fx-text-base-color: -rme-ink; }
 .rme-dark .rme-toolbar-button:selected, .rme-high-contrast .rme-toolbar-button:selected { -fx-text-base-color: white; }
+
+/* Custom lookup fallback for popup roots; only editor command icons use this key.
+ * Hosts override the palette on .rme-editor-root without altering JavaFX colors. */
+.root { -rme-icon-color: #202020; }
+.rme-dark, .rme-high-contrast { -rme-icon-color: -rme-ink; }
+.rme-editor-root { -rme-icon-color: -rme-ink; }
+.rme-command-icon-filled { -fx-fill: -rme-icon-color; -fx-stroke: transparent; }
+.rme-command-icon-outline { -fx-fill: transparent; -fx-stroke: -rme-icon-color; }
+.rme-toolbar-button:selected, .rme-ribbon .toggle-button:selected { -rme-icon-color: white; }
+.rme-toolbar-button .rme-command-icon-outline,
+.rme-toolbar-button:hover .rme-command-icon-outline,
+.rme-toolbar-button:selected .rme-command-icon-outline { -fx-fill: transparent; -fx-stroke: -rme-icon-color; }
+.rme-toolbar-button .rme-command-icon-filled,
+.rme-toolbar-button:hover .rme-command-icon-filled,
+.rme-toolbar-button:selected .rme-command-icon-filled { -fx-fill: -rme-icon-color; -fx-stroke: transparent; }
+.context-menu .menu-item:focused { -rme-icon-color: white; }

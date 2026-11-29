@@ -148,6 +148,14 @@ public class FormatToolBar extends ToolBar {
      *
      * @param handler Aktion, die beim Klick ausgeführt wird
      */
+    /** Connects file buttons to the same presentation state as menus and Ribbon. */
+    public void bindFileCommands(WindowCommandRegistry registry) {
+        newButton.visibleProperty().bind(registry.get("menu.new").visibleProperty());
+        newButton.managedProperty().bind(newButton.visibleProperty());
+        openButton.visibleProperty().bind(registry.get("menu.open").visibleProperty());
+        openButton.managedProperty().bind(openButton.visibleProperty());
+    }
+
     public void setNewDocumentHandler(Runnable handler) {
         newButton.setOnAction(event -> handler.run());
     }

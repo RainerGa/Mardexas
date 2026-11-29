@@ -22,14 +22,14 @@ mvn verify
 mvn -pl integration-demos -am install
 ```
 
-Application/library artifact: `de.richmarkdown:RichMarkDownEditor:1.1.0`.
+Application/library artifact: `de.richmarkdown:RichMarkDownEditor:1.2.0`.
 Use the **thin** JAR as a dependency, rather than an executable FAT JAR:
 
 ```xml
 <dependency>
   <groupId>de.richmarkdown</groupId>
   <artifactId>RichMarkDownEditor</artifactId>
-  <version>1.1.0</version>
+  <version>1.2.0</version>
 </dependency>
 ```
 
@@ -48,7 +48,7 @@ with `--enable-native-access=javafx.graphics`. Compile and run with matching
 JavaFX native libraries for the host architecture.
 
 `bash packaging/build-library.sh` creates
-`dist/Mardexas-1.1.0-library.zip`, containing the three custom artifacts and their
+`dist/Mardexas-1.2.0-library.zip`, containing the three custom artifacts and their
 POMs in `repository/`, generated `javadoc/`, this reference, the complete command
 catalog, third-party notices and the executable demo project. Point a Maven
 repository at the extracted directory, for example:
@@ -337,3 +337,50 @@ The demo tests render all ten compositions. Packaging separately launches the
 modular JVM, portable launcher, FAT JAR and native executable and compares rendered
 font metrics/pixels. Automated GUI coverage does not establish correctness on an
 OS/architecture that has not actually run those checks.
+
+## Host-owned files (since 1.2.0)
+
+Hide actions rather than offering disabled alternatives when the host owns file
+selection. Apply this to each pane before showing it:
+
+```java
+for (String id : List.of("menu.new", "menu.open", "menu.newFromTemplate", "menu.openReadOnly")) {
+    pane.getCommands().setVisible(id, false);
+    pane.getCommands().setAllowed(id, false);
+}
+new EditingCommands(pane.getEditor()).appendMarkdown("## Generated chapter\n\n**Text**");
+pane.getEditor().exportMarkdownAsync(copy); // immutable copy; association and dirty unchanged
+```
+
+`setVisible` is a reversible per-registry filter shared by menus, Ribbon and
+file toolbar buttons. Hidden commands cannot execute and release their editor
+accelerators; host shortcuts must be installed by the host. Existing context
+visibility and `setAllowed` capability gates still apply. Standalone defaults
+are unchanged. Empty Ribbon groups and columns do not occupy layout space.
+
+`appendMarkdown` requires FX and a ready, editable editor. It ignores the current
+selection and inserts outside the final block with paragraph separation, as one
+undoable edit. Relative images use the associated document directory. Null/empty
+input is a no-op. `paste(markdown, true)` remains the selection/caret operation.
+
+`exportMarkdownAsync` captures on FX, serializes and writes atomically on the
+ordered I/O worker, and completes on FX. It never changes association, fingerprint,
+selection, history or saved state. The current normalized document path is rejected;
+use `saveAsync` instead. Accepted exports finish even after closing the pane.
+
+Icons use the scoped CSS lookup `-rme-icon-color`, defaulting to the editor palette.
+Hosts can override it on `.rme-editor-root`; selected controls retain a contrasting
+foreground. No external theme library is required.
+
+The thin JAR embeds portable editor/fork/emoji resource metadata under
+`META-INF/native-image/de.richmarkdown/RichMarkDownEditor/`. JavaFX platform/JDK
+registrations and host FXML/controllers remain the consumer's responsibility.
+After building the reactor, run `JAVA_HOME=<NIK Full 25.0.4> bash
+packaging/build-native-consumer.sh` for an external native consumer with no copied
+editor resource metadata. Both build artifacts and runtime logs remain in `target/`.
+
+For Native Image, pass explicit JAR entries on `--module-path` (joined with the
+platform path separator). GraalVM 25 scans embedded `META-INF/native-image`
+configuration on those entries; a directory containing modular JARs does not
+trigger that metadata scan. `packaging/build-native-consumer.sh` demonstrates
+this without copying library registrations into the host.

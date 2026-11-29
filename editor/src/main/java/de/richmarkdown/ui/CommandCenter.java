@@ -81,6 +81,7 @@ public final class CommandCenter {
         quickAccess.getChildren().clear();
     }
     private void clearToolbarBindings() {
+        quickAccess.visibleProperty().unbind(); quickAccess.managedProperty().unbind();
         toolbarBindings.forEach(javafx.beans.binding.Binding::dispose);
         toolbarBindings.clear();
     }
@@ -97,7 +98,7 @@ public final class CommandCenter {
     public List<Command> matching(String query) {
         syncCommands();
         String needle = query.toLowerCase(Locale.ROOT);
-        return commands.stream().filter(command -> command.label().toLowerCase(Locale.ROOT).contains(needle)).toList();
+        return commands.stream().filter(command -> shown(command.item())).filter(command -> command.label().toLowerCase(Locale.ROOT).contains(needle)).toList();
     }
     public void assignShortcut(Command command, String shortcut) {
         KeyCombination key = shortcut.isBlank() ? null : KeyCombination.keyCombination(shortcut);
@@ -173,13 +174,24 @@ public final class CommandCenter {
             var disabled = javafx.beans.binding.Bindings.createBooleanBinding(
                     () -> !available(command.item()), dependencies.toArray(javafx.beans.Observable[]::new));
             button.disableProperty().bind(disabled); toolbarBindings.add(disabled);
+            var visible = javafx.beans.binding.Bindings.createBooleanBinding(
+                    () -> shown(command.item()), dependencies.toArray(javafx.beans.Observable[]::new));
+            button.visibleProperty().bind(visible); button.managedProperty().bind(visible); toolbarBindings.add(visible);
             var explanation = javafx.beans.binding.Bindings.createStringBinding(() -> explanation(command),
                     dependencies.toArray(javafx.beans.Observable[]::new));
             button.getTooltip().textProperty().bind(explanation);
             button.accessibleHelpProperty().bind(explanation); toolbarBindings.add(explanation);
             quickAccess.getChildren().add(button);
         }
-        quickAccess.setManaged(!quickAccess.getChildren().isEmpty()); quickAccess.setVisible(quickAccess.isManaged());
+        var visible = javafx.beans.binding.Bindings.createBooleanBinding(
+                () -> quickAccess.getChildren().stream().anyMatch(javafx.scene.Node::isVisible),
+                quickAccess.getChildren().stream().map(javafx.scene.Node::visibleProperty).toArray(javafx.beans.Observable[]::new));
+        quickAccess.visibleProperty().bind(visible); quickAccess.managedProperty().bind(visible); toolbarBindings.add(visible);
+    }
+    private static boolean shown(MenuItem item) {
+        for (MenuItem current = item; current != null; current = current.getParentMenu())
+            if (!current.isVisible()) return false;
+        return true;
     }
     private static String explanation(Command command) {
         String result = java.util.Objects.toString(command.item().getProperties().get("command.description"), command.label());

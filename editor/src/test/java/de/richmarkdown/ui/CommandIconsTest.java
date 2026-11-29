@@ -137,7 +137,8 @@ class CommandIconsTest {
             StackPane root = new StackPane(); new Scene(root, 50, 50);
             Node icon = CommandIcons.create("menu.new", 24); root.getChildren().add(icon);
             for (String color : List.of("#eeeeee", "#111111", "#ffff00")) {
-                root.setStyle("-fx-text-base-color: " + color + ";"); root.applyCss(); root.layout();
+                root.getStylesheets().setAll(CommandIcons.class.getResource("app.css").toExternalForm());
+                root.setStyle("-rme-icon-color: " + color + ";"); root.applyCss(); root.layout();
                 SnapshotParameters params = new SnapshotParameters(); params.setFill(Color.TRANSPARENT);
                 WritableImage image = icon.snapshot(params, null);
                 boolean found = false;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Supplement target-host traces with JavaFX's platform backends and all packaged resources.
+"""Supplement target-host traces with JavaFX's platform backends and JavaFX platform resources.
 
 Font factories, native callbacks and optional GPU pipelines are loaded by name.
 Traces on virtual CI displays alone cannot cover every hardware backend.
@@ -42,6 +42,9 @@ def metadata(input_dir, platform):
             module = "com.gluonhq.emoji"
         else:
             raise ValueError(f"Unknown runtime module: {jar.name}")
+        # The library JAR owns editor, RichTextArea and emoji registrations.
+        if module in ("RichMarkDownEditor", "com.gluonhq.richtextarea", "com.gluonhq.emoji"):
+            continue
         with zipfile.ZipFile(jar) as archive:
             for name in sorted(archive.namelist()):
                 if name.endswith(".class"):

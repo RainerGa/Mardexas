@@ -39,6 +39,19 @@ jobs:
       - name: Tests ausführen
         run: mvn --batch-mode --no-transfer-progress -Pfork-tests clean verify
 
+      - name: Embedded library metadata prüfen
+        shell: bash
+        run: |
+          python3 - <<'PYMETA'
+          import json, pathlib, zipfile, xml.etree.ElementTree as ET
+          version = ET.parse('editor/pom.xml').getroot().findtext('{*}version')
+          with zipfile.ZipFile(f'editor/target/RichMarkDownEditor-{version}.jar') as jar:
+              data = json.loads(jar.read('META-INF/native-image/de.richmarkdown/RichMarkDownEditor/reachability-metadata.json'))
+          assert {r.get('module') for r in data['resources']} >= {'RichMarkDownEditor', 'com.gluonhq.richtextarea', 'com.gluonhq.emoji'}
+          assert 'reflection' not in data
+          print('Portable library metadata verified:', version)
+          PYMETA
+
       - name: Testberichte sichern
         if: always()
         uses: actions/upload-artifact@v7.0.2

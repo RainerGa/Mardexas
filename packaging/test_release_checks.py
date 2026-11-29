@@ -159,7 +159,24 @@ class RenderingComparisonTest(unittest.TestCase):
 
 
 class TargetMetadataTest(unittest.TestCase):
-    def test_registers_each_platform_font_backend_and_all_runtime_resources(self):
+    def test_application_constructor_is_registered_without_startup_traces(self):
+        merge = load('merge-reachability-metadata')
+        configs = Path(__file__).resolve().parent / 'native-image'
+        constructor = {'name': '<init>', 'parameterTypes': []}
+        for platform in metadata.BACKENDS:
+            with self.subTest(platform=platform):
+                # PackageVerification launches a separate Application subclass;
+                # its agent trace does not exercise the normal app constructor.
+                paths = [configs / platform / 'reachability-metadata.json',
+                         configs / 'common/reachability-metadata.json']
+                data = merge.merge_files(paths)
+                entries = [entry for entry in data['reflection']
+                           if entry['type'] == 'de.richmarkdown.RichMarkDownEditorApp'
+                           and 'condition' not in entry]
+                self.assertEqual(1, len(entries))
+                self.assertIn(constructor, entries[0].get('methods', []))
+
+    def test_registers_platform_backends_without_copying_library_resources(self):
         for platform, prefixes in metadata.BACKENDS.items():
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as temporary:
                 directory = Path(temporary)
@@ -176,9 +193,8 @@ class TargetMetadataTest(unittest.TestCase):
                 self.assertEqual(len(prefixes) + 1 + len(metadata.SEGMENT_TYPES), len(data['reflection']))
                 self.assertTrue(all(kind['jniAccessible'] for kind in data['reflection'] if not kind['type'].startswith('java.')))
                 self.assertIn({'type': 'java.lang.invoke.VarHandleSegmentAsIntsAligned', 'allDeclaredMethods': True}, data['reflection'])
-                self.assertEqual(6, len(data['resources']))
-                self.assertIn({'module': 'RichMarkDownEditor', 'glob': 'de/richmarkdown/ui/app.bss'}, data['resources'])
-                self.assertIn({'module': 'RichMarkDownEditor', 'glob': 'de/richmarkdown/i18n/messages_de.properties'}, data['resources'])
+                self.assertEqual(3, len(data['resources']))
+                self.assertFalse(any(r.get('module') == 'RichMarkDownEditor' for r in data['resources']))
 
     def test_empty_or_unknown_runtime_input_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

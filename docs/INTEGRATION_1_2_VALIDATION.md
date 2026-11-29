@@ -47,10 +47,8 @@ enumerieren beide Skripte ihre JARs ausdrücklich. Die portablen Ressourcen-Glob
 werden sowohl mit Modulnamen als auch ohne Modulnamen für Klassenpfad-Verbraucher
 ausgeliefert. Agent-Aufzeichnungen landen ausschließlich unter `target/`.
 
-Die Linux-Abnahme vom 29.11.2026 umfasst zusätzlich den AI_Book_Writer als
-Klassenpfad-Verbraucher unter Liberica NIK Full 25.0.4-1. Dessen versioniertes
-Projekt-Maven-Repository enthält das dünne 1.2.0-JAR, POM und SHA-256-Nachweise.
-Version 1.1.0, RichTextArea- und Emoji-Quellen bleiben unverändert.
+Die Linux-Abnahme vom 29.11.2026 umfasst den eigenständigen Editor und den
+modularen Minimalverbraucher. RichTextArea- und Emoji-Quellen bleiben unverändert.
 
 ## Testergebnisse vom 29.11.2026
 
@@ -84,17 +82,16 @@ Protokolle: `/tmp/rme12-standalone-accepted.log` und
 `/tmp/rme12-standalone-accepted-smoke.log`; Nachweise unter
 `editor/target/package-check/linux/native-{default,sw}/`.
 
-AI_Book_Writer: 200 Tests ohne Fehler, ein voraussetzungsbedingter Pandoc-PDF-
-Skip; vollständiger nativer Neubau mit NIK Full 25.0.4-1 und isoliertem Maven-
-Repository bestanden. Die tatsächliche Hauptfensterprüfung kontrollierte
-Ribbon-Bereinigung, Projektöffnung, Tabellenzellenänderung, formatierte simulierte
-KI-Einfügung, Anhängen, Kopieexport, Speichern, erneutes Öffnen und Freigabe.
-Ergebnis: `EDITOR_INTEGRATION_OK`.
-
-Das in allen Verbrauchern verwendete dünne 1.2.0-JAR hat SHA-256
+Das lokal geprüfte dünne 1.2.0-JAR hat SHA-256
 `633c4811b41f23bfcb02c81eaff82fd2a8f62a8d9f62563d14bfb34fcf308ecd`.
 Standalone-Binary SHA-256:
 `ab33f2ece22d0def71854df3636e1b6ca3035261e8c1e27376efb49c3d2a4fd0`.
 
-Kein Commit, Push oder Release. Windows/macOS, Druckerhardware und externe
-kostenpflichtige KI-Dienste wurden nicht abgenommen.
+Der Release-Workflow baute und prüfte die Linux- und Windows-Pakete erfolgreich:
+<https://github.com/RainerGa/Mardexas/actions/runs/46289583567>. Die GitHub-Tests
+meldeten keine Fehler und einen voraussetzungsbedingten Drucker-Test-Skip.
+Alle 13 veröffentlichten Pakete und die Prüfsummendatei wurden gegen die
+GitHub-SHA-256-Werte geprüft. Das heruntergeladene Linux-Native-Paket bestand
+den tatsächlichen Hauptfenster-/Dateimenü-Starttest. Das veröffentlichte Flatpak
+bestand unter einer realen Wayland-Sitzung die Rendering-Prüfung mit Standard-
+und Software-Renderer. Eine manuelle Windows-Abnahme wurde damit nicht behauptet.

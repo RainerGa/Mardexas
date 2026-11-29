@@ -48,6 +48,21 @@ opens the project without any machine-specific external source folders.
 5. Commit with a clear message and push to your fork.
 6. Open a pull request against the `main` branch.
 
+## Release documentation
+
+- Release notes describe changes and user benefits of Mardexas / RichMarkDownEditor.
+  English and German versions must carry equivalent, project-specific information.
+- Private consumer projects, customer names and development-workspace details must
+  not appear in public documentation or release archives without explicit permission
+  to disclose them. Use generic host examples or the repository's integration demos.
+- Report only this project's verification results. Keep downstream application
+  acceptance reports in those applications' own repositories.
+- AI functionality and AI services are not part of RichMarkDownEditor. Do not add
+  claims or unrelated testing disclaimers about them to its release documentation.
+- Before publishing, review both language versions, linked validation reports and
+  documentation bundled in source/library archives. Verify that every feature and
+  test statement belongs to this project and is supported by recorded evidence.
+
 ## Code style
 
 - Follow the existing Java code conventions in the project.

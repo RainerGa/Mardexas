@@ -43,7 +43,7 @@ class StatisticsDialogTest {
 
     @AfterAll
     static void tearDown() {
-        // kein hide(): blockt den FX-Thread in Monocle headless
+        FxTestUtil.hideAllWindows();
     }
 
     @Test

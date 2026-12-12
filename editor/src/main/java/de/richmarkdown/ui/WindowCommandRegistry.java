@@ -13,6 +13,7 @@ public final class WindowCommandRegistry implements AutoCloseable {
     private static final Set<String> FORMAT_TOGGLES = Set.of("menu.bold", "menu.italic", "menu.underline",
             "menu.strikethrough", "menu.inlineCode", "menu.bulletList", "menu.numberedList");
     private record Entry(MenuItem item, EventHandler<ActionEvent> action, EditorCommand command) { }
+    private final Set<String> paletteExcluded = new HashSet<>();
     private final EditorWindow window;
     private final MenuBar menuBar;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
@@ -148,10 +149,11 @@ public final class WindowCommandRegistry implements AutoCloseable {
         if (selection == null || !selection.isDefined()
                 || !(window.getEditorControl().getSkin() instanceof com.gluonhq.richtextarea.RichTextAreaSkin skin)) return null;
         var buffer = skin.getViewModel().getTextBuffer();
-        int start = buffer.getText(0, selection.getStart()).length();
-        int end = buffer.getText(0, selection.getEnd()).length();
-        return CommandDocumentSnapshot.get(window.getEditor()).getDecorations().stream()
-                .filter(run -> run.getStart() < end && run.getStart() + run.getLength() > start).toList();
+        if (selection.getStart() == selection.getEnd()) return List.of();
+        // Read only the selected native range. Exporting text and all document styles
+        // is unnecessary when the command needs just the selected decorations.
+        return buffer.getDecorationModelList(selection.getStart(), selection.getEnd()).stream()
+                .filter(run -> run.getLength() > 0).toList();
     }
     private boolean formatSelected(String id, List<com.gluonhq.richtextarea.model.DecorationModel> selectionStyles) {
         if (selectionStyles != null) return !selectionStyles.isEmpty() && selectionStyles.stream()
@@ -190,6 +192,52 @@ public final class WindowCommandRegistry implements AutoCloseable {
         return result;
     }
     public boolean execute(String id) { checkThread(); return dispatch(id, true); }
+
+    /** Registers a host-rendered plugin command. Closing the registration removes dispatch and palette state. */
+    public AutoCloseable registerPluginCommand(String id, MenuItem item, Runnable action) {
+        return registerPluginCommand(id, item, action, true);
+    }
+
+    /** Registers a plugin command while respecting its explicit palette presentation choice. */
+    public AutoCloseable registerPluginCommand(String id, MenuItem item, Runnable action, boolean showInPalette) {
+        checkThread();
+        if (closed || !id.startsWith("plugin.") || entries.containsKey(id)) {
+            throw new IllegalArgumentException("Invalid or duplicate plugin command");
+        }
+        Objects.requireNonNull(item); Objects.requireNonNull(action);
+        item.setId(id);
+        var command = new EditorCommand(id, item.getText(), item.getText(), false);
+        var entry = new Entry(item, event -> action.run(), command);
+        entries.put(id, entry);
+        if (!showInPalette) paletteExcluded.add(id);
+        item.setOnAction(event -> dispatch(id, false));
+        item.disableProperty().addListener(listener); item.visibleProperty().addListener(listener); item.textProperty().addListener(listener);
+        item.acceleratorProperty().addListener(listener);
+        if (item instanceof CheckMenuItem check) check.selectedProperty().addListener(listener);
+        if (item instanceof RadioMenuItem radio) radio.selectedProperty().addListener(listener);
+        refresh();
+        boolean[] disposed = { false };
+        return () -> {
+            checkThread();
+            if (disposed[0]) return;
+            disposed[0] = true;
+            if (!entries.remove(id, entry)) return;
+            handlers.remove(id); blocked.remove(id); hidden.remove(id); paletteExcluded.remove(id);
+            item.disableProperty().removeListener(listener); item.visibleProperty().removeListener(listener); item.textProperty().removeListener(listener);
+            item.acceleratorProperty().removeListener(listener);
+            if (item instanceof CheckMenuItem check) check.selectedProperty().removeListener(listener);
+            if (item instanceof RadioMenuItem radio) radio.selectedProperty().removeListener(listener);
+            item.setOnAction(null);
+            command.update(false, false, false, null);
+            refresh();
+        };
+    }
+
+    /** Commands opted into the palette, including dynamically registered plugin contributions. */
+    public java.util.List<EditorCommand> paletteCommands() {
+        checkThread();
+        return commands().stream().filter(command -> !paletteExcluded.contains(command.id())).toList();
+    }
 
     private static void checkThread() {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("Use the JavaFX application thread");

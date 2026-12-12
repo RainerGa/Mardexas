@@ -35,7 +35,7 @@ public final class TableDocuments {
         Document insertion = insertion(source, caret, data);
         Document result = splice(source, caret, caret, insertion);
         return new Document(result.getText(), result.getDecorations(), insertion.getCaretPosition(),
-                source.getPageFormat(), source.getHeadersFooters());
+                source.getPageFormat(), source.getHeadersFooters(), source.getAttributes());
     }
     /** The insertion fragment uses an absolute result caret, matching the editor's range command. */
     public static Document insertion(Document source, int caret, TableData data) {
@@ -73,7 +73,7 @@ public final class TableDocuments {
         List<DecorationModel> spans = new ArrayList<>(slice(source, 0, start, 0, null));
         for (DecorationModel dm : insertion.getDecorations()) spans.add(new DecorationModel(start + dm.getStart(), dm.getLength(), dm.getDecoration(), dm.getParagraphDecoration()));
         spans.addAll(slice(source, end, source.getText().length(), start + insertion.getText().length(), null));
-        return new Document(source.getText().substring(0, start) + insertion.getText() + source.getText().substring(end), List.copyOf(spans), start, source.getPageFormat(), source.getHeadersFooters());
+        return new Document(source.getText().substring(0, start) + insertion.getText() + source.getText().substring(end), List.copyOf(spans), start, source.getPageFormat(), source.getHeadersFooters(), source.getAttributes());
     }
     private static List<DecorationModel> slice(Document source, int start, int end, int target, ParagraphDecoration override) {
         List<DecorationModel> result = new ArrayList<>();

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+  <!-- The trusted registry deliberately shares its host-owned installation store.
+       Plugins receive neither the store nor the registry; copying it breaks updates. -->
+  <Match>
+    <Class name="de.richmarkdown.plugins.runtime.PluginRegistry"/>
+    <Method name="&lt;init&gt;"/>
+    <Field name="store"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <!-- A host lease must expose the actual shared handle and revocable host context.
+       The scoped broker, not plugin code, holds this registration. -->
+  <Match>
+    <Class name="de.richmarkdown.plugins.runtime.PluginRegistry$DocumentRegistration"/>
+    <Method name="handle"/>
+    <Bug pattern="EI_EXPOSE_REP"/>
+  </Match>
+  <Match>
+    <Class name="de.richmarkdown.plugins.runtime.PluginRegistry$DocumentRegistration"/>
+    <Method name="get"/>
+    <Bug pattern="EI_EXPOSE_REP"/>
+  </Match>
+  <!-- These fixed paths are the mandatory private OS-sandbox mounts established
+       by LinuxSandboxLauncher. Accepting caller-provided paths would weaken that contract. -->
+  <Match>
+    <Class name="de.richmarkdown.plugins.runtime.PluginRunner"/>
+    <Method name="~(main|verifyLimits)"/>
+    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+  </Match>
+</FindBugsFilter>

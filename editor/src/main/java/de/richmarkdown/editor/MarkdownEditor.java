@@ -106,6 +106,27 @@ public class MarkdownEditor {
      * damit es **nach** der asynchronen Action läuft (für die Strukturansicht).
      */
     private final List<Runnable> changeListeners;
+    /** Successful file lifecycle transitions, delivered on FX without exposing paths. */
+    public enum Lifecycle { OPENED, SAVED }
+    private final List<java.util.function.Consumer<Lifecycle>> lifecycleListeners = new java.util.ArrayList<>();
+
+    /** Observes completed open/save operations. Observer failures do not change the file result. Call on FX. */
+    public void addLifecycleListener(java.util.function.Consumer<Lifecycle> listener) {
+        lifecycleListeners.add(Objects.requireNonNull(listener));
+    }
+
+    /** Removes a previously registered lifecycle observer. Call on FX. */
+    public void removeLifecycleListener(java.util.function.Consumer<Lifecycle> listener) { lifecycleListeners.remove(listener); }
+
+    private void notifyLifecycle(Lifecycle lifecycle) {
+        for (var listener : List.copyOf(lifecycleListeners)) {
+            try { listener.accept(lifecycle); }
+            catch (RuntimeException ignored) {
+                System.getLogger(MarkdownEditor.class.getName()).log(System.Logger.Level.WARNING,
+                        "Document lifecycle observer failed");
+            }
+        }
+    }
 
     /** Leerzeichenlauf für die HR-Abbildung (Writer erkennt „nur Leerzeichen + strikethrough"). */
     private static final String HR_SPACES = "          ";
@@ -152,7 +173,7 @@ public class MarkdownEditor {
         // Default-Factory der Bibliothek übergibt jede Dokument-URL ungeprüft
         // an xdg-open/rundll32 (Runtime.exec).
         this.control.setLinkCallbackFactory(
-                node -> node instanceof javafx.scene.text.Text ? this::handleLinkClick : null);
+                node -> node instanceof javafx.scene.text.Text || node instanceof javafx.scene.image.ImageView ? this::handleLinkClick : null);
         installEnterBehavior();
         installUnderlineAccelerator();
     }
@@ -272,7 +293,7 @@ public class MarkdownEditor {
         // ViewModel je ein runLater). markSaved() wird daher ebenfalls
         // gequet – es läuft nach dem Öffnen und markiert exakt dieses
         // Dokument als gespeichert (kein synchroner Save des alten Stands).
-        Platform.runLater(() -> Platform.runLater(this::markSaved));
+        Platform.runLater(() -> Platform.runLater(() -> { markSaved(); notifyLifecycle(Lifecycle.OPENED); }));
     }
 
     /**
@@ -286,12 +307,14 @@ public class MarkdownEditor {
      */
     public void save(File file) throws IOException {
         Objects.requireNonNull(file, "file");
+        if (!actionHooks.isEmpty()) throw new IOException("Asynchronous document hooks require saveAsync");
         Path targetDirectory = file.toPath().toAbsolutePath().normalize().getParent();
         String markdown = new de.richmarkdown.markdown.MarkdownWriter().write(getDocumentSnapshot(), targetDirectory);
         fileHandler.write(file, markdown);
         currentFile = file;
         diskFingerprint = MarkdownFileHandler.fingerprint(markdown.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         markSaved();
+        notifyLifecycle(Lifecycle.SAVED);
     }
 
     /**
@@ -346,7 +369,7 @@ public class MarkdownEditor {
     public void clear() {
         setMarkdown("");
         currentFile = null;
-        Platform.runLater(() -> Platform.runLater(this::markSaved));
+        Platform.runLater(() -> Platform.runLater(() -> { markSaved(); notifyLifecycle(Lifecycle.OPENED); }));
     }
 
     /**
@@ -1003,17 +1026,45 @@ public class MarkdownEditor {
         long revision = buffer.getRevision();
         if (snapshot == null || buffer != snapshotBuffer || revision < 0 || revision != snapshotRevision || buffer.getTextLength() != snapshotLength
                 || !Objects.equals(snapshot.getPageFormat(), control.getPageFormat())
-                || !Objects.equals(snapshot.getHeadersFooters(), control.getHeadersFooters())) {
+                || !Objects.equals(snapshot.getHeadersFooters(), control.getHeadersFooters())
+                || !Objects.equals(snapshot.getAttributes(), control.getDocumentAttributes())) {
             snapshot = new com.gluonhq.richtextarea.model.Document(buffer.getText(),
                     List.copyOf(buffer.getDecorationModelList(0, buffer.getTextLength())), 0,
-                    control.getPageFormat(), List.copyOf(control.getHeadersFooters()));
+                    control.getPageFormat(), List.copyOf(control.getHeadersFooters()), control.getDocumentAttributes());
             snapshotBuffer = buffer; snapshotRevision = revision; snapshotLength = buffer.getTextLength();
         }
         return snapshot;
     }
 
     /** Ordered background serialization and atomic I/O. Completion runs on FX after saved-state reconciliation. */
+    public enum BeforeAction { WILL_SAVE, WILL_CLOSE, PASTE_TRANSFORM }
+    public record ActionRequest(BeforeAction kind, String text) { }
+    private final java.util.List<java.util.function.Function<ActionRequest, java.util.concurrent.CompletionStage<String>>> actionHooks = new java.util.ArrayList<>();
+    /** Registers trusted asynchronous pre-action mediation. A failed stage vetoes the action. */
+    public void addActionHook(java.util.function.Function<ActionRequest, java.util.concurrent.CompletionStage<String>> hook) {
+        actionHooks.add(Objects.requireNonNull(hook)); control.setPasteTransform(text -> beforeAction(BeforeAction.PASTE_TRANSFORM, text));
+    }
+    public void removeActionHook(java.util.function.Function<ActionRequest, java.util.concurrent.CompletionStage<String>> hook) { actionHooks.remove(hook); if (actionHooks.isEmpty()) control.setPasteTransform(null); }
+    /** Completes on FX after sequential hooks. Embedding hosts can use WILL_CLOSE before removing a pane. */
+    public java.util.concurrent.CompletableFuture<String> beforeAction(BeforeAction kind, String text) {
+        var result = java.util.concurrent.CompletableFuture.completedFuture(text);
+        for (var hook : java.util.List.copyOf(actionHooks)) result = result.thenCompose(value -> {
+            var next = new java.util.concurrent.CompletableFuture<String>();
+            Runnable invoke = () -> {
+                try { hook.apply(new ActionRequest(kind, value)).whenComplete((updated, failure) -> javafx.application.Platform.runLater(() -> {
+                    if (failure != null) next.completeExceptionally(failure); else next.complete(updated);
+                })); } catch (RuntimeException failure) { next.completeExceptionally(failure); }
+            };
+            if (javafx.application.Platform.isFxApplicationThread()) invoke.run(); else javafx.application.Platform.runLater(invoke);
+            return next;
+        });
+        return result;
+    }
     public java.util.concurrent.CompletableFuture<Void> saveAsync(File file) {
+        Objects.requireNonNull(file, "file");
+        return beforeAction(BeforeAction.WILL_SAVE, "").thenCompose(ignored -> saveAfterHooks(file));
+    }
+    private java.util.concurrent.CompletableFuture<Void> saveAfterHooks(File file) {
         Objects.requireNonNull(file, "file");
         var captured = getDocumentSnapshot();
         var buffer = viewModel().getTextBuffer();
@@ -1027,7 +1078,7 @@ public class MarkdownEditor {
             if (generation != ioGeneration.get() || viewModel() == null || viewModel().getTextBuffer() != buffer) return;
             currentFile = file;
             diskFingerprint = hash;
-            if (buffer.getRevision() == revision) markSaved();
+            if (buffer.getRevision() == revision) { markSaved(); notifyLifecycle(Lifecycle.SAVED); }
         });
     }
 
@@ -1077,6 +1128,7 @@ public class MarkdownEditor {
             currentFile = file;
             diskFingerprint = loaded.fingerprint();
             markSaved();
+            notifyLifecycle(Lifecycle.OPENED);
         });
     }
 

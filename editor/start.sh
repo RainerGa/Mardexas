@@ -53,9 +53,23 @@ echo "Maven: $MVN_BIN"
 # ---------- Anwendung starten ----------
 # Erst den Reactor bauen und die Fork-Abhängigkeit lokal verfügbar machen.
 # Der Start überspringt die Tests; diese laufen separat mit `mvn test`.
+# IDE-Compiler dürfen die laufende Anwendung nicht mit partiell kompilierten
+# Klassen überschreiben. Beide Maven-Aufrufe verwenden dieselben, pro Modul
+# getrennten Start-Ausgaben; target/classes und target/test-classes bleiben frei.
+BUILD_DIRECTORY='-Dmardexas.build.directory=${project.basedir}/target/standalone'
 # Danach startet das javafx-maven-plugin das Editor-Modul.
 echo "Starte Anwendung ..."
 echo
 
-"$MVN_BIN" -f "$PROJECT_DIR/pom.xml" -pl editor -am -Dmaven.test.skip=true clean install
-exec "$MVN_BIN" -f "$PROJECT_DIR/editor/pom.xml" javafx:run
+"$MVN_BIN" -f "$PROJECT_DIR/pom.xml" "$BUILD_DIRECTORY" -pl editor -am -Dmaven.test.skip=true clean install
+# Native Bibliotheken müssen außerhalb geteilter Projektlaufwerke liegen.
+# Jede Instanz erhält einen privaten Cache; ein weiterer Start darf geladene
+# Bibliotheken weder überschreiben noch durch `clean` entfernen.
+JAVAFX_CACHE="$(mktemp -d /tmp/mardexas-javafx.XXXXXXXXXX)"
+LAUNCH_STATUS=0
+"$MVN_BIN" -f "$PROJECT_DIR/editor/pom.xml" "$BUILD_DIRECTORY" \
+    "-Dmardexas.javafx.cachedir=$JAVAFX_CACHE" javafx:run || LAUNCH_STATUS=$?
+# Erst nach Ende der Anwendung entfernen. Bei einem abgebrochenen Skript darf
+# der Cache liegen bleiben, damit weiterlaufende Prozesse ihn behalten.
+rm -rf -- "$JAVAFX_CACHE"
+exit "$LAUNCH_STATUS"

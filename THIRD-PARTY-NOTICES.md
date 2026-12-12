@@ -111,3 +111,13 @@ https://www.gnu.org/licenses/gpl-3.0.html.
 
 This inventory is not legal advice and is not a substitute for reviewing the
 specific artifacts and the way they are combined or distributed.
+
+## Experimental Java plugin modules
+
+The `plugin-sdk` module uses Google Gson 2.14.0 under the Apache License 2.0.
+Source and notices are available at https://github.com/google/gson.
+The editor and isolated plugin runner include Gson. Runtime distributions also
+include Error Prone annotations 2.48.0, licensed under Apache License 2.0
+(https://github.com/google/error-prone). License texts are retained in
+`packaging/licenses/gson-2.14.0/` and
+`packaging/licenses/error-prone-annotations-2.48.0/`.

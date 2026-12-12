@@ -18,6 +18,7 @@
 package de.richmarkdown.markdown;
 
 import com.gluonhq.richtextarea.model.Document;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,6 +40,12 @@ class RoundTripTest {
 
     private final MarkdownParser parser = new MarkdownParser();
     private final MarkdownWriter writer = new MarkdownWriter();
+
+    @Test void taskMarkersSurviveMarkdownRoundTrip() {
+        for (String markdown : List.of("[ ] **Offen**", "- [x] *Erledigt*", "1. [ ] Aufgabe")) {
+            assertEquals(markdown, writer.write(parser.parseInto(markdown)));
+        }
+    }
 
     // ---------- Kanon-Dokumente der Matrix (7.1) ----------
 

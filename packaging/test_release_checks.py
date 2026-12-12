@@ -357,6 +357,19 @@ class FatJarArchitectureTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     checker.verify('linux', jar)
 
+    def test_root_and_versioned_module_descriptors_are_rejected(self):
+        checker = load('verify-fat-jar')
+        with tempfile.TemporaryDirectory() as temporary:
+            jar = Path(temporary) / 'editor.jar'
+            for name in ('module-info.class', 'META-INF/versions/9/module-info.class',
+                         'META-INF/versions/25/module-info.class'):
+                with self.subTest(name=name):
+                    with zipfile.ZipFile(jar, 'w') as archive:
+                        archive.writestr(*self.library('linux'))
+                        archive.writestr(name, b'descriptor')
+                    with self.assertRaisesRegex(ValueError, 'module descriptors'):
+                        checker.verify('linux', jar)
+
 
 class GraalVmTargetsTest(unittest.TestCase):
     def test_removed_macos_targets_fail_before_building_or_tracing(self):

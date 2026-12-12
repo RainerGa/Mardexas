@@ -1,0 +1,9 @@
+{
+  "id": "example.literal-tools",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "minimumApiRevision": 3,
+  "publisher": "example-publisher",
+  "entryPoint": "example.LiteralTools",
+  "permissions": ["document.read", "document.edit", "commands", "input.rules", "file.import", "file.export", "preview.render", "print.render"]
+}

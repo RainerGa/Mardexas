@@ -48,7 +48,8 @@ with `--enable-native-access=javafx.graphics`. Compile and run with matching
 JavaFX native libraries for the host architecture.
 
 `bash packaging/build-library.sh` creates
-`dist/Mardexas-1.2.0-library.zip`, containing the three custom artifacts and their
+`dist/Mardexas-1.2.0-library.zip`, containing the five custom artifacts (editor, text area, emoji, plugin SDK and
+plugin runtime) and their
 POMs in `repository/`, generated `javadoc/`, this reference, the complete command
 catalog, third-party notices and the executable demo project. Point a Maven
 repository at the extracted directory, for example:
@@ -91,6 +92,91 @@ The full pane reuses the standalone document shell rather than duplicating its
 features. Its internal Stage stays unshown; the displayed scene, dialog owner,
 window lifecycle and close policy belong to the host. The bare control does not
 construct that shell, Ribbon, live checks or speech service.
+
+## Opt into isolated Java plugins
+
+Existing constructors leave Java plugins disabled. A trusted host can create
+`EditorPlugins` for a bare editor or an `EditorPane`, supplying a shared
+`PluginRegistry` and explicit host permissions. The registry requires a protected
+publisher policy and an OS isolation backend. Keep the registration for the pane's
+lifetime and close it on FX; process cleanup runs asynchronously. A host that owns
+the registry should await its shutdown away from FX.
+
+Several `EditorPlugins` instances using the same registry share one process per
+plugin ID, with at most 64 live document registrations. Permissions and local
+`pause(id)`/`resume(id)` remain independent for each editor. Closing one instance
+revokes its documents; closing the final registration also stops the process.
+A timeout, process crash or malformed protocol revokes every registration in
+that process. Raw hosts can use `PluginRegistry.registerDocument(...)` and close
+its `DocumentRegistration` to release one document. Use a fresh document ID for
+each registration. Explicitly closing its shared `handle()` stops all documents;
+`start(...)` remains the exclusive, fixed-scope API.
+
+With `views` consent, diagnostics are host-rendered in the sidebar and a virtualized
+margin. Bare hosts place `getSidePanel()` and `getDiagnosticGutter()` beside the
+editor; pane/window registrations attach them automatically. Double-click a row,
+press Enter on its selection or activate a marker to select/reveal the current
+range. This user action rechecks view identity, revision and live registration;
+it does not expose a selection service to the plugin. Partial native objects are
+selected atomically. Changed/replaced/revoked views invalidate old callbacks.
+Coordinate preparation runs off FX (16-MiB document cap); layout processes visible
+cells without document export. The view text budget is 131,072 UTF-16 units across
+messages and panel titles/text; a margin accepts at most 1,024 diagnostics.
+
+Revision 2 data-only text converters are available through `plugins.files(id)`
+(`EditorPluginFiles`). Grant `file.import` with `document.edit`, or `file.export`
+with `document.read`, in both signed manifest/policy and this editor's consent.
+The attributed plugin menu offers formats and host-owned file choosers; embedded
+hosts can call `formats`, `importText`/`exportText` or `importFile`/`exportFile` on FX.
+Await stages away from FX. Inputs/results are capped at 64 KiB UTF-8; imports
+append literal text in one revision-bound undo transaction and exports preserve
+document state. The plugin never receives paths or file handles. See
+[text import/export contracts](PLUGINS.md#data-only-text-import-and-export).
+
+Revision 3 adds `plugins.rendering()` (`EditorPluginRendering`) for explicit
+Markdown preparation, read-only preview and host printing. Grant the individual
+`markdown.render`, `preview.render` or `print.render` capability with `document.read`.
+`render(kind)` returns an attributed immutable host document; `applyMarkdown()`
+also needs edit/format/paragraph grants and performs one undo transaction.
+`showPreview()` owns disposable read-only copies; `print()` uses the window's
+normal print flow. Priority, fallback, cancellation and revision checks apply.
+See [rendering contracts](PLUGINS.md#markdown-preview-and-print-providers).
+
+Include `settings` in the host permission set to expose host-rendered plugin
+settings forms. Signed manifest and administrator policy must also grant it.
+Reads/writes are asynchronous, schema-validated and revision-checked. Settings
+persist separately from documents, scoped to verified plugin ID and signing key.
+
+Grant `document.paragraphs` explicitly for revision-bound paragraph, heading, list
+and layout changes. `document.format` grants character formatting only. Both use
+atomic undo transactions; paragraph ranges must cover complete paragraphs.
+Grant `document.structure` for revision-bound, paginated paragraph metadata and
+bounded plain-text table reads, `readRichTable` with typed cell styles/links, and
+`readObjects` with paginated image/block/link metadata. Object previews are bounded
+literal data; no image resources are loaded. `document.tables` independently
+permits insertion, full replacement and removal as one undo step per request.
+Rich table cells additionally require `document.format` and/or `document.links`
+when their respective spans are supplied. The original plain-cell constructor and
+`readTable` contract remain available.
+Grant `document.links`, `document.images` and `document.blocks` independently for
+`applyLinks`, `applyImageEdit` and `applyBlockEdit`. They provide revision-bound
+links, bounded raw RGBA images and literal native atomic mentions/tags, each as
+one undo transaction. Images are placed in separate paragraphs and cannot be
+inserted inside tables; replacement/removal targets exactly one native object.
+Links keep the host click confirmation. Text/formatting grants do not imply these
+rights. See [content limits](PLUGINS.md) before enabling them in a host.
+Grant `document.history` separately for typed UNDO/REDO, including earlier user
+edits, and `document.selection` for selection and reveal. Use
+`executeDocumentCommand` with a current document ID/revision; history requires a
+writable document. Selection and reveal also work read-only. These operations
+expose no arbitrary host command IDs, clipboard, file access or dialogs.
+See [table and structure contracts](PLUGINS.md) for bounds and replacement semantics.
+
+Plugins receive immutable, scoped SDK contracts and contribute host-rendered UI.
+They receive no live editor or JavaFX objects. Java plugin support is currently
+experimental and the execution backend is Linux only. See [Java plugins](PLUGINS.md)
+for supported capabilities, limits, platform gaps and security status, and
+[administrator setup](PLUGIN_ADMIN.md) for signed packages and protected policy.
 
 ## Threading, asynchronous actions and lifecycle
 
@@ -311,6 +397,7 @@ bash packaging/build-library.sh
 python3 packaging/run-demo.py --case=BARE
 python3 packaging/run-demo.py --case=RIBBON
 python3 packaging/run-demo.py --case=TABS_HOST_MENUS
+python3 packaging/run-demo.py --plugin-hosts --store=/path/to/installed/packages --plugin=publisher.plugin
 ```
 
 `run-demo.py` uses the platform path separator and Java executable on all three
@@ -325,6 +412,20 @@ python packaging/run-demo.py --case=HOST_MENUS
 Each case listed above is separately executable. The demo source shows active-tab
 switches, close confirmation, host command overrides and independent preview
 updates. Its tests run in a separate module against only the exported API.
+
+The Linux plugin-host example additionally shares a real isolated plugin across a
+bare editor, read-only Ribbon pane and independent window. It requires an already
+installed signed package and the protected system publisher policy; it creates
+neither. `--permissions` defaults to `commands,document.read,preview.render`.
+Grant additional capabilities explicitly, for example
+`--permissions=commands,document.read,document.edit,preview.render,file.import,file.export`.
+The read-only pane still omits document mutation grants. The example refreshes
+administrator policy, closes document registrations on FX and shuts down its
+registry away from FX. The optional end-to-end acceptance test runs with
+`mvn -pl integration-demos -am -Dmardexas.sandbox.tests=true verify` on a configured
+Linux host; it exercises all three compositions, real providers, bounded range
+access to larger documents and independent host closure. This test remains gated
+on ordinary test hosts without the required Linux sandbox facilities.
 
 ```sh
 mvn verify
@@ -384,3 +485,90 @@ platform path separator). GraalVM 25 scans embedded `META-INF/native-image`
 configuration on those entries; a directory containing modular JARs does not
 trigger that metadata scan. `packaging/build-native-consumer.sh` demonstrates
 this without copying library registrations into the host.
+
+### Rich plugin output and binary files
+
+Opt-in plugin registrations also support revision 4 `PluginDocument` providers
+when the administrator, signed manifest and document consent include
+`content.rich`. Host file-dialog actions select binary conversions for those
+plugins. `files(pluginId).importBytes(formatId, bytes)` and
+`exportBytes(formatId)` are FX-thread entry points returning asynchronous results;
+file paths are never passed to plugins. Imports append typed paragraphs, raw
+images and tables in one undo transaction, with separate mutation grants.
+Exports convert bounded Markdown source to binary bytes. The explicit text
+methods retain their earlier text contract. See [PLUGINS.md](PLUGINS.md#revision-4-rich-providers)
+for bounds, callback restrictions and the distinction from lossless model export.
+
+### Stored-model plugin export
+
+Revision 5 adds `files(pluginId).exportModelBytes(formatId)` as an asynchronous
+FX-thread entry point. Grant `content.model`, `file.export` and `document.read`
+explicitly, together with the signed manifest and administrator policy.
+`exportFile` selects this callback when the manifest declares `content.model`.
+The immutable model retains supported stored formatting, object references,
+paragraph/table metadata and page/header/footer configuration without Markdown
+normalization. Old explicit export methods retain their contracts. See
+[stored-model export](PLUGINS.md#revision-5-stored-model-export) for raw coordinate
+semantics, resource-reference disclosure, bounds and revision-specific field support.
+
+Revision 6 additionally provides `files(pluginId).exportFieldModelBytes(formatId)`
+on FX, with `content.fields`, `content.model`, `file.export` and `document.read`.
+The signed field grant selects this contract for `exportFile`. Stored built-in
+field names, date/time patterns/locales and stored metadata/variable values are copied
+without evaluation. The revision 5 methods and records remain unchanged; see
+[stored-field export](PLUGINS.md#revision-6-stored-field-model-export).
+
+Revision 7 adds `files(pluginId).exportResourceBytes(formatId)` with the separate
+`content.resources` grant in addition to the revision 6 export grants. Inline
+images are captured automatically. To supply other images explicitly, call
+`EditorPlugins.setExportResources(Map<String, byte[]>)` on FX with exact stored
+reference keys. The method defensively copies at most 16 MiB in total and revokes
+captured, preparing and active exports when replaced. Neither stored paths nor
+network URLs trigger I/O.
+Resources use bounded export-scoped byte slices; output remains at most 64 KiB.
+The host export action prefers revision 7 for a plugin declaring this grant.
+
+Ab Revision 7 stellt `files(pluginId).exportResourceBytes(formatId)` mit zusätzlichem
+Recht `content.resources` Bilddaten über begrenzte, exportgebundene Bytebereiche
+bereit. Inline-Bilder werden automatisch erfasst. Andere Bilddaten können Hosts
+auf FX mit `EditorPlugins.setExportResources(Map<String, byte[]>)` ausdrücklich
+bereitstellen; Schlüssel entsprechen exakt den gespeicherten Referenzen. Die API
+kopiert insgesamt höchstens 16 MiB und entkräftet beim Ersetzen auch erfasste,
+vorbereitete und aktive Exporte.
+Gespeicherte Pfade/Netzwerkadressen lösen keine Ein-/Ausgabe aus. Die Ausgabe bleibt
+auf 64 KiB begrenzt; Host-Exportdialoge bevorzugen Revision 7 bei diesem Recht.
+
+## Chunked plugin exports / Blockweiser Plugin-Export
+
+**English.** On FX, call `EditorPluginFiles.exportStreamBytes(formatId)` for a
+revision 8 provider with `file.stream` and all resource-export permissions, or use
+`exportFile(formatId, hostSelectedPath)` to write the verified result atomically.
+Output is limited to 16 MiB, transferred in at most 256 KiB blocks and checked
+against the provider's final size/SHA-256. Source metadata remains limited to
+64 KiB. Cancellation, registration disposal and replacing `setExportResources`
+invalidate pending output. The plugin never receives the destination path.
+See [the full contract](PLUGINS.md#revision-8-bounded-binary-output--begrenzte-binärausgabe).
+
+**Deutsch.** Auf FX `EditorPluginFiles.exportStreamBytes(formatId)` für einen
+Provider ab Revision 8 mit `file.stream` und sämtlichen Ressourcenexportrechten
+aufrufen oder `exportFile(formatId, hostSelectedPath)` für atomare Dateiausgabe
+verwenden. Höchstens 16 MiB werden in Blöcken von maximal 256 KiB übertragen und
+gegen Länge/SHA-256 des Providers geprüft. Quellmetadaten bleiben auf 64 KiB
+begrenzt. Abbruch, Schließen der Registrierung und Ersetzen von
+`setExportResources` entkräften ausstehende Ausgabe. Das Plugin erhält keinen
+Zielpfad. Details stehen im oben verlinkten Vertrag.
+
+## Plugin API v2 / Plugin-API v2
+
+English: See [API v2 editor tools](PLUGIN_V2_TOOLS.md) for host-rendered UI,
+ephemeral presentation, live document transactions and asynchronous hooks.
+
+Deutsch: [API-v2-Editorwerkzeuge](PLUGIN_V2_TOOLS.md) beschreibt native Plugin-UI,
+ephemere Darstellung, Live-Dokumenttransaktionen und asynchrone Hooks.
+
+API v2 revision 2 adds explicitly consented [workspace, rich renderer and broker
+service contracts / Workspace-, Renderer- und Broker-Dienstverträge](PLUGIN_V2_WORKSPACE_SERVICES.md).
+`EditorPlugins.setWorkspaceRoots` assigns host-selected root aliases; v2 renderer
+selection is available through `EditorPluginRendering` and the plugin menu.
+Hosts müssen Workspace-Wurzeln ausdrücklich auswählen; die v2-Rendererwahl erfolgt
+über `EditorPluginRendering` oder das Plugin-Menü.

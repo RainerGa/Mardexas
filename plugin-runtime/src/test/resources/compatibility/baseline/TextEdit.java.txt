@@ -1,0 +1,4 @@
+/* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
+package de.richmarkdown.plugins;
+
+public record TextEdit(int start, int end, String text) { }

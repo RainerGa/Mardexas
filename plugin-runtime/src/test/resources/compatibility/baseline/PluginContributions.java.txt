@@ -1,0 +1,9 @@
+/* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
+package de.richmarkdown.plugins;
+
+import java.util.List;
+import java.util.Set;
+public record PluginContributions(List<Command> commands) {
+    public enum Location { MENU, CONTEXT_MENU, TOOLBAR, RIBBON, PALETTE }
+    public record Command(String id, String title, Set<Location> locations) { }
+}

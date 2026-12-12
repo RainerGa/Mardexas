@@ -1,0 +1,826 @@
+de.richmarkdown.plugins.DocumentBlockEdit|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentBlockEdit|component 1 long revision
+de.richmarkdown.plugins.DocumentBlockEdit|component 2 int start
+de.richmarkdown.plugins.DocumentBlockEdit|component 3 int end
+de.richmarkdown.plugins.DocumentBlockEdit|component 4 java.lang.String content
+de.richmarkdown.plugins.DocumentBlockEdit|extends java.lang.Record
+de.richmarkdown.plugins.DocumentBlockEdit|public de.richmarkdown.plugins.DocumentBlockEdit(java.lang.String,long,int,int,java.lang.String)
+de.richmarkdown.plugins.DocumentBlockEdit|public de.richmarkdown.plugins.DocumentEdit de.richmarkdown.plugins.DocumentBlockEdit.boundaryEdit()
+de.richmarkdown.plugins.DocumentBlockEdit|public final boolean de.richmarkdown.plugins.DocumentBlockEdit.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentBlockEdit|public final int de.richmarkdown.plugins.DocumentBlockEdit.hashCode()
+de.richmarkdown.plugins.DocumentBlockEdit|public final java.lang.String de.richmarkdown.plugins.DocumentBlockEdit.toString()
+de.richmarkdown.plugins.DocumentBlockEdit|public final record de.richmarkdown.plugins.DocumentBlockEdit
+de.richmarkdown.plugins.DocumentBlockEdit|public int de.richmarkdown.plugins.DocumentBlockEdit.end()
+de.richmarkdown.plugins.DocumentBlockEdit|public int de.richmarkdown.plugins.DocumentBlockEdit.start()
+de.richmarkdown.plugins.DocumentBlockEdit|public java.lang.String de.richmarkdown.plugins.DocumentBlockEdit.content()
+de.richmarkdown.plugins.DocumentBlockEdit|public java.lang.String de.richmarkdown.plugins.DocumentBlockEdit.documentId()
+de.richmarkdown.plugins.DocumentBlockEdit|public long de.richmarkdown.plugins.DocumentBlockEdit.revision()
+de.richmarkdown.plugins.DocumentBlockEdit|public void de.richmarkdown.plugins.DocumentBlockEdit.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentCommand$Kind|extends java.lang.Enum
+de.richmarkdown.plugins.DocumentCommand$Kind|public static de.richmarkdown.plugins.DocumentCommand$Kind de.richmarkdown.plugins.DocumentCommand$Kind.valueOf(java.lang.String)
+de.richmarkdown.plugins.DocumentCommand$Kind|public static de.richmarkdown.plugins.DocumentCommand$Kind[] de.richmarkdown.plugins.DocumentCommand$Kind.values()
+de.richmarkdown.plugins.DocumentCommand$Kind|public static final de.richmarkdown.plugins.DocumentCommand$Kind de.richmarkdown.plugins.DocumentCommand$Kind.CLEAR_SELECTION
+de.richmarkdown.plugins.DocumentCommand$Kind|public static final de.richmarkdown.plugins.DocumentCommand$Kind de.richmarkdown.plugins.DocumentCommand$Kind.REDO
+de.richmarkdown.plugins.DocumentCommand$Kind|public static final de.richmarkdown.plugins.DocumentCommand$Kind de.richmarkdown.plugins.DocumentCommand$Kind.REVEAL_POSITION
+de.richmarkdown.plugins.DocumentCommand$Kind|public static final de.richmarkdown.plugins.DocumentCommand$Kind de.richmarkdown.plugins.DocumentCommand$Kind.SELECT_ALL
+de.richmarkdown.plugins.DocumentCommand$Kind|public static final de.richmarkdown.plugins.DocumentCommand$Kind de.richmarkdown.plugins.DocumentCommand$Kind.SELECT_RANGE
+de.richmarkdown.plugins.DocumentCommand$Kind|public static final de.richmarkdown.plugins.DocumentCommand$Kind de.richmarkdown.plugins.DocumentCommand$Kind.UNDO
+de.richmarkdown.plugins.DocumentCommand$Kind|public static final enum de.richmarkdown.plugins.DocumentCommand$Kind
+de.richmarkdown.plugins.DocumentCommand$Result|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentCommand$Result|component 1 long revision
+de.richmarkdown.plugins.DocumentCommand$Result|component 2 boolean performed
+de.richmarkdown.plugins.DocumentCommand$Result|extends java.lang.Record
+de.richmarkdown.plugins.DocumentCommand$Result|public boolean de.richmarkdown.plugins.DocumentCommand$Result.performed()
+de.richmarkdown.plugins.DocumentCommand$Result|public de.richmarkdown.plugins.DocumentCommand$Result(java.lang.String,long,boolean)
+de.richmarkdown.plugins.DocumentCommand$Result|public final boolean de.richmarkdown.plugins.DocumentCommand$Result.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentCommand$Result|public final int de.richmarkdown.plugins.DocumentCommand$Result.hashCode()
+de.richmarkdown.plugins.DocumentCommand$Result|public final java.lang.String de.richmarkdown.plugins.DocumentCommand$Result.toString()
+de.richmarkdown.plugins.DocumentCommand$Result|public java.lang.String de.richmarkdown.plugins.DocumentCommand$Result.documentId()
+de.richmarkdown.plugins.DocumentCommand$Result|public long de.richmarkdown.plugins.DocumentCommand$Result.revision()
+de.richmarkdown.plugins.DocumentCommand$Result|public static final record de.richmarkdown.plugins.DocumentCommand$Result
+de.richmarkdown.plugins.DocumentCommand|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentCommand|component 1 long revision
+de.richmarkdown.plugins.DocumentCommand|component 2 de.richmarkdown.plugins.DocumentCommand$Kind kind
+de.richmarkdown.plugins.DocumentCommand|component 3 int start
+de.richmarkdown.plugins.DocumentCommand|component 4 int end
+de.richmarkdown.plugins.DocumentCommand|extends java.lang.Record
+de.richmarkdown.plugins.DocumentCommand|public de.richmarkdown.plugins.DocumentCommand$Kind de.richmarkdown.plugins.DocumentCommand.kind()
+de.richmarkdown.plugins.DocumentCommand|public de.richmarkdown.plugins.DocumentCommand(java.lang.String,long,de.richmarkdown.plugins.DocumentCommand$Kind,int,int)
+de.richmarkdown.plugins.DocumentCommand|public final boolean de.richmarkdown.plugins.DocumentCommand.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentCommand|public final int de.richmarkdown.plugins.DocumentCommand.hashCode()
+de.richmarkdown.plugins.DocumentCommand|public final java.lang.String de.richmarkdown.plugins.DocumentCommand.toString()
+de.richmarkdown.plugins.DocumentCommand|public final record de.richmarkdown.plugins.DocumentCommand
+de.richmarkdown.plugins.DocumentCommand|public int de.richmarkdown.plugins.DocumentCommand.end()
+de.richmarkdown.plugins.DocumentCommand|public int de.richmarkdown.plugins.DocumentCommand.start()
+de.richmarkdown.plugins.DocumentCommand|public java.lang.String de.richmarkdown.plugins.DocumentCommand.documentId()
+de.richmarkdown.plugins.DocumentCommand|public java.lang.String de.richmarkdown.plugins.DocumentCommand.requiredPermission()
+de.richmarkdown.plugins.DocumentCommand|public long de.richmarkdown.plugins.DocumentCommand.revision()
+de.richmarkdown.plugins.DocumentCommand|public void de.richmarkdown.plugins.DocumentCommand.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentEdit|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentEdit|component 1 long revision
+de.richmarkdown.plugins.DocumentEdit|component 2 java.util.List changes
+de.richmarkdown.plugins.DocumentEdit|extends java.lang.Record
+de.richmarkdown.plugins.DocumentEdit|public de.richmarkdown.plugins.DocumentEdit(java.lang.String,long,java.util.List<de.richmarkdown.plugins.TextEdit>)
+de.richmarkdown.plugins.DocumentEdit|public final boolean de.richmarkdown.plugins.DocumentEdit.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentEdit|public final int de.richmarkdown.plugins.DocumentEdit.hashCode()
+de.richmarkdown.plugins.DocumentEdit|public final java.lang.String de.richmarkdown.plugins.DocumentEdit.toString()
+de.richmarkdown.plugins.DocumentEdit|public final record de.richmarkdown.plugins.DocumentEdit
+de.richmarkdown.plugins.DocumentEdit|public java.lang.String de.richmarkdown.plugins.DocumentEdit.applyTo(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentEdit|public java.lang.String de.richmarkdown.plugins.DocumentEdit.documentId()
+de.richmarkdown.plugins.DocumentEdit|public java.util.List<de.richmarkdown.plugins.TextEdit> de.richmarkdown.plugins.DocumentEdit.changes()
+de.richmarkdown.plugins.DocumentEdit|public long de.richmarkdown.plugins.DocumentEdit.revision()
+de.richmarkdown.plugins.DocumentEdit|public void de.richmarkdown.plugins.DocumentEdit.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentEvent$Kind|extends java.lang.Enum
+de.richmarkdown.plugins.DocumentEvent$Kind|public static de.richmarkdown.plugins.DocumentEvent$Kind de.richmarkdown.plugins.DocumentEvent$Kind.valueOf(java.lang.String)
+de.richmarkdown.plugins.DocumentEvent$Kind|public static de.richmarkdown.plugins.DocumentEvent$Kind[] de.richmarkdown.plugins.DocumentEvent$Kind.values()
+de.richmarkdown.plugins.DocumentEvent$Kind|public static final de.richmarkdown.plugins.DocumentEvent$Kind de.richmarkdown.plugins.DocumentEvent$Kind.CHANGED
+de.richmarkdown.plugins.DocumentEvent$Kind|public static final de.richmarkdown.plugins.DocumentEvent$Kind de.richmarkdown.plugins.DocumentEvent$Kind.OPENED
+de.richmarkdown.plugins.DocumentEvent$Kind|public static final de.richmarkdown.plugins.DocumentEvent$Kind de.richmarkdown.plugins.DocumentEvent$Kind.SAVED
+de.richmarkdown.plugins.DocumentEvent$Kind|public static final enum de.richmarkdown.plugins.DocumentEvent$Kind
+de.richmarkdown.plugins.DocumentEvent|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentEvent|component 1 long revision
+de.richmarkdown.plugins.DocumentEvent|component 2 de.richmarkdown.plugins.DocumentEvent$Kind kind
+de.richmarkdown.plugins.DocumentEvent|component 3 boolean readOnly
+de.richmarkdown.plugins.DocumentEvent|extends java.lang.Record
+de.richmarkdown.plugins.DocumentEvent|public boolean de.richmarkdown.plugins.DocumentEvent.readOnly()
+de.richmarkdown.plugins.DocumentEvent|public de.richmarkdown.plugins.DocumentEvent$Kind de.richmarkdown.plugins.DocumentEvent.kind()
+de.richmarkdown.plugins.DocumentEvent|public de.richmarkdown.plugins.DocumentEvent(java.lang.String,long,de.richmarkdown.plugins.DocumentEvent$Kind,boolean)
+de.richmarkdown.plugins.DocumentEvent|public final boolean de.richmarkdown.plugins.DocumentEvent.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentEvent|public final int de.richmarkdown.plugins.DocumentEvent.hashCode()
+de.richmarkdown.plugins.DocumentEvent|public final java.lang.String de.richmarkdown.plugins.DocumentEvent.toString()
+de.richmarkdown.plugins.DocumentEvent|public final record de.richmarkdown.plugins.DocumentEvent
+de.richmarkdown.plugins.DocumentEvent|public java.lang.String de.richmarkdown.plugins.DocumentEvent.documentId()
+de.richmarkdown.plugins.DocumentEvent|public long de.richmarkdown.plugins.DocumentEvent.revision()
+de.richmarkdown.plugins.DocumentFormatting$Span|component 0 int start
+de.richmarkdown.plugins.DocumentFormatting$Span|component 1 int end
+de.richmarkdown.plugins.DocumentFormatting$Span|component 2 java.lang.Boolean bold
+de.richmarkdown.plugins.DocumentFormatting$Span|component 3 java.lang.Boolean italic
+de.richmarkdown.plugins.DocumentFormatting$Span|component 4 java.lang.Boolean underline
+de.richmarkdown.plugins.DocumentFormatting$Span|component 5 java.lang.Boolean strikethrough
+de.richmarkdown.plugins.DocumentFormatting$Span|component 6 de.richmarkdown.plugins.DocumentFormatting$Style style
+de.richmarkdown.plugins.DocumentFormatting$Span|extends java.lang.Record
+de.richmarkdown.plugins.DocumentFormatting$Span|public de.richmarkdown.plugins.DocumentFormatting$Span(int,int,java.lang.Boolean,java.lang.Boolean,java.lang.Boolean,java.lang.Boolean)
+de.richmarkdown.plugins.DocumentFormatting$Span|public de.richmarkdown.plugins.DocumentFormatting$Span(int,int,java.lang.Boolean,java.lang.Boolean,java.lang.Boolean,java.lang.Boolean,de.richmarkdown.plugins.DocumentFormatting$Style)
+de.richmarkdown.plugins.DocumentFormatting$Span|public de.richmarkdown.plugins.DocumentFormatting$Style de.richmarkdown.plugins.DocumentFormatting$Span.style()
+de.richmarkdown.plugins.DocumentFormatting$Span|public final boolean de.richmarkdown.plugins.DocumentFormatting$Span.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentFormatting$Span|public final int de.richmarkdown.plugins.DocumentFormatting$Span.hashCode()
+de.richmarkdown.plugins.DocumentFormatting$Span|public final java.lang.String de.richmarkdown.plugins.DocumentFormatting$Span.toString()
+de.richmarkdown.plugins.DocumentFormatting$Span|public int de.richmarkdown.plugins.DocumentFormatting$Span.end()
+de.richmarkdown.plugins.DocumentFormatting$Span|public int de.richmarkdown.plugins.DocumentFormatting$Span.start()
+de.richmarkdown.plugins.DocumentFormatting$Span|public java.lang.Boolean de.richmarkdown.plugins.DocumentFormatting$Span.bold()
+de.richmarkdown.plugins.DocumentFormatting$Span|public java.lang.Boolean de.richmarkdown.plugins.DocumentFormatting$Span.italic()
+de.richmarkdown.plugins.DocumentFormatting$Span|public java.lang.Boolean de.richmarkdown.plugins.DocumentFormatting$Span.strikethrough()
+de.richmarkdown.plugins.DocumentFormatting$Span|public java.lang.Boolean de.richmarkdown.plugins.DocumentFormatting$Span.underline()
+de.richmarkdown.plugins.DocumentFormatting$Span|public static final record de.richmarkdown.plugins.DocumentFormatting$Span
+de.richmarkdown.plugins.DocumentFormatting$Style|component 0 java.lang.String fontFamily
+de.richmarkdown.plugins.DocumentFormatting$Style|component 1 java.lang.Double fontSize
+de.richmarkdown.plugins.DocumentFormatting$Style|component 2 de.richmarkdown.plugins.DocumentFormatting$Weight weight
+de.richmarkdown.plugins.DocumentFormatting$Style|component 3 java.lang.String foreground
+de.richmarkdown.plugins.DocumentFormatting$Style|component 4 java.lang.String background
+de.richmarkdown.plugins.DocumentFormatting$Style|component 5 java.lang.String codeLanguage
+de.richmarkdown.plugins.DocumentFormatting$Style|extends java.lang.Record
+de.richmarkdown.plugins.DocumentFormatting$Style|public de.richmarkdown.plugins.DocumentFormatting$Style(java.lang.String,java.lang.Double,de.richmarkdown.plugins.DocumentFormatting$Weight,java.lang.String,java.lang.String,java.lang.String)
+de.richmarkdown.plugins.DocumentFormatting$Style|public de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Style.weight()
+de.richmarkdown.plugins.DocumentFormatting$Style|public final boolean de.richmarkdown.plugins.DocumentFormatting$Style.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentFormatting$Style|public final int de.richmarkdown.plugins.DocumentFormatting$Style.hashCode()
+de.richmarkdown.plugins.DocumentFormatting$Style|public final java.lang.String de.richmarkdown.plugins.DocumentFormatting$Style.toString()
+de.richmarkdown.plugins.DocumentFormatting$Style|public java.lang.Double de.richmarkdown.plugins.DocumentFormatting$Style.fontSize()
+de.richmarkdown.plugins.DocumentFormatting$Style|public java.lang.String de.richmarkdown.plugins.DocumentFormatting$Style.background()
+de.richmarkdown.plugins.DocumentFormatting$Style|public java.lang.String de.richmarkdown.plugins.DocumentFormatting$Style.codeLanguage()
+de.richmarkdown.plugins.DocumentFormatting$Style|public java.lang.String de.richmarkdown.plugins.DocumentFormatting$Style.fontFamily()
+de.richmarkdown.plugins.DocumentFormatting$Style|public java.lang.String de.richmarkdown.plugins.DocumentFormatting$Style.foreground()
+de.richmarkdown.plugins.DocumentFormatting$Style|public static final record de.richmarkdown.plugins.DocumentFormatting$Style
+de.richmarkdown.plugins.DocumentFormatting$Weight|extends java.lang.Enum
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.valueOf(java.lang.String)
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static de.richmarkdown.plugins.DocumentFormatting$Weight[] de.richmarkdown.plugins.DocumentFormatting$Weight.values()
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.BLACK
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.BOLD
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.EXTRA_BOLD
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.EXTRA_LIGHT
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.LIGHT
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.MEDIUM
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.NORMAL
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.SEMI_BOLD
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final de.richmarkdown.plugins.DocumentFormatting$Weight de.richmarkdown.plugins.DocumentFormatting$Weight.THIN
+de.richmarkdown.plugins.DocumentFormatting$Weight|public static final enum de.richmarkdown.plugins.DocumentFormatting$Weight
+de.richmarkdown.plugins.DocumentFormatting|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentFormatting|component 1 long revision
+de.richmarkdown.plugins.DocumentFormatting|component 2 java.util.List spans
+de.richmarkdown.plugins.DocumentFormatting|extends java.lang.Record
+de.richmarkdown.plugins.DocumentFormatting|public de.richmarkdown.plugins.DocumentEdit de.richmarkdown.plugins.DocumentFormatting.boundaryEdit()
+de.richmarkdown.plugins.DocumentFormatting|public de.richmarkdown.plugins.DocumentFormatting(java.lang.String,long,java.util.List<de.richmarkdown.plugins.DocumentFormatting$Span>)
+de.richmarkdown.plugins.DocumentFormatting|public final boolean de.richmarkdown.plugins.DocumentFormatting.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentFormatting|public final int de.richmarkdown.plugins.DocumentFormatting.hashCode()
+de.richmarkdown.plugins.DocumentFormatting|public final java.lang.String de.richmarkdown.plugins.DocumentFormatting.toString()
+de.richmarkdown.plugins.DocumentFormatting|public final record de.richmarkdown.plugins.DocumentFormatting
+de.richmarkdown.plugins.DocumentFormatting|public java.lang.String de.richmarkdown.plugins.DocumentFormatting.documentId()
+de.richmarkdown.plugins.DocumentFormatting|public java.util.List<de.richmarkdown.plugins.DocumentFormatting$Span> de.richmarkdown.plugins.DocumentFormatting.spans()
+de.richmarkdown.plugins.DocumentFormatting|public long de.richmarkdown.plugins.DocumentFormatting.revision()
+de.richmarkdown.plugins.DocumentFormatting|public void de.richmarkdown.plugins.DocumentFormatting.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|component 0 int width
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|component 1 int height
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|component 2 java.lang.String rgba
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|extends java.lang.Record
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|public de.richmarkdown.plugins.DocumentImageEdit$Pixels(int,int,java.lang.String)
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|public final boolean de.richmarkdown.plugins.DocumentImageEdit$Pixels.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|public final int de.richmarkdown.plugins.DocumentImageEdit$Pixels.hashCode()
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|public final java.lang.String de.richmarkdown.plugins.DocumentImageEdit$Pixels.toString()
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|public int de.richmarkdown.plugins.DocumentImageEdit$Pixels.height()
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|public int de.richmarkdown.plugins.DocumentImageEdit$Pixels.width()
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|public java.lang.String de.richmarkdown.plugins.DocumentImageEdit$Pixels.rgba()
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|public static final int de.richmarkdown.plugins.DocumentImageEdit$Pixels.MAX_PIXELS
+de.richmarkdown.plugins.DocumentImageEdit$Pixels|public static final record de.richmarkdown.plugins.DocumentImageEdit$Pixels
+de.richmarkdown.plugins.DocumentImageEdit|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentImageEdit|component 1 long revision
+de.richmarkdown.plugins.DocumentImageEdit|component 2 int start
+de.richmarkdown.plugins.DocumentImageEdit|component 3 int end
+de.richmarkdown.plugins.DocumentImageEdit|component 4 de.richmarkdown.plugins.DocumentImageEdit$Pixels image
+de.richmarkdown.plugins.DocumentImageEdit|extends java.lang.Record
+de.richmarkdown.plugins.DocumentImageEdit|public de.richmarkdown.plugins.DocumentEdit de.richmarkdown.plugins.DocumentImageEdit.boundaryEdit()
+de.richmarkdown.plugins.DocumentImageEdit|public de.richmarkdown.plugins.DocumentImageEdit$Pixels de.richmarkdown.plugins.DocumentImageEdit.image()
+de.richmarkdown.plugins.DocumentImageEdit|public de.richmarkdown.plugins.DocumentImageEdit(java.lang.String,long,int,int,de.richmarkdown.plugins.DocumentImageEdit$Pixels)
+de.richmarkdown.plugins.DocumentImageEdit|public final boolean de.richmarkdown.plugins.DocumentImageEdit.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentImageEdit|public final int de.richmarkdown.plugins.DocumentImageEdit.hashCode()
+de.richmarkdown.plugins.DocumentImageEdit|public final java.lang.String de.richmarkdown.plugins.DocumentImageEdit.toString()
+de.richmarkdown.plugins.DocumentImageEdit|public final record de.richmarkdown.plugins.DocumentImageEdit
+de.richmarkdown.plugins.DocumentImageEdit|public int de.richmarkdown.plugins.DocumentImageEdit.end()
+de.richmarkdown.plugins.DocumentImageEdit|public int de.richmarkdown.plugins.DocumentImageEdit.start()
+de.richmarkdown.plugins.DocumentImageEdit|public java.lang.String de.richmarkdown.plugins.DocumentImageEdit.documentId()
+de.richmarkdown.plugins.DocumentImageEdit|public long de.richmarkdown.plugins.DocumentImageEdit.revision()
+de.richmarkdown.plugins.DocumentImageEdit|public void de.richmarkdown.plugins.DocumentImageEdit.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentLinks$Span|component 0 int start
+de.richmarkdown.plugins.DocumentLinks$Span|component 1 int end
+de.richmarkdown.plugins.DocumentLinks$Span|component 2 java.lang.String target
+de.richmarkdown.plugins.DocumentLinks$Span|extends java.lang.Record
+de.richmarkdown.plugins.DocumentLinks$Span|public de.richmarkdown.plugins.DocumentLinks$Span(int,int,java.lang.String)
+de.richmarkdown.plugins.DocumentLinks$Span|public final boolean de.richmarkdown.plugins.DocumentLinks$Span.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentLinks$Span|public final int de.richmarkdown.plugins.DocumentLinks$Span.hashCode()
+de.richmarkdown.plugins.DocumentLinks$Span|public final java.lang.String de.richmarkdown.plugins.DocumentLinks$Span.toString()
+de.richmarkdown.plugins.DocumentLinks$Span|public int de.richmarkdown.plugins.DocumentLinks$Span.end()
+de.richmarkdown.plugins.DocumentLinks$Span|public int de.richmarkdown.plugins.DocumentLinks$Span.start()
+de.richmarkdown.plugins.DocumentLinks$Span|public java.lang.String de.richmarkdown.plugins.DocumentLinks$Span.target()
+de.richmarkdown.plugins.DocumentLinks$Span|public static final record de.richmarkdown.plugins.DocumentLinks$Span
+de.richmarkdown.plugins.DocumentLinks|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentLinks|component 1 long revision
+de.richmarkdown.plugins.DocumentLinks|component 2 java.util.List spans
+de.richmarkdown.plugins.DocumentLinks|extends java.lang.Record
+de.richmarkdown.plugins.DocumentLinks|public de.richmarkdown.plugins.DocumentEdit de.richmarkdown.plugins.DocumentLinks.boundaryEdit()
+de.richmarkdown.plugins.DocumentLinks|public de.richmarkdown.plugins.DocumentLinks(java.lang.String,long,java.util.List<de.richmarkdown.plugins.DocumentLinks$Span>)
+de.richmarkdown.plugins.DocumentLinks|public final boolean de.richmarkdown.plugins.DocumentLinks.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentLinks|public final int de.richmarkdown.plugins.DocumentLinks.hashCode()
+de.richmarkdown.plugins.DocumentLinks|public final java.lang.String de.richmarkdown.plugins.DocumentLinks.toString()
+de.richmarkdown.plugins.DocumentLinks|public final record de.richmarkdown.plugins.DocumentLinks
+de.richmarkdown.plugins.DocumentLinks|public java.lang.String de.richmarkdown.plugins.DocumentLinks.documentId()
+de.richmarkdown.plugins.DocumentLinks|public java.util.List<de.richmarkdown.plugins.DocumentLinks$Span> de.richmarkdown.plugins.DocumentLinks.spans()
+de.richmarkdown.plugins.DocumentLinks|public long de.richmarkdown.plugins.DocumentLinks.revision()
+de.richmarkdown.plugins.DocumentLinks|public static void de.richmarkdown.plugins.DocumentLinks.requireTarget(java.lang.String)
+de.richmarkdown.plugins.DocumentLinks|public void de.richmarkdown.plugins.DocumentLinks.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentObjects$Entry|component 0 int start
+de.richmarkdown.plugins.DocumentObjects$Entry|component 1 int end
+de.richmarkdown.plugins.DocumentObjects$Entry|component 2 de.richmarkdown.plugins.DocumentObjects$Kind kind
+de.richmarkdown.plugins.DocumentObjects$Entry|component 3 int width
+de.richmarkdown.plugins.DocumentObjects$Entry|component 4 int height
+de.richmarkdown.plugins.DocumentObjects$Entry|component 5 java.lang.String value
+de.richmarkdown.plugins.DocumentObjects$Entry|component 6 boolean valueTruncated
+de.richmarkdown.plugins.DocumentObjects$Entry|component 7 java.lang.String link
+de.richmarkdown.plugins.DocumentObjects$Entry|component 8 boolean linkTruncated
+de.richmarkdown.plugins.DocumentObjects$Entry|extends java.lang.Record
+de.richmarkdown.plugins.DocumentObjects$Entry|public boolean de.richmarkdown.plugins.DocumentObjects$Entry.linkTruncated()
+de.richmarkdown.plugins.DocumentObjects$Entry|public boolean de.richmarkdown.plugins.DocumentObjects$Entry.valueTruncated()
+de.richmarkdown.plugins.DocumentObjects$Entry|public de.richmarkdown.plugins.DocumentObjects$Entry(int,int,de.richmarkdown.plugins.DocumentObjects$Kind,int,int,java.lang.String,boolean,java.lang.String,boolean)
+de.richmarkdown.plugins.DocumentObjects$Entry|public de.richmarkdown.plugins.DocumentObjects$Kind de.richmarkdown.plugins.DocumentObjects$Entry.kind()
+de.richmarkdown.plugins.DocumentObjects$Entry|public final boolean de.richmarkdown.plugins.DocumentObjects$Entry.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentObjects$Entry|public final int de.richmarkdown.plugins.DocumentObjects$Entry.hashCode()
+de.richmarkdown.plugins.DocumentObjects$Entry|public final java.lang.String de.richmarkdown.plugins.DocumentObjects$Entry.toString()
+de.richmarkdown.plugins.DocumentObjects$Entry|public int de.richmarkdown.plugins.DocumentObjects$Entry.end()
+de.richmarkdown.plugins.DocumentObjects$Entry|public int de.richmarkdown.plugins.DocumentObjects$Entry.height()
+de.richmarkdown.plugins.DocumentObjects$Entry|public int de.richmarkdown.plugins.DocumentObjects$Entry.start()
+de.richmarkdown.plugins.DocumentObjects$Entry|public int de.richmarkdown.plugins.DocumentObjects$Entry.width()
+de.richmarkdown.plugins.DocumentObjects$Entry|public java.lang.String de.richmarkdown.plugins.DocumentObjects$Entry.link()
+de.richmarkdown.plugins.DocumentObjects$Entry|public java.lang.String de.richmarkdown.plugins.DocumentObjects$Entry.value()
+de.richmarkdown.plugins.DocumentObjects$Entry|public static final record de.richmarkdown.plugins.DocumentObjects$Entry
+de.richmarkdown.plugins.DocumentObjects$Kind|extends java.lang.Enum
+de.richmarkdown.plugins.DocumentObjects$Kind|public static de.richmarkdown.plugins.DocumentObjects$Kind de.richmarkdown.plugins.DocumentObjects$Kind.valueOf(java.lang.String)
+de.richmarkdown.plugins.DocumentObjects$Kind|public static de.richmarkdown.plugins.DocumentObjects$Kind[] de.richmarkdown.plugins.DocumentObjects$Kind.values()
+de.richmarkdown.plugins.DocumentObjects$Kind|public static final de.richmarkdown.plugins.DocumentObjects$Kind de.richmarkdown.plugins.DocumentObjects$Kind.BLOCK
+de.richmarkdown.plugins.DocumentObjects$Kind|public static final de.richmarkdown.plugins.DocumentObjects$Kind de.richmarkdown.plugins.DocumentObjects$Kind.IMAGE
+de.richmarkdown.plugins.DocumentObjects$Kind|public static final de.richmarkdown.plugins.DocumentObjects$Kind de.richmarkdown.plugins.DocumentObjects$Kind.LINK
+de.richmarkdown.plugins.DocumentObjects$Kind|public static final enum de.richmarkdown.plugins.DocumentObjects$Kind
+de.richmarkdown.plugins.DocumentObjects$Query|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentObjects$Query|component 1 long revision
+de.richmarkdown.plugins.DocumentObjects$Query|component 2 int start
+de.richmarkdown.plugins.DocumentObjects$Query|component 3 int limit
+de.richmarkdown.plugins.DocumentObjects$Query|extends java.lang.Record
+de.richmarkdown.plugins.DocumentObjects$Query|public de.richmarkdown.plugins.DocumentObjects$Query(java.lang.String,long,int,int)
+de.richmarkdown.plugins.DocumentObjects$Query|public final boolean de.richmarkdown.plugins.DocumentObjects$Query.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentObjects$Query|public final int de.richmarkdown.plugins.DocumentObjects$Query.hashCode()
+de.richmarkdown.plugins.DocumentObjects$Query|public final java.lang.String de.richmarkdown.plugins.DocumentObjects$Query.toString()
+de.richmarkdown.plugins.DocumentObjects$Query|public int de.richmarkdown.plugins.DocumentObjects$Query.limit()
+de.richmarkdown.plugins.DocumentObjects$Query|public int de.richmarkdown.plugins.DocumentObjects$Query.start()
+de.richmarkdown.plugins.DocumentObjects$Query|public java.lang.String de.richmarkdown.plugins.DocumentObjects$Query.documentId()
+de.richmarkdown.plugins.DocumentObjects$Query|public long de.richmarkdown.plugins.DocumentObjects$Query.revision()
+de.richmarkdown.plugins.DocumentObjects$Query|public static final record de.richmarkdown.plugins.DocumentObjects$Query
+de.richmarkdown.plugins.DocumentObjects$Query|public void de.richmarkdown.plugins.DocumentObjects$Query.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentObjects|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentObjects|component 1 long revision
+de.richmarkdown.plugins.DocumentObjects|component 2 int totalLength
+de.richmarkdown.plugins.DocumentObjects|component 3 int start
+de.richmarkdown.plugins.DocumentObjects|component 4 int nextStart
+de.richmarkdown.plugins.DocumentObjects|component 5 boolean hasMore
+de.richmarkdown.plugins.DocumentObjects|component 6 boolean readOnly
+de.richmarkdown.plugins.DocumentObjects|component 7 java.util.List entries
+de.richmarkdown.plugins.DocumentObjects|extends java.lang.Record
+de.richmarkdown.plugins.DocumentObjects|public boolean de.richmarkdown.plugins.DocumentObjects.hasMore()
+de.richmarkdown.plugins.DocumentObjects|public boolean de.richmarkdown.plugins.DocumentObjects.readOnly()
+de.richmarkdown.plugins.DocumentObjects|public de.richmarkdown.plugins.DocumentObjects(java.lang.String,long,int,int,int,boolean,boolean,java.util.List<de.richmarkdown.plugins.DocumentObjects$Entry>)
+de.richmarkdown.plugins.DocumentObjects|public final boolean de.richmarkdown.plugins.DocumentObjects.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentObjects|public final int de.richmarkdown.plugins.DocumentObjects.hashCode()
+de.richmarkdown.plugins.DocumentObjects|public final java.lang.String de.richmarkdown.plugins.DocumentObjects.toString()
+de.richmarkdown.plugins.DocumentObjects|public final record de.richmarkdown.plugins.DocumentObjects
+de.richmarkdown.plugins.DocumentObjects|public int de.richmarkdown.plugins.DocumentObjects.nextStart()
+de.richmarkdown.plugins.DocumentObjects|public int de.richmarkdown.plugins.DocumentObjects.start()
+de.richmarkdown.plugins.DocumentObjects|public int de.richmarkdown.plugins.DocumentObjects.totalLength()
+de.richmarkdown.plugins.DocumentObjects|public java.lang.String de.richmarkdown.plugins.DocumentObjects.documentId()
+de.richmarkdown.plugins.DocumentObjects|public java.util.List<de.richmarkdown.plugins.DocumentObjects$Entry> de.richmarkdown.plugins.DocumentObjects.entries()
+de.richmarkdown.plugins.DocumentObjects|public long de.richmarkdown.plugins.DocumentObjects.revision()
+de.richmarkdown.plugins.DocumentObjects|public static final int de.richmarkdown.plugins.DocumentObjects.MAX_ENTRIES
+de.richmarkdown.plugins.DocumentObjects|public static final int de.richmarkdown.plugins.DocumentObjects.MAX_PREVIEW_LENGTH
+de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment|extends java.lang.Enum
+de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment|public static de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment.valueOf(java.lang.String)
+de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment|public static de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment[] de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment.values()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment|public static final de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment.CENTER
+de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment|public static final de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment.JUSTIFY
+de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment|public static final de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment.LEFT
+de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment|public static final de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment.RIGHT
+de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment|public static final enum de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|component 0 double top
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|component 1 double right
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|component 2 double bottom
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|component 3 double left
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|extends java.lang.Record
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|public de.richmarkdown.plugins.DocumentParagraphFormatting$Insets(double,double,double,double)
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|public double de.richmarkdown.plugins.DocumentParagraphFormatting$Insets.bottom()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|public double de.richmarkdown.plugins.DocumentParagraphFormatting$Insets.left()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|public double de.richmarkdown.plugins.DocumentParagraphFormatting$Insets.right()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|public double de.richmarkdown.plugins.DocumentParagraphFormatting$Insets.top()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|public final boolean de.richmarkdown.plugins.DocumentParagraphFormatting$Insets.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|public final int de.richmarkdown.plugins.DocumentParagraphFormatting$Insets.hashCode()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|public final java.lang.String de.richmarkdown.plugins.DocumentParagraphFormatting$Insets.toString()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Insets|public static final record de.richmarkdown.plugins.DocumentParagraphFormatting$Insets
+de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle|extends java.lang.Enum
+de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle|public static de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle.valueOf(java.lang.String)
+de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle|public static de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle[] de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle.values()
+de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle|public static final de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle.BULLETED
+de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle|public static final de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle.NONE
+de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle|public static final de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle.NUMBERED
+de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle|public static final enum de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|component 0 int start
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|component 1 int end
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|component 2 de.richmarkdown.plugins.DocumentParagraphFormatting$Style style
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|extends java.lang.Record
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|public de.richmarkdown.plugins.DocumentParagraphFormatting$Span(int,int,de.richmarkdown.plugins.DocumentParagraphFormatting$Style)
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|public de.richmarkdown.plugins.DocumentParagraphFormatting$Style de.richmarkdown.plugins.DocumentParagraphFormatting$Span.style()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|public final boolean de.richmarkdown.plugins.DocumentParagraphFormatting$Span.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|public final int de.richmarkdown.plugins.DocumentParagraphFormatting$Span.hashCode()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|public final java.lang.String de.richmarkdown.plugins.DocumentParagraphFormatting$Span.toString()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|public int de.richmarkdown.plugins.DocumentParagraphFormatting$Span.end()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|public int de.richmarkdown.plugins.DocumentParagraphFormatting$Span.start()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Span|public static final record de.richmarkdown.plugins.DocumentParagraphFormatting$Span
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|component 0 java.lang.Integer headingLevel
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|component 1 de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment alignment
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|component 2 de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle listStyle
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|component 3 java.lang.Integer indentation
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|component 4 java.lang.Integer startNumber
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|component 5 java.lang.Double spacing
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|component 6 de.richmarkdown.plugins.DocumentParagraphFormatting$Insets insets
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|component 7 java.lang.Boolean pageBreakBefore
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|component 8 java.lang.Boolean pageBreakAfter
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|extends java.lang.Record
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment de.richmarkdown.plugins.DocumentParagraphFormatting$Style.alignment()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public de.richmarkdown.plugins.DocumentParagraphFormatting$Insets de.richmarkdown.plugins.DocumentParagraphFormatting$Style.insets()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle de.richmarkdown.plugins.DocumentParagraphFormatting$Style.listStyle()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public de.richmarkdown.plugins.DocumentParagraphFormatting$Style(java.lang.Integer,de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment,de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle,java.lang.Integer,java.lang.Integer,java.lang.Double,de.richmarkdown.plugins.DocumentParagraphFormatting$Insets,java.lang.Boolean,java.lang.Boolean)
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public final boolean de.richmarkdown.plugins.DocumentParagraphFormatting$Style.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public final int de.richmarkdown.plugins.DocumentParagraphFormatting$Style.hashCode()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public final java.lang.String de.richmarkdown.plugins.DocumentParagraphFormatting$Style.toString()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public java.lang.Boolean de.richmarkdown.plugins.DocumentParagraphFormatting$Style.pageBreakAfter()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public java.lang.Boolean de.richmarkdown.plugins.DocumentParagraphFormatting$Style.pageBreakBefore()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public java.lang.Double de.richmarkdown.plugins.DocumentParagraphFormatting$Style.spacing()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public java.lang.Integer de.richmarkdown.plugins.DocumentParagraphFormatting$Style.headingLevel()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public java.lang.Integer de.richmarkdown.plugins.DocumentParagraphFormatting$Style.indentation()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public java.lang.Integer de.richmarkdown.plugins.DocumentParagraphFormatting$Style.startNumber()
+de.richmarkdown.plugins.DocumentParagraphFormatting$Style|public static final record de.richmarkdown.plugins.DocumentParagraphFormatting$Style
+de.richmarkdown.plugins.DocumentParagraphFormatting|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentParagraphFormatting|component 1 long revision
+de.richmarkdown.plugins.DocumentParagraphFormatting|component 2 java.util.List spans
+de.richmarkdown.plugins.DocumentParagraphFormatting|extends java.lang.Record
+de.richmarkdown.plugins.DocumentParagraphFormatting|public de.richmarkdown.plugins.DocumentEdit de.richmarkdown.plugins.DocumentParagraphFormatting.boundaryEdit()
+de.richmarkdown.plugins.DocumentParagraphFormatting|public de.richmarkdown.plugins.DocumentParagraphFormatting(java.lang.String,long,java.util.List<de.richmarkdown.plugins.DocumentParagraphFormatting$Span>)
+de.richmarkdown.plugins.DocumentParagraphFormatting|public final boolean de.richmarkdown.plugins.DocumentParagraphFormatting.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentParagraphFormatting|public final int de.richmarkdown.plugins.DocumentParagraphFormatting.hashCode()
+de.richmarkdown.plugins.DocumentParagraphFormatting|public final java.lang.String de.richmarkdown.plugins.DocumentParagraphFormatting.toString()
+de.richmarkdown.plugins.DocumentParagraphFormatting|public final record de.richmarkdown.plugins.DocumentParagraphFormatting
+de.richmarkdown.plugins.DocumentParagraphFormatting|public java.lang.String de.richmarkdown.plugins.DocumentParagraphFormatting.documentId()
+de.richmarkdown.plugins.DocumentParagraphFormatting|public java.util.List<de.richmarkdown.plugins.DocumentParagraphFormatting$Span> de.richmarkdown.plugins.DocumentParagraphFormatting.spans()
+de.richmarkdown.plugins.DocumentParagraphFormatting|public long de.richmarkdown.plugins.DocumentParagraphFormatting.revision()
+de.richmarkdown.plugins.DocumentParagraphFormatting|public void de.richmarkdown.plugins.DocumentParagraphFormatting.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentPosition|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentPosition|component 1 long revision
+de.richmarkdown.plugins.DocumentPosition|component 2 int position
+de.richmarkdown.plugins.DocumentPosition|extends java.lang.Record
+de.richmarkdown.plugins.DocumentPosition|public de.richmarkdown.plugins.DocumentPosition(java.lang.String,long,int)
+de.richmarkdown.plugins.DocumentPosition|public final boolean de.richmarkdown.plugins.DocumentPosition.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentPosition|public final int de.richmarkdown.plugins.DocumentPosition.hashCode()
+de.richmarkdown.plugins.DocumentPosition|public final java.lang.String de.richmarkdown.plugins.DocumentPosition.toString()
+de.richmarkdown.plugins.DocumentPosition|public final record de.richmarkdown.plugins.DocumentPosition
+de.richmarkdown.plugins.DocumentPosition|public int de.richmarkdown.plugins.DocumentPosition.position()
+de.richmarkdown.plugins.DocumentPosition|public java.lang.String de.richmarkdown.plugins.DocumentPosition.documentId()
+de.richmarkdown.plugins.DocumentPosition|public long de.richmarkdown.plugins.DocumentPosition.revision()
+de.richmarkdown.plugins.DocumentPosition|public void de.richmarkdown.plugins.DocumentPosition.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentSlice|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentSlice|component 1 long revision
+de.richmarkdown.plugins.DocumentSlice|component 2 int totalLength
+de.richmarkdown.plugins.DocumentSlice|component 3 int start
+de.richmarkdown.plugins.DocumentSlice|component 4 java.lang.String text
+de.richmarkdown.plugins.DocumentSlice|component 5 boolean readOnly
+de.richmarkdown.plugins.DocumentSlice|extends java.lang.Record
+de.richmarkdown.plugins.DocumentSlice|public boolean de.richmarkdown.plugins.DocumentSlice.readOnly()
+de.richmarkdown.plugins.DocumentSlice|public de.richmarkdown.plugins.DocumentSlice(java.lang.String,long,int,int,java.lang.String,boolean)
+de.richmarkdown.plugins.DocumentSlice|public final boolean de.richmarkdown.plugins.DocumentSlice.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentSlice|public final int de.richmarkdown.plugins.DocumentSlice.hashCode()
+de.richmarkdown.plugins.DocumentSlice|public final java.lang.String de.richmarkdown.plugins.DocumentSlice.toString()
+de.richmarkdown.plugins.DocumentSlice|public final record de.richmarkdown.plugins.DocumentSlice
+de.richmarkdown.plugins.DocumentSlice|public int de.richmarkdown.plugins.DocumentSlice.start()
+de.richmarkdown.plugins.DocumentSlice|public int de.richmarkdown.plugins.DocumentSlice.totalLength()
+de.richmarkdown.plugins.DocumentSlice|public java.lang.String de.richmarkdown.plugins.DocumentSlice.documentId()
+de.richmarkdown.plugins.DocumentSlice|public java.lang.String de.richmarkdown.plugins.DocumentSlice.text()
+de.richmarkdown.plugins.DocumentSlice|public long de.richmarkdown.plugins.DocumentSlice.revision()
+de.richmarkdown.plugins.DocumentSlice|public static de.richmarkdown.plugins.DocumentSlice de.richmarkdown.plugins.DocumentSlice.from(de.richmarkdown.plugins.DocumentSnapshot,int,int)
+de.richmarkdown.plugins.DocumentSlice|public static final int de.richmarkdown.plugins.DocumentSlice.MAX_TEXT_LENGTH
+de.richmarkdown.plugins.DocumentSnapshot|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentSnapshot|component 1 long revision
+de.richmarkdown.plugins.DocumentSnapshot|component 2 java.lang.String text
+de.richmarkdown.plugins.DocumentSnapshot|component 3 boolean readOnly
+de.richmarkdown.plugins.DocumentSnapshot|extends java.lang.Record
+de.richmarkdown.plugins.DocumentSnapshot|public boolean de.richmarkdown.plugins.DocumentSnapshot.readOnly()
+de.richmarkdown.plugins.DocumentSnapshot|public de.richmarkdown.plugins.DocumentSnapshot(java.lang.String,long,java.lang.String,boolean)
+de.richmarkdown.plugins.DocumentSnapshot|public final boolean de.richmarkdown.plugins.DocumentSnapshot.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentSnapshot|public final int de.richmarkdown.plugins.DocumentSnapshot.hashCode()
+de.richmarkdown.plugins.DocumentSnapshot|public final java.lang.String de.richmarkdown.plugins.DocumentSnapshot.toString()
+de.richmarkdown.plugins.DocumentSnapshot|public final record de.richmarkdown.plugins.DocumentSnapshot
+de.richmarkdown.plugins.DocumentSnapshot|public java.lang.String de.richmarkdown.plugins.DocumentSnapshot.documentId()
+de.richmarkdown.plugins.DocumentSnapshot|public java.lang.String de.richmarkdown.plugins.DocumentSnapshot.text()
+de.richmarkdown.plugins.DocumentSnapshot|public long de.richmarkdown.plugins.DocumentSnapshot.revision()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 0 int start
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 1 int end
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 10 int tableColumns
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 2 int headingLevel
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 3 de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment alignment
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 4 de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle listStyle
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 5 int indentation
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 6 int startNumber
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 7 boolean pageBreakBefore
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 8 boolean pageBreakAfter
+de.richmarkdown.plugins.DocumentStructure$Paragraph|component 9 int tableRows
+de.richmarkdown.plugins.DocumentStructure$Paragraph|extends java.lang.Record
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public boolean de.richmarkdown.plugins.DocumentStructure$Paragraph.pageBreakAfter()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public boolean de.richmarkdown.plugins.DocumentStructure$Paragraph.pageBreakBefore()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment de.richmarkdown.plugins.DocumentStructure$Paragraph.alignment()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle de.richmarkdown.plugins.DocumentStructure$Paragraph.listStyle()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public de.richmarkdown.plugins.DocumentStructure$Paragraph(int,int,int,de.richmarkdown.plugins.DocumentParagraphFormatting$Alignment,de.richmarkdown.plugins.DocumentParagraphFormatting$ListStyle,int,int,boolean,boolean,int,int)
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public final boolean de.richmarkdown.plugins.DocumentStructure$Paragraph.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public final int de.richmarkdown.plugins.DocumentStructure$Paragraph.hashCode()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public final java.lang.String de.richmarkdown.plugins.DocumentStructure$Paragraph.toString()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public int de.richmarkdown.plugins.DocumentStructure$Paragraph.end()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public int de.richmarkdown.plugins.DocumentStructure$Paragraph.headingLevel()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public int de.richmarkdown.plugins.DocumentStructure$Paragraph.indentation()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public int de.richmarkdown.plugins.DocumentStructure$Paragraph.start()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public int de.richmarkdown.plugins.DocumentStructure$Paragraph.startNumber()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public int de.richmarkdown.plugins.DocumentStructure$Paragraph.tableColumns()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public int de.richmarkdown.plugins.DocumentStructure$Paragraph.tableRows()
+de.richmarkdown.plugins.DocumentStructure$Paragraph|public static final record de.richmarkdown.plugins.DocumentStructure$Paragraph
+de.richmarkdown.plugins.DocumentStructure$Query|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentStructure$Query|component 1 long revision
+de.richmarkdown.plugins.DocumentStructure$Query|component 2 int start
+de.richmarkdown.plugins.DocumentStructure$Query|component 3 int limit
+de.richmarkdown.plugins.DocumentStructure$Query|extends java.lang.Record
+de.richmarkdown.plugins.DocumentStructure$Query|public de.richmarkdown.plugins.DocumentStructure$Query(java.lang.String,long,int,int)
+de.richmarkdown.plugins.DocumentStructure$Query|public final boolean de.richmarkdown.plugins.DocumentStructure$Query.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentStructure$Query|public final int de.richmarkdown.plugins.DocumentStructure$Query.hashCode()
+de.richmarkdown.plugins.DocumentStructure$Query|public final java.lang.String de.richmarkdown.plugins.DocumentStructure$Query.toString()
+de.richmarkdown.plugins.DocumentStructure$Query|public int de.richmarkdown.plugins.DocumentStructure$Query.limit()
+de.richmarkdown.plugins.DocumentStructure$Query|public int de.richmarkdown.plugins.DocumentStructure$Query.start()
+de.richmarkdown.plugins.DocumentStructure$Query|public java.lang.String de.richmarkdown.plugins.DocumentStructure$Query.documentId()
+de.richmarkdown.plugins.DocumentStructure$Query|public long de.richmarkdown.plugins.DocumentStructure$Query.revision()
+de.richmarkdown.plugins.DocumentStructure$Query|public static final record de.richmarkdown.plugins.DocumentStructure$Query
+de.richmarkdown.plugins.DocumentStructure$Query|public void de.richmarkdown.plugins.DocumentStructure$Query.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentStructure|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentStructure|component 1 long revision
+de.richmarkdown.plugins.DocumentStructure|component 2 int totalLength
+de.richmarkdown.plugins.DocumentStructure|component 3 int start
+de.richmarkdown.plugins.DocumentStructure|component 4 int nextStart
+de.richmarkdown.plugins.DocumentStructure|component 5 boolean hasMore
+de.richmarkdown.plugins.DocumentStructure|component 6 boolean readOnly
+de.richmarkdown.plugins.DocumentStructure|component 7 java.util.List paragraphs
+de.richmarkdown.plugins.DocumentStructure|extends java.lang.Record
+de.richmarkdown.plugins.DocumentStructure|public boolean de.richmarkdown.plugins.DocumentStructure.hasMore()
+de.richmarkdown.plugins.DocumentStructure|public boolean de.richmarkdown.plugins.DocumentStructure.readOnly()
+de.richmarkdown.plugins.DocumentStructure|public de.richmarkdown.plugins.DocumentStructure(java.lang.String,long,int,int,int,boolean,boolean,java.util.List<de.richmarkdown.plugins.DocumentStructure$Paragraph>)
+de.richmarkdown.plugins.DocumentStructure|public final boolean de.richmarkdown.plugins.DocumentStructure.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentStructure|public final int de.richmarkdown.plugins.DocumentStructure.hashCode()
+de.richmarkdown.plugins.DocumentStructure|public final java.lang.String de.richmarkdown.plugins.DocumentStructure.toString()
+de.richmarkdown.plugins.DocumentStructure|public final record de.richmarkdown.plugins.DocumentStructure
+de.richmarkdown.plugins.DocumentStructure|public int de.richmarkdown.plugins.DocumentStructure.nextStart()
+de.richmarkdown.plugins.DocumentStructure|public int de.richmarkdown.plugins.DocumentStructure.start()
+de.richmarkdown.plugins.DocumentStructure|public int de.richmarkdown.plugins.DocumentStructure.totalLength()
+de.richmarkdown.plugins.DocumentStructure|public java.lang.String de.richmarkdown.plugins.DocumentStructure.documentId()
+de.richmarkdown.plugins.DocumentStructure|public java.util.List<de.richmarkdown.plugins.DocumentStructure$Paragraph> de.richmarkdown.plugins.DocumentStructure.paragraphs()
+de.richmarkdown.plugins.DocumentStructure|public long de.richmarkdown.plugins.DocumentStructure.revision()
+de.richmarkdown.plugins.DocumentStructure|public static final int de.richmarkdown.plugins.DocumentStructure.MAX_PARAGRAPHS
+de.richmarkdown.plugins.DocumentTable$Alignment|extends java.lang.Enum
+de.richmarkdown.plugins.DocumentTable$Alignment|public static de.richmarkdown.plugins.DocumentTable$Alignment de.richmarkdown.plugins.DocumentTable$Alignment.valueOf(java.lang.String)
+de.richmarkdown.plugins.DocumentTable$Alignment|public static de.richmarkdown.plugins.DocumentTable$Alignment[] de.richmarkdown.plugins.DocumentTable$Alignment.values()
+de.richmarkdown.plugins.DocumentTable$Alignment|public static final de.richmarkdown.plugins.DocumentTable$Alignment de.richmarkdown.plugins.DocumentTable$Alignment.CENTER
+de.richmarkdown.plugins.DocumentTable$Alignment|public static final de.richmarkdown.plugins.DocumentTable$Alignment de.richmarkdown.plugins.DocumentTable$Alignment.JUSTIFY
+de.richmarkdown.plugins.DocumentTable$Alignment|public static final de.richmarkdown.plugins.DocumentTable$Alignment de.richmarkdown.plugins.DocumentTable$Alignment.LEFT
+de.richmarkdown.plugins.DocumentTable$Alignment|public static final de.richmarkdown.plugins.DocumentTable$Alignment de.richmarkdown.plugins.DocumentTable$Alignment.RIGHT
+de.richmarkdown.plugins.DocumentTable$Alignment|public static final enum de.richmarkdown.plugins.DocumentTable$Alignment
+de.richmarkdown.plugins.DocumentTable$Cell|component 0 java.lang.String text
+de.richmarkdown.plugins.DocumentTable$Cell|component 1 de.richmarkdown.plugins.DocumentTable$Alignment alignment
+de.richmarkdown.plugins.DocumentTable$Cell|component 2 java.util.List formatting
+de.richmarkdown.plugins.DocumentTable$Cell|component 3 java.util.List links
+de.richmarkdown.plugins.DocumentTable$Cell|extends java.lang.Record
+de.richmarkdown.plugins.DocumentTable$Cell|public de.richmarkdown.plugins.DocumentTable$Alignment de.richmarkdown.plugins.DocumentTable$Cell.alignment()
+de.richmarkdown.plugins.DocumentTable$Cell|public de.richmarkdown.plugins.DocumentTable$Cell(java.lang.String,de.richmarkdown.plugins.DocumentTable$Alignment)
+de.richmarkdown.plugins.DocumentTable$Cell|public de.richmarkdown.plugins.DocumentTable$Cell(java.lang.String,de.richmarkdown.plugins.DocumentTable$Alignment,java.util.List<de.richmarkdown.plugins.DocumentFormatting$Span>,java.util.List<de.richmarkdown.plugins.DocumentLinks$Span>)
+de.richmarkdown.plugins.DocumentTable$Cell|public final boolean de.richmarkdown.plugins.DocumentTable$Cell.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentTable$Cell|public final int de.richmarkdown.plugins.DocumentTable$Cell.hashCode()
+de.richmarkdown.plugins.DocumentTable$Cell|public final java.lang.String de.richmarkdown.plugins.DocumentTable$Cell.toString()
+de.richmarkdown.plugins.DocumentTable$Cell|public java.lang.String de.richmarkdown.plugins.DocumentTable$Cell.text()
+de.richmarkdown.plugins.DocumentTable$Cell|public java.util.List<de.richmarkdown.plugins.DocumentFormatting$Span> de.richmarkdown.plugins.DocumentTable$Cell.formatting()
+de.richmarkdown.plugins.DocumentTable$Cell|public java.util.List<de.richmarkdown.plugins.DocumentLinks$Span> de.richmarkdown.plugins.DocumentTable$Cell.links()
+de.richmarkdown.plugins.DocumentTable$Cell|public static final int de.richmarkdown.plugins.DocumentTable$Cell.MAX_TEXT_LENGTH
+de.richmarkdown.plugins.DocumentTable$Cell|public static final record de.richmarkdown.plugins.DocumentTable$Cell
+de.richmarkdown.plugins.DocumentTable$Snapshot|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentTable$Snapshot|component 1 long revision
+de.richmarkdown.plugins.DocumentTable$Snapshot|component 2 int position
+de.richmarkdown.plugins.DocumentTable$Snapshot|component 3 int start
+de.richmarkdown.plugins.DocumentTable$Snapshot|component 4 int end
+de.richmarkdown.plugins.DocumentTable$Snapshot|component 5 de.richmarkdown.plugins.DocumentTable table
+de.richmarkdown.plugins.DocumentTable$Snapshot|component 6 boolean readOnly
+de.richmarkdown.plugins.DocumentTable$Snapshot|extends java.lang.Record
+de.richmarkdown.plugins.DocumentTable$Snapshot|public boolean de.richmarkdown.plugins.DocumentTable$Snapshot.readOnly()
+de.richmarkdown.plugins.DocumentTable$Snapshot|public de.richmarkdown.plugins.DocumentTable de.richmarkdown.plugins.DocumentTable$Snapshot.table()
+de.richmarkdown.plugins.DocumentTable$Snapshot|public de.richmarkdown.plugins.DocumentTable$Snapshot(java.lang.String,long,int,int,int,de.richmarkdown.plugins.DocumentTable,boolean)
+de.richmarkdown.plugins.DocumentTable$Snapshot|public final boolean de.richmarkdown.plugins.DocumentTable$Snapshot.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentTable$Snapshot|public final int de.richmarkdown.plugins.DocumentTable$Snapshot.hashCode()
+de.richmarkdown.plugins.DocumentTable$Snapshot|public final java.lang.String de.richmarkdown.plugins.DocumentTable$Snapshot.toString()
+de.richmarkdown.plugins.DocumentTable$Snapshot|public int de.richmarkdown.plugins.DocumentTable$Snapshot.end()
+de.richmarkdown.plugins.DocumentTable$Snapshot|public int de.richmarkdown.plugins.DocumentTable$Snapshot.position()
+de.richmarkdown.plugins.DocumentTable$Snapshot|public int de.richmarkdown.plugins.DocumentTable$Snapshot.start()
+de.richmarkdown.plugins.DocumentTable$Snapshot|public java.lang.String de.richmarkdown.plugins.DocumentTable$Snapshot.documentId()
+de.richmarkdown.plugins.DocumentTable$Snapshot|public long de.richmarkdown.plugins.DocumentTable$Snapshot.revision()
+de.richmarkdown.plugins.DocumentTable$Snapshot|public static final record de.richmarkdown.plugins.DocumentTable$Snapshot
+de.richmarkdown.plugins.DocumentTableEdit$Operation|extends java.lang.Enum
+de.richmarkdown.plugins.DocumentTableEdit$Operation|public static de.richmarkdown.plugins.DocumentTableEdit$Operation de.richmarkdown.plugins.DocumentTableEdit$Operation.valueOf(java.lang.String)
+de.richmarkdown.plugins.DocumentTableEdit$Operation|public static de.richmarkdown.plugins.DocumentTableEdit$Operation[] de.richmarkdown.plugins.DocumentTableEdit$Operation.values()
+de.richmarkdown.plugins.DocumentTableEdit$Operation|public static final de.richmarkdown.plugins.DocumentTableEdit$Operation de.richmarkdown.plugins.DocumentTableEdit$Operation.INSERT
+de.richmarkdown.plugins.DocumentTableEdit$Operation|public static final de.richmarkdown.plugins.DocumentTableEdit$Operation de.richmarkdown.plugins.DocumentTableEdit$Operation.REMOVE
+de.richmarkdown.plugins.DocumentTableEdit$Operation|public static final de.richmarkdown.plugins.DocumentTableEdit$Operation de.richmarkdown.plugins.DocumentTableEdit$Operation.REPLACE
+de.richmarkdown.plugins.DocumentTableEdit$Operation|public static final enum de.richmarkdown.plugins.DocumentTableEdit$Operation
+de.richmarkdown.plugins.DocumentTableEdit|component 0 java.lang.String documentId
+de.richmarkdown.plugins.DocumentTableEdit|component 1 long revision
+de.richmarkdown.plugins.DocumentTableEdit|component 2 int position
+de.richmarkdown.plugins.DocumentTableEdit|component 3 de.richmarkdown.plugins.DocumentTableEdit$Operation operation
+de.richmarkdown.plugins.DocumentTableEdit|component 4 de.richmarkdown.plugins.DocumentTable table
+de.richmarkdown.plugins.DocumentTableEdit|extends java.lang.Record
+de.richmarkdown.plugins.DocumentTableEdit|public de.richmarkdown.plugins.DocumentEdit de.richmarkdown.plugins.DocumentTableEdit.boundaryEdit()
+de.richmarkdown.plugins.DocumentTableEdit|public de.richmarkdown.plugins.DocumentTable de.richmarkdown.plugins.DocumentTableEdit.table()
+de.richmarkdown.plugins.DocumentTableEdit|public de.richmarkdown.plugins.DocumentTableEdit$Operation de.richmarkdown.plugins.DocumentTableEdit.operation()
+de.richmarkdown.plugins.DocumentTableEdit|public de.richmarkdown.plugins.DocumentTableEdit(java.lang.String,long,int,de.richmarkdown.plugins.DocumentTableEdit$Operation,de.richmarkdown.plugins.DocumentTable)
+de.richmarkdown.plugins.DocumentTableEdit|public final boolean de.richmarkdown.plugins.DocumentTableEdit.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentTableEdit|public final int de.richmarkdown.plugins.DocumentTableEdit.hashCode()
+de.richmarkdown.plugins.DocumentTableEdit|public final java.lang.String de.richmarkdown.plugins.DocumentTableEdit.toString()
+de.richmarkdown.plugins.DocumentTableEdit|public final record de.richmarkdown.plugins.DocumentTableEdit
+de.richmarkdown.plugins.DocumentTableEdit|public int de.richmarkdown.plugins.DocumentTableEdit.position()
+de.richmarkdown.plugins.DocumentTableEdit|public java.lang.String de.richmarkdown.plugins.DocumentTableEdit.documentId()
+de.richmarkdown.plugins.DocumentTableEdit|public java.util.Set<java.lang.String> de.richmarkdown.plugins.DocumentTableEdit.requiredPermissions()
+de.richmarkdown.plugins.DocumentTableEdit|public long de.richmarkdown.plugins.DocumentTableEdit.revision()
+de.richmarkdown.plugins.DocumentTableEdit|public void de.richmarkdown.plugins.DocumentTableEdit.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.DocumentTable|component 0 java.util.List rows
+de.richmarkdown.plugins.DocumentTable|extends java.lang.Record
+de.richmarkdown.plugins.DocumentTable|public de.richmarkdown.plugins.DocumentTable(java.util.List<java.util.List<de.richmarkdown.plugins.DocumentTable$Cell>>)
+de.richmarkdown.plugins.DocumentTable|public final boolean de.richmarkdown.plugins.DocumentTable.equals(java.lang.Object)
+de.richmarkdown.plugins.DocumentTable|public final int de.richmarkdown.plugins.DocumentTable.hashCode()
+de.richmarkdown.plugins.DocumentTable|public final java.lang.String de.richmarkdown.plugins.DocumentTable.toString()
+de.richmarkdown.plugins.DocumentTable|public final record de.richmarkdown.plugins.DocumentTable
+de.richmarkdown.plugins.DocumentTable|public java.util.List<java.util.List<de.richmarkdown.plugins.DocumentTable$Cell>> de.richmarkdown.plugins.DocumentTable.rows()
+de.richmarkdown.plugins.DocumentTable|public static final int de.richmarkdown.plugins.DocumentTable.MAX_DIMENSION
+de.richmarkdown.plugins.DocumentTable|public static final int de.richmarkdown.plugins.DocumentTable.MAX_METADATA_LENGTH
+de.richmarkdown.plugins.DocumentTable|public static final int de.richmarkdown.plugins.DocumentTable.MAX_SPANS
+de.richmarkdown.plugins.DocumentTable|public static final int de.richmarkdown.plugins.DocumentTable.MAX_TEXT_LENGTH
+de.richmarkdown.plugins.InputRules|extends java.lang.Object
+de.richmarkdown.plugins.InputRules|public de.richmarkdown.plugins.InputRules(java.util.List<de.richmarkdown.plugins.InputRule>)
+de.richmarkdown.plugins.InputRules|public final class de.richmarkdown.plugins.InputRules
+de.richmarkdown.plugins.InputRules|public java.util.Optional<de.richmarkdown.plugins.InputRule> de.richmarkdown.plugins.InputRules.match(java.lang.String,int)
+de.richmarkdown.plugins.InputRule|component 0 java.lang.String pluginId
+de.richmarkdown.plugins.InputRule|component 1 java.lang.String trigger
+de.richmarkdown.plugins.InputRule|component 2 java.lang.String suffix
+de.richmarkdown.plugins.InputRule|extends java.lang.Record
+de.richmarkdown.plugins.InputRule|public de.richmarkdown.plugins.InputRule(java.lang.String,java.lang.String,java.lang.String)
+de.richmarkdown.plugins.InputRule|public final boolean de.richmarkdown.plugins.InputRule.equals(java.lang.Object)
+de.richmarkdown.plugins.InputRule|public final int de.richmarkdown.plugins.InputRule.hashCode()
+de.richmarkdown.plugins.InputRule|public final java.lang.String de.richmarkdown.plugins.InputRule.toString()
+de.richmarkdown.plugins.InputRule|public final record de.richmarkdown.plugins.InputRule
+de.richmarkdown.plugins.InputRule|public java.lang.String de.richmarkdown.plugins.InputRule.pluginId()
+de.richmarkdown.plugins.InputRule|public java.lang.String de.richmarkdown.plugins.InputRule.suffix()
+de.richmarkdown.plugins.InputRule|public java.lang.String de.richmarkdown.plugins.InputRule.trigger()
+de.richmarkdown.plugins.JsonFrames|extends java.lang.Object
+de.richmarkdown.plugins.JsonFrames|public final class de.richmarkdown.plugins.JsonFrames
+de.richmarkdown.plugins.JsonFrames|public static com.google.gson.JsonElement de.richmarkdown.plugins.JsonFrames.read(java.io.InputStream) throws java.io.IOException
+de.richmarkdown.plugins.JsonFrames|public static final int de.richmarkdown.plugins.JsonFrames.MAX_BYTES
+de.richmarkdown.plugins.JsonFrames|public static void de.richmarkdown.plugins.JsonFrames.write(java.io.OutputStream,com.google.gson.JsonElement) throws java.io.IOException
+de.richmarkdown.plugins.PluginCommand|component 0 java.lang.String id
+de.richmarkdown.plugins.PluginCommand|component 1 java.lang.String documentId
+de.richmarkdown.plugins.PluginCommand|extends java.lang.Record
+de.richmarkdown.plugins.PluginCommand|public de.richmarkdown.plugins.PluginCommand(java.lang.String,java.lang.String)
+de.richmarkdown.plugins.PluginCommand|public final boolean de.richmarkdown.plugins.PluginCommand.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginCommand|public final int de.richmarkdown.plugins.PluginCommand.hashCode()
+de.richmarkdown.plugins.PluginCommand|public final java.lang.String de.richmarkdown.plugins.PluginCommand.toString()
+de.richmarkdown.plugins.PluginCommand|public final record de.richmarkdown.plugins.PluginCommand
+de.richmarkdown.plugins.PluginCommand|public java.lang.String de.richmarkdown.plugins.PluginCommand.documentId()
+de.richmarkdown.plugins.PluginCommand|public java.lang.String de.richmarkdown.plugins.PluginCommand.id()
+de.richmarkdown.plugins.PluginContext|public abstract interface de.richmarkdown.plugins.PluginContext
+de.richmarkdown.plugins.PluginContext|public abstract java.util.concurrent.CompletionStage<de.richmarkdown.plugins.DocumentSnapshot> de.richmarkdown.plugins.PluginContext.readDocument(java.lang.String)
+de.richmarkdown.plugins.PluginContext|public abstract java.util.concurrent.CompletionStage<java.lang.Long> de.richmarkdown.plugins.PluginContext.applyEdit(de.richmarkdown.plugins.DocumentEdit)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<de.richmarkdown.plugins.DocumentCommand$Result> de.richmarkdown.plugins.PluginContext.executeDocumentCommand(de.richmarkdown.plugins.DocumentCommand)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<de.richmarkdown.plugins.DocumentObjects> de.richmarkdown.plugins.PluginContext.readObjects(de.richmarkdown.plugins.DocumentObjects$Query)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<de.richmarkdown.plugins.DocumentSlice> de.richmarkdown.plugins.PluginContext.readDocumentRange(java.lang.String,int,int)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<de.richmarkdown.plugins.DocumentStructure> de.richmarkdown.plugins.PluginContext.readStructure(de.richmarkdown.plugins.DocumentStructure$Query)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<de.richmarkdown.plugins.DocumentTable$Snapshot> de.richmarkdown.plugins.PluginContext.readRichTable(de.richmarkdown.plugins.DocumentPosition)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<de.richmarkdown.plugins.DocumentTable$Snapshot> de.richmarkdown.plugins.PluginContext.readTable(de.richmarkdown.plugins.DocumentPosition)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<de.richmarkdown.plugins.PluginSettings$Snapshot> de.richmarkdown.plugins.PluginContext.readSettings()
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<de.richmarkdown.plugins.PluginSettings$Snapshot> de.richmarkdown.plugins.PluginContext.writeSettings(de.richmarkdown.plugins.PluginSettings$Update)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<java.lang.Long> de.richmarkdown.plugins.PluginContext.applyBlockEdit(de.richmarkdown.plugins.DocumentBlockEdit)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<java.lang.Long> de.richmarkdown.plugins.PluginContext.applyFormatting(de.richmarkdown.plugins.DocumentFormatting)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<java.lang.Long> de.richmarkdown.plugins.PluginContext.applyImageEdit(de.richmarkdown.plugins.DocumentImageEdit)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<java.lang.Long> de.richmarkdown.plugins.PluginContext.applyLinks(de.richmarkdown.plugins.DocumentLinks)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<java.lang.Long> de.richmarkdown.plugins.PluginContext.applyParagraphFormatting(de.richmarkdown.plugins.DocumentParagraphFormatting)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<java.lang.Long> de.richmarkdown.plugins.PluginContext.applyTableEdit(de.richmarkdown.plugins.DocumentTableEdit)
+de.richmarkdown.plugins.PluginContext|public default java.util.concurrent.CompletionStage<java.lang.Void> de.richmarkdown.plugins.PluginContext.publishView(de.richmarkdown.plugins.PluginView)
+de.richmarkdown.plugins.PluginContributions$Command|component 0 java.lang.String id
+de.richmarkdown.plugins.PluginContributions$Command|component 1 java.lang.String title
+de.richmarkdown.plugins.PluginContributions$Command|component 2 java.util.Set locations
+de.richmarkdown.plugins.PluginContributions$Command|extends java.lang.Record
+de.richmarkdown.plugins.PluginContributions$Command|public de.richmarkdown.plugins.PluginContributions$Command(java.lang.String,java.lang.String,java.util.Set<de.richmarkdown.plugins.PluginContributions$Location>)
+de.richmarkdown.plugins.PluginContributions$Command|public final boolean de.richmarkdown.plugins.PluginContributions$Command.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginContributions$Command|public final int de.richmarkdown.plugins.PluginContributions$Command.hashCode()
+de.richmarkdown.plugins.PluginContributions$Command|public final java.lang.String de.richmarkdown.plugins.PluginContributions$Command.toString()
+de.richmarkdown.plugins.PluginContributions$Command|public java.lang.String de.richmarkdown.plugins.PluginContributions$Command.id()
+de.richmarkdown.plugins.PluginContributions$Command|public java.lang.String de.richmarkdown.plugins.PluginContributions$Command.title()
+de.richmarkdown.plugins.PluginContributions$Command|public java.util.Set<de.richmarkdown.plugins.PluginContributions$Location> de.richmarkdown.plugins.PluginContributions$Command.locations()
+de.richmarkdown.plugins.PluginContributions$Command|public static final record de.richmarkdown.plugins.PluginContributions$Command
+de.richmarkdown.plugins.PluginContributions$Location|extends java.lang.Enum
+de.richmarkdown.plugins.PluginContributions$Location|public static de.richmarkdown.plugins.PluginContributions$Location de.richmarkdown.plugins.PluginContributions$Location.valueOf(java.lang.String)
+de.richmarkdown.plugins.PluginContributions$Location|public static de.richmarkdown.plugins.PluginContributions$Location[] de.richmarkdown.plugins.PluginContributions$Location.values()
+de.richmarkdown.plugins.PluginContributions$Location|public static final de.richmarkdown.plugins.PluginContributions$Location de.richmarkdown.plugins.PluginContributions$Location.CONTEXT_MENU
+de.richmarkdown.plugins.PluginContributions$Location|public static final de.richmarkdown.plugins.PluginContributions$Location de.richmarkdown.plugins.PluginContributions$Location.MENU
+de.richmarkdown.plugins.PluginContributions$Location|public static final de.richmarkdown.plugins.PluginContributions$Location de.richmarkdown.plugins.PluginContributions$Location.PALETTE
+de.richmarkdown.plugins.PluginContributions$Location|public static final de.richmarkdown.plugins.PluginContributions$Location de.richmarkdown.plugins.PluginContributions$Location.RIBBON
+de.richmarkdown.plugins.PluginContributions$Location|public static final de.richmarkdown.plugins.PluginContributions$Location de.richmarkdown.plugins.PluginContributions$Location.TOOLBAR
+de.richmarkdown.plugins.PluginContributions$Location|public static final enum de.richmarkdown.plugins.PluginContributions$Location
+de.richmarkdown.plugins.PluginContributions|component 0 java.util.List commands
+de.richmarkdown.plugins.PluginContributions|component 1 java.util.List inputRules
+de.richmarkdown.plugins.PluginContributions|component 2 de.richmarkdown.plugins.PluginSettings$Schema settings
+de.richmarkdown.plugins.PluginContributions|extends java.lang.Record
+de.richmarkdown.plugins.PluginContributions|public de.richmarkdown.plugins.PluginContributions(java.util.List<de.richmarkdown.plugins.PluginContributions$Command>)
+de.richmarkdown.plugins.PluginContributions|public de.richmarkdown.plugins.PluginContributions(java.util.List<de.richmarkdown.plugins.PluginContributions$Command>,java.util.List<de.richmarkdown.plugins.InputRule>)
+de.richmarkdown.plugins.PluginContributions|public de.richmarkdown.plugins.PluginContributions(java.util.List<de.richmarkdown.plugins.PluginContributions$Command>,java.util.List<de.richmarkdown.plugins.InputRule>,de.richmarkdown.plugins.PluginSettings$Schema)
+de.richmarkdown.plugins.PluginContributions|public de.richmarkdown.plugins.PluginSettings$Schema de.richmarkdown.plugins.PluginContributions.settings()
+de.richmarkdown.plugins.PluginContributions|public final boolean de.richmarkdown.plugins.PluginContributions.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginContributions|public final int de.richmarkdown.plugins.PluginContributions.hashCode()
+de.richmarkdown.plugins.PluginContributions|public final java.lang.String de.richmarkdown.plugins.PluginContributions.toString()
+de.richmarkdown.plugins.PluginContributions|public final record de.richmarkdown.plugins.PluginContributions
+de.richmarkdown.plugins.PluginContributions|public java.util.List<de.richmarkdown.plugins.InputRule> de.richmarkdown.plugins.PluginContributions.inputRules()
+de.richmarkdown.plugins.PluginContributions|public java.util.List<de.richmarkdown.plugins.PluginContributions$Command> de.richmarkdown.plugins.PluginContributions.commands()
+de.richmarkdown.plugins.PluginManifest|component 0 java.lang.String id
+de.richmarkdown.plugins.PluginManifest|component 1 java.lang.String version
+de.richmarkdown.plugins.PluginManifest|component 2 int apiVersion
+de.richmarkdown.plugins.PluginManifest|component 3 java.lang.String publisher
+de.richmarkdown.plugins.PluginManifest|component 4 java.lang.String entryPoint
+de.richmarkdown.plugins.PluginManifest|component 5 java.util.Set permissions
+de.richmarkdown.plugins.PluginManifest|extends java.lang.Record
+de.richmarkdown.plugins.PluginManifest|public de.richmarkdown.plugins.PluginManifest(java.lang.String,java.lang.String,int,java.lang.String,java.lang.String,java.util.Set<java.lang.String>)
+de.richmarkdown.plugins.PluginManifest|public final boolean de.richmarkdown.plugins.PluginManifest.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginManifest|public final int de.richmarkdown.plugins.PluginManifest.hashCode()
+de.richmarkdown.plugins.PluginManifest|public final java.lang.String de.richmarkdown.plugins.PluginManifest.toString()
+de.richmarkdown.plugins.PluginManifest|public final record de.richmarkdown.plugins.PluginManifest
+de.richmarkdown.plugins.PluginManifest|public int de.richmarkdown.plugins.PluginManifest.apiVersion()
+de.richmarkdown.plugins.PluginManifest|public java.lang.String de.richmarkdown.plugins.PluginManifest.entryPoint()
+de.richmarkdown.plugins.PluginManifest|public java.lang.String de.richmarkdown.plugins.PluginManifest.id()
+de.richmarkdown.plugins.PluginManifest|public java.lang.String de.richmarkdown.plugins.PluginManifest.publisher()
+de.richmarkdown.plugins.PluginManifest|public java.lang.String de.richmarkdown.plugins.PluginManifest.version()
+de.richmarkdown.plugins.PluginManifest|public java.util.Set<java.lang.String> de.richmarkdown.plugins.PluginManifest.permissions()
+de.richmarkdown.plugins.PluginManifest|public static final java.util.Set<java.lang.String> de.richmarkdown.plugins.PluginManifest.SUPPORTED_PERMISSIONS
+de.richmarkdown.plugins.PluginPackager|extends java.lang.Object
+de.richmarkdown.plugins.PluginPackager|public final class de.richmarkdown.plugins.PluginPackager
+de.richmarkdown.plugins.PluginPackager|public static byte[] de.richmarkdown.plugins.PluginPackager.sign(byte[],byte[],java.security.PrivateKey) throws java.io.IOException,java.security.GeneralSecurityException
+de.richmarkdown.plugins.PluginPackager|public static void de.richmarkdown.plugins.PluginPackager.main(java.lang.String[]) throws java.io.IOException,java.security.GeneralSecurityException
+de.richmarkdown.plugins.PluginPackages$Verified|component 0 de.richmarkdown.plugins.PluginManifest manifest
+de.richmarkdown.plugins.PluginPackages$Verified|component 1 byte[] jar
+de.richmarkdown.plugins.PluginPackages$Verified|extends java.lang.Record
+de.richmarkdown.plugins.PluginPackages$Verified|public byte[] de.richmarkdown.plugins.PluginPackages$Verified.jar()
+de.richmarkdown.plugins.PluginPackages$Verified|public de.richmarkdown.plugins.PluginManifest de.richmarkdown.plugins.PluginPackages$Verified.manifest()
+de.richmarkdown.plugins.PluginPackages$Verified|public de.richmarkdown.plugins.PluginPackages$Verified(de.richmarkdown.plugins.PluginManifest,byte[])
+de.richmarkdown.plugins.PluginPackages$Verified|public final boolean de.richmarkdown.plugins.PluginPackages$Verified.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginPackages$Verified|public final int de.richmarkdown.plugins.PluginPackages$Verified.hashCode()
+de.richmarkdown.plugins.PluginPackages$Verified|public final java.lang.String de.richmarkdown.plugins.PluginPackages$Verified.toString()
+de.richmarkdown.plugins.PluginPackages$Verified|public static final record de.richmarkdown.plugins.PluginPackages$Verified
+de.richmarkdown.plugins.PluginPackages|extends java.lang.Object
+de.richmarkdown.plugins.PluginPackages|public final class de.richmarkdown.plugins.PluginPackages
+de.richmarkdown.plugins.PluginPackages|public static byte[] de.richmarkdown.plugins.PluginPackages.signaturePayload(byte[],byte[])
+de.richmarkdown.plugins.PluginPackages|public static de.richmarkdown.plugins.PluginManifest de.richmarkdown.plugins.PluginPackages.readManifest(byte[]) throws java.io.IOException
+de.richmarkdown.plugins.PluginPackages|public static de.richmarkdown.plugins.PluginPackages$Verified de.richmarkdown.plugins.PluginPackages.verify(byte[],de.richmarkdown.plugins.PluginPolicy) throws java.io.IOException,java.security.GeneralSecurityException
+de.richmarkdown.plugins.PluginPolicy|component 0 java.util.Map publishers
+de.richmarkdown.plugins.PluginPolicy|component 1 java.util.Set allowedIds
+de.richmarkdown.plugins.PluginPolicy|component 2 java.util.Set blockedIds
+de.richmarkdown.plugins.PluginPolicy|component 3 java.util.Set permissions
+de.richmarkdown.plugins.PluginPolicy|extends java.lang.Record
+de.richmarkdown.plugins.PluginPolicy|public de.richmarkdown.plugins.PluginPolicy(java.util.Map<java.lang.String, java.security.PublicKey>,java.util.Set<java.lang.String>,java.util.Set<java.lang.String>,java.util.Set<java.lang.String>)
+de.richmarkdown.plugins.PluginPolicy|public final boolean de.richmarkdown.plugins.PluginPolicy.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginPolicy|public final int de.richmarkdown.plugins.PluginPolicy.hashCode()
+de.richmarkdown.plugins.PluginPolicy|public final java.lang.String de.richmarkdown.plugins.PluginPolicy.toString()
+de.richmarkdown.plugins.PluginPolicy|public final record de.richmarkdown.plugins.PluginPolicy
+de.richmarkdown.plugins.PluginPolicy|public java.util.Map<java.lang.String, java.security.PublicKey> de.richmarkdown.plugins.PluginPolicy.publishers()
+de.richmarkdown.plugins.PluginPolicy|public java.util.Set<java.lang.String> de.richmarkdown.plugins.PluginPolicy.allowedIds()
+de.richmarkdown.plugins.PluginPolicy|public java.util.Set<java.lang.String> de.richmarkdown.plugins.PluginPolicy.blockedIds()
+de.richmarkdown.plugins.PluginPolicy|public java.util.Set<java.lang.String> de.richmarkdown.plugins.PluginPolicy.permissions()
+de.richmarkdown.plugins.PluginPolicy|public void de.richmarkdown.plugins.PluginPolicy.authorize(de.richmarkdown.plugins.PluginManifest)
+de.richmarkdown.plugins.PluginSettings$Field|component 0 java.lang.String key
+de.richmarkdown.plugins.PluginSettings$Field|component 1 java.lang.String title
+de.richmarkdown.plugins.PluginSettings$Field|component 2 de.richmarkdown.plugins.PluginSettings$Type type
+de.richmarkdown.plugins.PluginSettings$Field|component 3 java.lang.String defaultValue
+de.richmarkdown.plugins.PluginSettings$Field|component 4 java.lang.Long minimum
+de.richmarkdown.plugins.PluginSettings$Field|component 5 java.lang.Long maximum
+de.richmarkdown.plugins.PluginSettings$Field|component 6 java.util.List choices
+de.richmarkdown.plugins.PluginSettings$Field|extends java.lang.Record
+de.richmarkdown.plugins.PluginSettings$Field|public de.richmarkdown.plugins.PluginSettings$Field(java.lang.String,java.lang.String,de.richmarkdown.plugins.PluginSettings$Type,java.lang.String,java.lang.Long,java.lang.Long,java.util.List<java.lang.String>)
+de.richmarkdown.plugins.PluginSettings$Field|public de.richmarkdown.plugins.PluginSettings$Type de.richmarkdown.plugins.PluginSettings$Field.type()
+de.richmarkdown.plugins.PluginSettings$Field|public final boolean de.richmarkdown.plugins.PluginSettings$Field.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginSettings$Field|public final int de.richmarkdown.plugins.PluginSettings$Field.hashCode()
+de.richmarkdown.plugins.PluginSettings$Field|public final java.lang.String de.richmarkdown.plugins.PluginSettings$Field.toString()
+de.richmarkdown.plugins.PluginSettings$Field|public java.lang.Long de.richmarkdown.plugins.PluginSettings$Field.maximum()
+de.richmarkdown.plugins.PluginSettings$Field|public java.lang.Long de.richmarkdown.plugins.PluginSettings$Field.minimum()
+de.richmarkdown.plugins.PluginSettings$Field|public java.lang.String de.richmarkdown.plugins.PluginSettings$Field.defaultValue()
+de.richmarkdown.plugins.PluginSettings$Field|public java.lang.String de.richmarkdown.plugins.PluginSettings$Field.key()
+de.richmarkdown.plugins.PluginSettings$Field|public java.lang.String de.richmarkdown.plugins.PluginSettings$Field.title()
+de.richmarkdown.plugins.PluginSettings$Field|public java.util.List<java.lang.String> de.richmarkdown.plugins.PluginSettings$Field.choices()
+de.richmarkdown.plugins.PluginSettings$Field|public static final record de.richmarkdown.plugins.PluginSettings$Field
+de.richmarkdown.plugins.PluginSettings$Field|public void de.richmarkdown.plugins.PluginSettings$Field.validate(java.lang.String)
+de.richmarkdown.plugins.PluginSettings$Schema|component 0 java.util.List fields
+de.richmarkdown.plugins.PluginSettings$Schema|extends java.lang.Record
+de.richmarkdown.plugins.PluginSettings$Schema|public de.richmarkdown.plugins.PluginSettings$Schema(java.util.List<de.richmarkdown.plugins.PluginSettings$Field>)
+de.richmarkdown.plugins.PluginSettings$Schema|public final boolean de.richmarkdown.plugins.PluginSettings$Schema.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginSettings$Schema|public final int de.richmarkdown.plugins.PluginSettings$Schema.hashCode()
+de.richmarkdown.plugins.PluginSettings$Schema|public final java.lang.String de.richmarkdown.plugins.PluginSettings$Schema.toString()
+de.richmarkdown.plugins.PluginSettings$Schema|public java.util.List<de.richmarkdown.plugins.PluginSettings$Field> de.richmarkdown.plugins.PluginSettings$Schema.fields()
+de.richmarkdown.plugins.PluginSettings$Schema|public java.util.Map<java.lang.String, java.lang.String> de.richmarkdown.plugins.PluginSettings$Schema.resolve(java.util.Map<java.lang.String, java.lang.String>)
+de.richmarkdown.plugins.PluginSettings$Schema|public static final record de.richmarkdown.plugins.PluginSettings$Schema
+de.richmarkdown.plugins.PluginSettings$Schema|public void de.richmarkdown.plugins.PluginSettings$Schema.validate(java.util.Map<java.lang.String, java.lang.String>)
+de.richmarkdown.plugins.PluginSettings$Snapshot|component 0 long revision
+de.richmarkdown.plugins.PluginSettings$Snapshot|component 1 java.util.Map values
+de.richmarkdown.plugins.PluginSettings$Snapshot|extends java.lang.Record
+de.richmarkdown.plugins.PluginSettings$Snapshot|public de.richmarkdown.plugins.PluginSettings$Snapshot(long,java.util.Map<java.lang.String, java.lang.String>)
+de.richmarkdown.plugins.PluginSettings$Snapshot|public final boolean de.richmarkdown.plugins.PluginSettings$Snapshot.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginSettings$Snapshot|public final int de.richmarkdown.plugins.PluginSettings$Snapshot.hashCode()
+de.richmarkdown.plugins.PluginSettings$Snapshot|public final java.lang.String de.richmarkdown.plugins.PluginSettings$Snapshot.toString()
+de.richmarkdown.plugins.PluginSettings$Snapshot|public java.util.Map<java.lang.String, java.lang.String> de.richmarkdown.plugins.PluginSettings$Snapshot.values()
+de.richmarkdown.plugins.PluginSettings$Snapshot|public long de.richmarkdown.plugins.PluginSettings$Snapshot.revision()
+de.richmarkdown.plugins.PluginSettings$Snapshot|public static final record de.richmarkdown.plugins.PluginSettings$Snapshot
+de.richmarkdown.plugins.PluginSettings$Type|extends java.lang.Enum
+de.richmarkdown.plugins.PluginSettings$Type|public static de.richmarkdown.plugins.PluginSettings$Type de.richmarkdown.plugins.PluginSettings$Type.valueOf(java.lang.String)
+de.richmarkdown.plugins.PluginSettings$Type|public static de.richmarkdown.plugins.PluginSettings$Type[] de.richmarkdown.plugins.PluginSettings$Type.values()
+de.richmarkdown.plugins.PluginSettings$Type|public static final de.richmarkdown.plugins.PluginSettings$Type de.richmarkdown.plugins.PluginSettings$Type.BOOLEAN
+de.richmarkdown.plugins.PluginSettings$Type|public static final de.richmarkdown.plugins.PluginSettings$Type de.richmarkdown.plugins.PluginSettings$Type.CHOICE
+de.richmarkdown.plugins.PluginSettings$Type|public static final de.richmarkdown.plugins.PluginSettings$Type de.richmarkdown.plugins.PluginSettings$Type.INTEGER
+de.richmarkdown.plugins.PluginSettings$Type|public static final de.richmarkdown.plugins.PluginSettings$Type de.richmarkdown.plugins.PluginSettings$Type.TEXT
+de.richmarkdown.plugins.PluginSettings$Type|public static final enum de.richmarkdown.plugins.PluginSettings$Type
+de.richmarkdown.plugins.PluginSettings$Update|component 0 long expectedRevision
+de.richmarkdown.plugins.PluginSettings$Update|component 1 java.util.Map values
+de.richmarkdown.plugins.PluginSettings$Update|extends java.lang.Record
+de.richmarkdown.plugins.PluginSettings$Update|public de.richmarkdown.plugins.PluginSettings$Update(long,java.util.Map<java.lang.String, java.lang.String>)
+de.richmarkdown.plugins.PluginSettings$Update|public final boolean de.richmarkdown.plugins.PluginSettings$Update.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginSettings$Update|public final int de.richmarkdown.plugins.PluginSettings$Update.hashCode()
+de.richmarkdown.plugins.PluginSettings$Update|public final java.lang.String de.richmarkdown.plugins.PluginSettings$Update.toString()
+de.richmarkdown.plugins.PluginSettings$Update|public java.util.Map<java.lang.String, java.lang.String> de.richmarkdown.plugins.PluginSettings$Update.values()
+de.richmarkdown.plugins.PluginSettings$Update|public long de.richmarkdown.plugins.PluginSettings$Update.expectedRevision()
+de.richmarkdown.plugins.PluginSettings$Update|public static final record de.richmarkdown.plugins.PluginSettings$Update
+de.richmarkdown.plugins.PluginSettings|extends java.lang.Object
+de.richmarkdown.plugins.PluginSettings|public final class de.richmarkdown.plugins.PluginSettings
+de.richmarkdown.plugins.PluginSettings|public static final long de.richmarkdown.plugins.PluginSettings.MAX_REVISION
+de.richmarkdown.plugins.PluginView$Diagnostic|component 0 int start
+de.richmarkdown.plugins.PluginView$Diagnostic|component 1 int end
+de.richmarkdown.plugins.PluginView$Diagnostic|component 2 de.richmarkdown.plugins.PluginView$Severity severity
+de.richmarkdown.plugins.PluginView$Diagnostic|component 3 java.lang.String message
+de.richmarkdown.plugins.PluginView$Diagnostic|extends java.lang.Record
+de.richmarkdown.plugins.PluginView$Diagnostic|public de.richmarkdown.plugins.PluginView$Diagnostic(int,int,de.richmarkdown.plugins.PluginView$Severity,java.lang.String)
+de.richmarkdown.plugins.PluginView$Diagnostic|public de.richmarkdown.plugins.PluginView$Severity de.richmarkdown.plugins.PluginView$Diagnostic.severity()
+de.richmarkdown.plugins.PluginView$Diagnostic|public final boolean de.richmarkdown.plugins.PluginView$Diagnostic.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginView$Diagnostic|public final int de.richmarkdown.plugins.PluginView$Diagnostic.hashCode()
+de.richmarkdown.plugins.PluginView$Diagnostic|public final java.lang.String de.richmarkdown.plugins.PluginView$Diagnostic.toString()
+de.richmarkdown.plugins.PluginView$Diagnostic|public int de.richmarkdown.plugins.PluginView$Diagnostic.end()
+de.richmarkdown.plugins.PluginView$Diagnostic|public int de.richmarkdown.plugins.PluginView$Diagnostic.start()
+de.richmarkdown.plugins.PluginView$Diagnostic|public java.lang.String de.richmarkdown.plugins.PluginView$Diagnostic.message()
+de.richmarkdown.plugins.PluginView$Diagnostic|public static final record de.richmarkdown.plugins.PluginView$Diagnostic
+de.richmarkdown.plugins.PluginView$Panel|component 0 java.lang.String title
+de.richmarkdown.plugins.PluginView$Panel|component 1 java.lang.String text
+de.richmarkdown.plugins.PluginView$Panel|extends java.lang.Record
+de.richmarkdown.plugins.PluginView$Panel|public de.richmarkdown.plugins.PluginView$Panel(java.lang.String,java.lang.String)
+de.richmarkdown.plugins.PluginView$Panel|public final boolean de.richmarkdown.plugins.PluginView$Panel.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginView$Panel|public final int de.richmarkdown.plugins.PluginView$Panel.hashCode()
+de.richmarkdown.plugins.PluginView$Panel|public final java.lang.String de.richmarkdown.plugins.PluginView$Panel.toString()
+de.richmarkdown.plugins.PluginView$Panel|public java.lang.String de.richmarkdown.plugins.PluginView$Panel.text()
+de.richmarkdown.plugins.PluginView$Panel|public java.lang.String de.richmarkdown.plugins.PluginView$Panel.title()
+de.richmarkdown.plugins.PluginView$Panel|public static final record de.richmarkdown.plugins.PluginView$Panel
+de.richmarkdown.plugins.PluginView$Severity|extends java.lang.Enum
+de.richmarkdown.plugins.PluginView$Severity|public static de.richmarkdown.plugins.PluginView$Severity de.richmarkdown.plugins.PluginView$Severity.valueOf(java.lang.String)
+de.richmarkdown.plugins.PluginView$Severity|public static de.richmarkdown.plugins.PluginView$Severity[] de.richmarkdown.plugins.PluginView$Severity.values()
+de.richmarkdown.plugins.PluginView$Severity|public static final de.richmarkdown.plugins.PluginView$Severity de.richmarkdown.plugins.PluginView$Severity.ERROR
+de.richmarkdown.plugins.PluginView$Severity|public static final de.richmarkdown.plugins.PluginView$Severity de.richmarkdown.plugins.PluginView$Severity.INFORMATION
+de.richmarkdown.plugins.PluginView$Severity|public static final de.richmarkdown.plugins.PluginView$Severity de.richmarkdown.plugins.PluginView$Severity.WARNING
+de.richmarkdown.plugins.PluginView$Severity|public static final enum de.richmarkdown.plugins.PluginView$Severity
+de.richmarkdown.plugins.PluginView|component 0 java.lang.String documentId
+de.richmarkdown.plugins.PluginView|component 1 long revision
+de.richmarkdown.plugins.PluginView|component 2 java.util.List diagnostics
+de.richmarkdown.plugins.PluginView|component 3 java.util.List panels
+de.richmarkdown.plugins.PluginView|extends java.lang.Record
+de.richmarkdown.plugins.PluginView|public de.richmarkdown.plugins.PluginView(java.lang.String,long,java.util.List<de.richmarkdown.plugins.PluginView$Diagnostic>,java.util.List<de.richmarkdown.plugins.PluginView$Panel>)
+de.richmarkdown.plugins.PluginView|public final boolean de.richmarkdown.plugins.PluginView.equals(java.lang.Object)
+de.richmarkdown.plugins.PluginView|public final int de.richmarkdown.plugins.PluginView.hashCode()
+de.richmarkdown.plugins.PluginView|public final java.lang.String de.richmarkdown.plugins.PluginView.toString()
+de.richmarkdown.plugins.PluginView|public final record de.richmarkdown.plugins.PluginView
+de.richmarkdown.plugins.PluginView|public java.lang.String de.richmarkdown.plugins.PluginView.documentId()
+de.richmarkdown.plugins.PluginView|public java.util.List<de.richmarkdown.plugins.PluginView$Diagnostic> de.richmarkdown.plugins.PluginView.diagnostics()
+de.richmarkdown.plugins.PluginView|public java.util.List<de.richmarkdown.plugins.PluginView$Panel> de.richmarkdown.plugins.PluginView.panels()
+de.richmarkdown.plugins.PluginView|public long de.richmarkdown.plugins.PluginView.revision()
+de.richmarkdown.plugins.PluginView|public static final int de.richmarkdown.plugins.PluginView.MAX_TEXT_LENGTH
+de.richmarkdown.plugins.PluginView|public void de.richmarkdown.plugins.PluginView.validateAgainst(de.richmarkdown.plugins.DocumentSnapshot)
+de.richmarkdown.plugins.Plugin|implements java.lang.AutoCloseable
+de.richmarkdown.plugins.Plugin|public abstract interface de.richmarkdown.plugins.Plugin
+de.richmarkdown.plugins.Plugin|public abstract java.util.concurrent.CompletionStage<java.lang.Void> de.richmarkdown.plugins.Plugin.activate(de.richmarkdown.plugins.PluginContext)
+de.richmarkdown.plugins.Plugin|public abstract void de.richmarkdown.plugins.Plugin.close()
+de.richmarkdown.plugins.Plugin|public default de.richmarkdown.plugins.PluginContributions de.richmarkdown.plugins.Plugin.contributions()
+de.richmarkdown.plugins.Plugin|public default java.util.concurrent.CompletionStage<java.lang.Void> de.richmarkdown.plugins.Plugin.execute(de.richmarkdown.plugins.PluginCommand)
+de.richmarkdown.plugins.Plugin|public default java.util.concurrent.CompletionStage<java.lang.Void> de.richmarkdown.plugins.Plugin.onDocumentEvent(de.richmarkdown.plugins.DocumentEvent)
+de.richmarkdown.plugins.TextEdit|component 0 int start
+de.richmarkdown.plugins.TextEdit|component 1 int end
+de.richmarkdown.plugins.TextEdit|component 2 java.lang.String text
+de.richmarkdown.plugins.TextEdit|extends java.lang.Record
+de.richmarkdown.plugins.TextEdit|public de.richmarkdown.plugins.TextEdit(int,int,java.lang.String)
+de.richmarkdown.plugins.TextEdit|public final boolean de.richmarkdown.plugins.TextEdit.equals(java.lang.Object)
+de.richmarkdown.plugins.TextEdit|public final int de.richmarkdown.plugins.TextEdit.hashCode()
+de.richmarkdown.plugins.TextEdit|public final java.lang.String de.richmarkdown.plugins.TextEdit.toString()
+de.richmarkdown.plugins.TextEdit|public final record de.richmarkdown.plugins.TextEdit
+de.richmarkdown.plugins.TextEdit|public int de.richmarkdown.plugins.TextEdit.end()
+de.richmarkdown.plugins.TextEdit|public int de.richmarkdown.plugins.TextEdit.start()
+de.richmarkdown.plugins.TextEdit|public java.lang.String de.richmarkdown.plugins.TextEdit.text()

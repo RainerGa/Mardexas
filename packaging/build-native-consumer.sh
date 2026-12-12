@@ -8,11 +8,18 @@ output="$PWD/integration-demos/target/native-consumer"
 mkdir -p "$output/input" "$output/backend"
 python3 - "$output" <<'PY'
 from pathlib import Path
-import json, shutil, sys
+import importlib.util, json, os, shutil, sys
 out = Path(sys.argv[1])
-for jar in ('editor/target/RichMarkDownEditor-1.2.0.jar', 'emoji-noto/target/emoji-noto-1.1.0-mardexas-1.jar',
-            'rich-text-area/rta/target/rich-text-area-3.5-RG.jar', 'integration-demos/target/mardexas-integration-demos-1.2.0.jar'):
-    shutil.copy2(jar, out/'input')
+spec = importlib.util.spec_from_file_location('run_demo', 'packaging/run-demo.py')
+demo = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(demo)
+# Reuse the external consumer's resolved thin-JAR dependencies, including SDK,
+# runtime and Gson. JavaFX itself is provided by Liberica NIK Full.
+command = demo.command(Path.cwd(), [])
+for entry in command[command.index('--module-path') + 1].split(os.pathsep):
+    jar = Path(entry)
+    if not jar.name.startswith('javafx-'):
+        shutil.copy2(jar, out/'input')
 # Platform/JDK metadata only. Editor and emoji resources must come from the library JAR.
 data = json.loads(Path('packaging/native-image/linux/reachability-metadata.json').read_text())
 data['reflection'] = [x for x in data.get('reflection', []) if not x['type'].startswith(('de.richmarkdown.', 'com.gluonhq.'))]

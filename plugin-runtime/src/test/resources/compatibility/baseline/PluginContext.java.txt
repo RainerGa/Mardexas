@@ -1,0 +1,8 @@
+/* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
+package de.richmarkdown.plugins;
+
+import java.util.concurrent.CompletionStage;
+public interface PluginContext {
+    CompletionStage<DocumentSnapshot> readDocument(String id);
+    CompletionStage<Long> applyEdit(DocumentEdit edit);
+}

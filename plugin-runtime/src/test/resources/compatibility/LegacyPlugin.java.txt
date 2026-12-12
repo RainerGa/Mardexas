@@ -1,0 +1,32 @@
+/* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
+package compatibility;
+
+import de.richmarkdown.plugins.*;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
+/** Compiled against the frozen baseline only; never loaded by the host. */
+public final class LegacyPlugin implements Plugin {
+    private PluginContext context;
+    @Override public CompletionStage<Void> activate(PluginContext supplied) {
+        var metadata = new PluginManifest("legacy.tools", "1.0", 1, "example",
+                "compatibility.LegacyPlugin", Set.of("commands"));
+        if (metadata.apiVersion() != 1) throw new IllegalStateException("Legacy manifest constructor");
+        context = supplied;
+        return CompletableFuture.completedFuture(null);
+    }
+    @Override public PluginContributions contributions() {
+        return new PluginContributions(List.of(new PluginContributions.Command("append", "Legacy append",
+                Set.of(PluginContributions.Location.MENU))));
+    }
+    @Override public CompletionStage<Void> execute(PluginCommand command) {
+        return context.readDocument(command.documentId()).thenCompose(snapshot -> {
+            int end = snapshot.text().length();
+            return context.applyEdit(new DocumentEdit(snapshot.documentId(), snapshot.revision(),
+                    List.of(new TextEdit(end, end, " ✓😀"))));
+        }).thenApply(revision -> null);
+    }
+    @Override public void close() { }
+}

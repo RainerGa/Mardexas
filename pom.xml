@@ -32,6 +32,8 @@
 
   <modules>
     <module>emoji-noto</module>
+    <module>plugin-sdk</module>
+    <module>plugin-runtime</module>
     <module>editor</module>
     <module>integration-demos</module>
   </modules>

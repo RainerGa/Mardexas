@@ -135,6 +135,8 @@ public class MarkdownParser {
      * @return für die Rich-Text-Area-Bibliothek aufgebautes Dokument
      */
     public Document parseInto(String markdown) {
+        var stored = de.richmarkdown.api.PluginDocumentCodec.read(markdown);
+        if (stored.isPresent()) return stored.get();
         return buildDocument(parse(markdown));
     }
 
@@ -213,6 +215,8 @@ public class MarkdownParser {
     }
 
     private Document parseInto(String markdown, Path imageBaseDirectory, boolean preserveImagePaths) {
+        var stored = de.richmarkdown.api.PluginDocumentCodec.read(markdown);
+        if (stored.isPresent()) return stored.get();
         if (imageBaseDirectory == null) {
             return parseInto(markdown);
         }

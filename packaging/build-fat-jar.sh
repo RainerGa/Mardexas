@@ -50,6 +50,13 @@ python3 "$PROJECT_DIR/packaging/verify-package.py" jvm --java "$JAVA_COMMAND" \
 python3 "$PROJECT_DIR/packaging/verify-package.py" jar --java "$JAVA_COMMAND" \
     --input-dir "$INPUT_DIR" --output-dir "$CHECK_DIR" --platform "$PLATFORM" --executable "$BUILT_JAR"
 
+if [[ "$PLATFORM" == linux || "$PLATFORM" == win ]]; then
+    JAVAC_COMMAND="$JAVA_HOME/bin/javac"
+    if [[ "$PLATFORM" == win ]]; then JAVAC_COMMAND="$JAVA_HOME/bin/javac.exe"; fi
+    python3 "$PROJECT_DIR/packaging/verify-plugin-runner.py" --java "$JAVA_COMMAND" \
+        --javac "$JAVAC_COMMAND" --fat-jar "$BUILT_JAR"
+fi
+
 # Strukturprüfung: Manifest, Launcher, App-Ressourcen, JavaFX-Natives je OS.
 MAIN_CLASS="$(unzip -p "$BUILT_JAR" META-INF/MANIFEST.MF | tr -d '\r' | sed -n 's/^Main-Class: //p')"
 if [[ "$MAIN_CLASS" != "de.richmarkdown.Launcher" ]]; then

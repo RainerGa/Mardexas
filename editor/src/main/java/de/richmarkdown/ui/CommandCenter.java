@@ -72,7 +72,7 @@ public final class CommandCenter {
     }
     private void syncCommands() {
         if (registry == null) return;
-        commands = registry.commands().stream().map(command -> new Command(command.id(), command.description(), registry.item(command.id()))).toList();
+        commands = registry.paletteCommands().stream().map(command -> new Command(command.id(), command.description(), registry.item(command.id()))).toList();
     }
     private String storedPins() { return String.join("|", pinned.stream().sorted().toList()); }
     public void dispose() {

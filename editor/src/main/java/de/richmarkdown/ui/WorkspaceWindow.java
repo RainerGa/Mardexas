@@ -112,6 +112,17 @@ public final class WorkspaceWindow extends Stage {
         return document;
     }
 
+    /** Ordered snapshot for explicitly consented host integrations. FX thread only. */
+    public java.util.List<EditorWindow> openDocuments() {
+        if (!javafx.application.Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        return tabs.getTabs().stream().map(documents::get).filter(java.util.Objects::nonNull).toList();
+    }
+    /** Focuses an existing member without opening files or bypassing close guards. */
+    public void focusDocument(EditorWindow document) {
+        if (!javafx.application.Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        var tab = documents.entrySet().stream().filter(entry -> entry.getValue() == document).map(java.util.Map.Entry::getKey).findFirst().orElseThrow(() -> new SecurityException("Document closed"));
+        tabs.getSelectionModel().select(tab);
+    }
     public EditorWindow activeDocument() { return documents.get(tabs.getSelectionModel().getSelectedItem()); }
     public int documentCount() { return documents.size(); }
     /** Snapshot barrier for the host's currently requested document operations. Call on FX, await off FX. */

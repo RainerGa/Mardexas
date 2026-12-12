@@ -66,7 +66,7 @@ class ZoomControllerTest {
 
     @AfterAll
     static void tearDown() {
-        // kein hide(): blockt den FX-Thread in Monocle headless
+        FxTestUtil.hideAllWindows();
     }
 
     private void resizeViewport(double width, double height) {

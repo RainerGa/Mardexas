@@ -14,6 +14,9 @@ finish-args:
   # im Home-Verzeichnis öffnen und speichern kann. Der FileChooser-Portal
   # ermöglicht zudem portal-basierte Dateiauswahl (eingeschränkter Zugriff).
   - --filesystem=home
+  # Trusted editor broker starts host cgroups + bwrap. The plugin never inherits this bus.
+  - --talk-name=org.freedesktop.Flatpak
+  - --filesystem=/etc/mardexas:ro
   - --talk-name=org.freedesktop.portal.Desktop
   - --talk-name=org.freedesktop.portal.FileChooser
 modules:

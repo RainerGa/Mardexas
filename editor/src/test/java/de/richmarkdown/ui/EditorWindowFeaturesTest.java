@@ -24,7 +24,7 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
 import javafx.scene.layout.VBox;
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -51,9 +51,9 @@ class EditorWindowFeaturesTest {
         I18n.setLineNumbersEnabled(false);
     }
 
-    @AfterAll
-    static void tearDown() {
-        // kein hide(): blockt den FX-Thread in Monocle headless
+    @AfterEach
+    void tearDown() {
+        FxTestUtil.hideAllWindows();
     }
 
     private EditorWindow newWindow() {

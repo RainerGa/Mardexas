@@ -52,6 +52,9 @@ import java.nio.file.Paths;
  * </ul>
  */
 public class MarkdownWriter {
+    private static final java.util.regex.Pattern TASK_MARKER =
+            java.util.regex.Pattern.compile("^[ \t]*\\[[ xX]\\](?=[ \t])");
+
 
     private static final String ZERO_WIDTH = "\u200b";
     private static final String ZERO_WIDTH_NO_BREAK = "\ufeff";
@@ -82,7 +85,7 @@ public class MarkdownWriter {
     public String write(Document document, Path imageBaseDirectory) {
         MarkdownModel model = toModel(document);
         if (imageBaseDirectory == null) {
-            return write(model);
+            return de.richmarkdown.api.PluginDocumentCodec.append(document, write(model));
         }
         Path baseDirectory = imageBaseDirectory.toAbsolutePath().normalize();
         List<Block> blocks = new ArrayList<>();
@@ -94,7 +97,7 @@ public class MarkdownWriter {
                 blocks.add(block);
             }
         }
-        return write(MarkdownModel.of(blocks));
+        return de.richmarkdown.api.PluginDocumentCodec.append(document, write(MarkdownModel.of(blocks)));
     }
 
     private String relativeImageUrl(ImageBlock image, Path baseDirectory) {
@@ -525,7 +528,7 @@ public class MarkdownWriter {
 
     private void renderBlock(Block block, StringBuilder sb) {
         if (block instanceof ParagraphBlock paragraph) {
-            renderInlines(paragraph.getInlines(), sb, true);
+            renderTaskInlines(paragraph.getInlines(), sb, true);
         } else if (block instanceof HeadingBlock heading) {
             sb.append("#".repeat(heading.getLevel())).append(' ');
             // Überschriften sind implizit fett – das bold-Flag wird nicht erneut ausgegeben
@@ -644,7 +647,24 @@ public class MarkdownWriter {
             }
             sb.append("- ");
         }
-        renderInlines(item.getInlines(), sb, false);
+        renderTaskInlines(item.getInlines(), sb, false);
+    }
+
+    private void renderTaskInlines(List<Inline> inlines, StringBuilder sb, boolean lineStart) {
+        if (!inlines.isEmpty()) {
+            var first = inlines.getFirst();
+            String text = first.getText();
+            var marker = TASK_MARKER.matcher(text);
+            if (!first.isCode() && first.getUrl() == null && !first.isBold() && !first.isItalic()
+                    && !first.isUnderline() && !first.isStrikethrough() && marker.find()) {
+                sb.append(text, 0, marker.end());
+                var suffix = new java.util.ArrayList<>(inlines);
+                suffix.set(0, Inline.text(text.substring(marker.end())));
+                renderInlines(suffix, sb, false);
+                return;
+            }
+        }
+        renderInlines(inlines, sb, lineStart);
     }
 
     private void renderQuote(QuoteBlock quote, StringBuilder sb, int depth) {

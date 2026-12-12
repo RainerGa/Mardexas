@@ -122,4 +122,98 @@ class PerformanceOptimizationTest {
             assertEquals(before, skin.measureParagraphHeight(skin.getParagraphs().getFirst(), 500), 0.01);
         });
     }
+
+    @Test void atomicReplacementAndUndoPublishOnlyCommittedDocumentHeights() {
+        text("original");
+        FxTestUtil.runAndWait(() -> {
+            var control = editor.getControl();
+            var skin = (RichTextAreaSkin) control.getSkin();
+            var model = skin.getViewModel();
+            double originalHeight = control.getFullHeight();
+            var heights = new java.util.ArrayList<Double>();
+            javafx.beans.value.ChangeListener<Number> observer = (property, previous, current) -> heights.add(current.doubleValue());
+            control.fullHeightProperty().addListener(observer);
+            try {
+                editor.replaceDocument(new Document("first\nsecond\nthird\nfourth\n"));
+                assertEquals(1, heights.size(), "Intermediate delete/insert/decoration events must not trigger full layout");
+                assertTrue(heights.getFirst() > originalHeight);
+                heights.clear();
+                new com.gluonhq.richtextarea.viewmodel.ActionCmdFactory().undo().apply(model);
+                assertEquals("original", editor.getDocumentSnapshot().getText());
+                assertEquals(1, heights.size(), "Undo must measure its committed state once");
+                assertEquals(originalHeight, heights.getFirst(), 0.01);
+            } finally {
+                control.fullHeightProperty().removeListener(observer);
+            }
+        });
+    }
+
+    @Test void shiftedParagraphHeightsMatchFreshMeasurementsAcrossEditsAndUndo() {
+        text("first paragraph\n\nA considerably longer paragraph with words that wrap at narrow widths.\n\n"
+                + "Short\n\nAnother paragraph with **bold** and emoji 😀 text.");
+        FxTestUtil.runAndWait(() -> {
+            var skin = (RichTextAreaSkin) editor.getControl().getSkin();
+            var buffer = skin.getViewModel().getTextBuffer();
+            assertFreshHeights(skin);
+            buffer.insert("prefix 😀 ", 2);
+            assertFreshHeights(skin);
+            buffer.delete(1, 2);
+            assertFreshHeights(skin);
+            buffer.undo(); assertFreshHeights(skin);
+            buffer.undo(); assertFreshHeights(skin);
+            buffer.redo(); assertFreshHeights(skin);
+            buffer.insert("new\nparagraph\n", 3);
+            assertFreshHeights(skin);
+            buffer.delete(0, 25);
+            assertFreshHeights(skin);
+            buffer.undo(); assertFreshHeights(skin);
+            buffer.decorate(0, buffer.getTextLength(), TextDecoration.builder().presets().fontSize(28).build());
+            assertFreshHeights(skin);
+            buffer.undo(); assertFreshHeights(skin);
+        });
+    }
+
+    @Test void paragraphObserversReceiveCoherentCoordinatesAcrossEditsAndUndo() {
+        text("first\nsecond\nthird\nfourth\n");
+        FxTestUtil.runAndWait(() -> {
+            var skin = (RichTextAreaSkin) editor.getControl().getSkin();
+            var paragraphs = skin.getViewModel().getParagraphList();
+            var buffer = skin.getViewModel().getTextBuffer();
+            var notifications = new java.util.ArrayList<Integer>();
+            javafx.collections.ListChangeListener<com.gluonhq.richtextarea.model.Paragraph> observer = change -> {
+                int next = 0;
+                for (var paragraph : paragraphs) {
+                    assertEquals(next, paragraph.getStart(), "Observers must not see partly shifted coordinates");
+                    next = paragraph.getEnd();
+                }
+                assertEquals(buffer.getTextLength(), next);
+                notifications.add(paragraphs.size());
+            };
+            paragraphs.addListener(observer);
+            try {
+                buffer.insert("prefix ", 1);
+                assertEquals(1, notifications.size());
+                notifications.clear();
+                buffer.insert("new\nline\n", 2);
+                assertEquals(1, notifications.size());
+                notifications.clear();
+                buffer.delete(1, 15);
+                assertEquals(1, notifications.size());
+                notifications.clear();
+                buffer.undo();
+                assertEquals(1, notifications.size());
+                assertFreshHeights(skin);
+            } finally { paragraphs.removeListener(observer); }
+        });
+    }
+
+    private static void assertFreshHeights(RichTextAreaSkin skin) {
+        for (var paragraph : skin.getParagraphs()) {
+            double cached = skin.measureParagraphHeight(paragraph, 0);
+            // A different width invalidates the measurement, giving an
+            // independent layout of the current content at the original width.
+            skin.measureParagraphHeight(paragraph, 180);
+            assertEquals(cached, skin.measureParagraphHeight(paragraph, 0), 0.01);
+        }
+    }
 }

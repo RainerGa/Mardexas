@@ -1,0 +1,444 @@
+# Plugin administration / Plugin-Verwaltung
+
+## English
+
+Revision 5 `content.model` is separate consent to disclose the supported stored
+editor model, including formatting, page/header/footer metadata and literal
+resource references. Review it together with `file.export` and `document.read`;
+`content.rich` alone does not grant model export. The publisher must sign
+`"minimumApiRevision": 5`. See [model export](PLUGINS.md#revision-5-stored-model-export).
+
+Review `markdown.render`, `preview.render` and `print.render` separately. Each
+requires document read consent; applying Markdown also requires edit, formatting
+and paragraph grants. Print providers only supply bounded data to an explicit
+host action, never an automatic print job. See [rendering contracts](PLUGINS.md#markdown-preview-and-print-providers).
+
+This setup is for development evaluation of the Linux implementation described
+in [PLUGINS.md](PLUGINS.md). It does not replace the pending security review.
+Use JDK 25, Maven, a C compiler, cgroup v2, Bubblewrap and a systemd user session.
+Do not disable isolation flags or substitute a plain `java -jar` launcher when a
+machine cannot meet these prerequisites.
+
+Before SDK/runner or package upgrades, follow the
+[compatibility and migration procedure](PLUGIN_COMPATIBILITY.md), including
+minimum contract revisions, signed rollback packages and separate settings review.
+
+Build and install SDK/runtime artifacts, then build the example:
+
+```sh
+mvn -pl plugin-sdk,plugin-runtime -am install
+mvn -f plugin-examples/literal-tools/pom.xml package
+```
+
+The example requires API revision 3 and demonstrates literal UTF-8 import/export
+and data-only preview/print providers.
+Review the new `file.import`/`file.export` permissions separately from document
+editing; files are chosen and accessed by the host.
+
+The publisher creates an Ed25519 key offline. Store the private key outside the
+repository, release archives and plugin store. The following commands assume an
+existing private directory, and create DER files for Java's PKCS#8/X.509 readers:
+
+```sh
+umask 077
+openssl genpkey -algorithm ED25519 -out publisher-private.pem
+openssl pkey -in publisher-private.pem -outform DER -out publisher-private.pk8
+openssl pkey -in publisher-private.pem -pubout -outform DER -out publisher-public.der
+```
+
+Run the SDK packager using Java's module path (replace `GSON_JAR` with the Gson
+2.14.0 artifact path). It refuses to overwrite an existing destination. The JAR
+contains only the plugin; SDK and runtime libraries are supplied by the runner.
+
+```sh
+java --module-path "plugin-sdk/target/plugin-sdk-1.2.0.jar:$GSON_JAR" \
+  --module de.richmarkdown.plugins/de.richmarkdown.plugins.PluginPackager \
+  plugin-examples/literal-tools/manifest.json \
+  plugin-examples/literal-tools/target/literal-tools-1.0.0.jar \
+  publisher-private.pk8 literal-tools-1.0.0.mpx
+```
+
+An administrator reviews the publisher, plugin and requested permissions before
+creating `/etc/mardexas/plugins/policy.json`. Replace `BASE64_X509_PUBLIC_KEY` with
+the single-line Base64 of `publisher-public.der`. No private key belongs here:
+
+```json
+{
+  "publishers": { "example-publisher": "BASE64_X509_PUBLIC_KEY" },
+  "allowedIds": ["example.literal-tools"],
+  "blockedIds": [],
+  "permissions": ["document.read", "document.edit", "commands", "input.rules", "file.import", "file.export", "preview.render", "print.render"]
+}
+```
+
+The policy file and every ancestor must be owned by root, without symbolic links
+or group/other write access (for example directories 0755 and file 0644). These
+commands must be executed by an administrator through the deployment process;
+the editor does not elevate itself. Replace policy atomically when updating it.
+Capabilities listed here are a global ceiling; each signed manifest still requests
+its own subset, and embedding host consent imposes an additional ceiling.
+When several editors share a registry, one process per plugin serves at most
+64 document registrations. Each editor retains its own consent. Disabling one
+editor registration revokes only that document; the final registration closes
+the process. Policy revocation, package updates, uninstall and process failure
+revoke all registrations of that plugin. Settings remain publisher-scoped shared
+preferences, with revision conflicts checked across editors. Plugin settings
+requests require consent from their command/event document, even when another
+editor grants settings access.
+
+Grant `document.history` explicitly for typed undo/redo: it can undo earlier user
+changes and is independent of `document.edit`. `document.selection` independently
+grants typed selection and reveal, including in read-only documents. Both require
+matching manifest, policy and document-host consent. Neither grants arbitrary
+host-command, clipboard, file or dialog access.
+
+Grant `document.links`, `document.images` and `document.blocks` individually for
+link editing, bounded raw-pixel images and literal atomic mentions/tags. Text and
+formatting consent does not grant them. All require current writable document
+scope. Generic text edits also need the object grant to delete/replace an image
+or block; encoded text and input rules cannot create native blocks. Link clicks keep the host confirmation; there is no automatic navigation.
+Images use at most 65,536 pixels per request and 64 images/8 MiB of image-URL
+characters per document; plugins cannot supply image paths or resource URLs.
+See [content contracts](PLUGINS.md) for placement, replacement and removal limits.
+
+The separate `document.structure` grant exposes bounded paragraph and paginated
+object metadata, plain table text and typed rich-cell reads. Object previews are
+literal, at most 512 UTF-16 units each, and do not load image resources.
+`document.tables` permits bounded table insertion, full replacement and removal.
+Plain-cell replacement resets formatting; typed cell styles and links additionally
+require `document.format` and `document.links`, respectively, in the package and
+host. Across a table, at most 512 combined style/link spans and 32,768 metadata
+characters are accepted. These grants are independent of text and paragraph
+editing. All queries remain revision-bound; mutation requires write access.
+The separate `document.paragraphs` capability permits bounded paragraph, list,
+heading and layout changes. Grant it explicitly in the signed package, policy
+and host; `document.format` alone does not authorize these operations.
+
+With `views` consent, host-owned diagnostic margins and the sidebar can navigate
+to a range only after a user gesture. This does not grant plugin selection calls.
+Views have a shared 131,072-UTF-16-unit text budget; the margin retains at most
+1,024 diagnostics across plugins. Coordinate preparation runs off FX with a
+16-MiB document cap. Replacing/changing/revoking a view invalidates old actions.
+
+The additional `settings` capability authorizes bounded preferences and a
+host-rendered form when the plugin declares a schema. Grant it only when requested
+by the signed package. Preferences remain after uninstall and are scoped to the
+plugin ID and signing key; key replacement starts a fresh settings scope. They
+are ordinary user preferences, not a secret store. See the settings contract in
+[PLUGINS.md](PLUGINS.md#plugin-settings).
+
+Open **Extras → Manage plugins**, install the `.mpx` and enable it for the current
+editor. The example's **Append greeting** command adds ` Hello!` as one undoable
+edit. Typing `:hello:` adds the literal suffix ` Hello!` without calling plugin code
+on the input path. The manager does not automatically enable installed plugins or
+persist activation across launches. Processes currently have a five-minute maximum
+lifetime; re-enable after expiry when continuing development evaluation.
+
+To revoke, put the ID in `blockedIds`, remove it from `allowedIds`, remove the
+publisher key or remove a required permission. The desktop notices policy changes
+within its five-second refresh interval; embedded hosts call `updatePolicy`
+explicitly. Disable is immediate at the capability boundary. Replacing a publisher
+key revokes existing sessions and requires packages signed by the replacement key.
+An accepted package update stops the previous running version and requires explicit
+enable. A malformed, incompatible or unauthenticated update is rejected before
+replacement; the previous package, settings and running registration remain usable.
+If a stored archive is changed afterwards, activation re-verifies the complete ZIP
+and signature before starting a process. Publish with `PluginPackager`; third-party
+ZIP tools must follow the bounded MPX profile in [PLUGINS.md](PLUGINS.md).
+Uninstall disables and removes the archive. Host audit records never include
+source text. Keep audit collection and policy deployment under administrator
+control; the current desktop logger is not a tamper-proof audit retention service.
+
+For embedding, construct `PluginRegistry` from a protected policy, `PluginStore`,
+trusted `SandboxLauncher`, audit sink and deadline. On FX construct `EditorPlugins`
+for an `EditorPane` or bare `MarkdownEditor`, with an explicit permission set.
+Use `enable(id)` and dispose registration with the editor. The caller owns the
+registry. Bare hosts place `getMenu()`, `getToolBar()` and `getContextMenu()` in
+their own UI. Never implement `SandboxLauncher` by starting an unrestricted JVM
+for untrusted plugin code.
+
+## Deutsch
+
+`markdown.render`, `preview.render` und `print.render` getrennt prüfen. Jedes
+Recht benötigt Dokument-Lesezustimmung; Markdown-Übernahme zusätzlich Änderungs-,
+Formatierungs- und Absatzrechte. Druckprovider liefern nur begrenzte Daten für
+eine ausdrückliche Host-Aktion, keinen automatischen Druckauftrag. Siehe
+[Render-Verträge](PLUGINS.md#provider-für-markdown-vorschau-und-druck).
+
+Das Recht `content.model` ab Revision 5 gibt das unterstützte gespeicherte
+Editormodell einschließlich Formatierung, Seiten-/Kopf-/Fußzeilenmetadaten und
+wörtlicher Ressourcenreferenzen frei. Es ist zusammen mit `file.export` und
+`document.read` zu prüfen; `content.rich` allein erlaubt keinen Modellexport.
+Der Herausgeber muss `"minimumApiRevision": 5` signieren. Siehe
+[Modellexport](PLUGINS.md#export-des-gespeicherten-modells-ab-revision-5).
+
+Diese Einrichtung dient der Entwicklungsprüfung der Linux-Implementierung aus
+[PLUGINS.md](PLUGINS.md). Die ausstehende Sicherheitsprüfung ersetzt sie nicht.
+Voraussetzungen sind JDK 25, Maven, C-Compiler, cgroup v2, Bubblewrap und eine
+systemd-Benutzersitzung. Fehlende Voraussetzungen dürfen nicht durch abgeschaltete
+Isolation oder einen ungeschützten `java -jar`-Starter umgangen werden.
+
+Vor SDK-/Runner- oder Paket-Upgrades das
+[Kompatibilitäts- und Migrationsverfahren](PLUGIN_COMPATIBILITY.md) beachten:
+Mindestvertragsrevision, signierte Rückfallpakete und getrennte Einstellungsprüfung.
+
+Das Beispiel benötigt API-Revision 3 und zeigt Import/Export wörtlicher
+UTF-8-Texte sowie reine Datenprovider für Vorschau/Druck. Die neuen Rechte `file.import`/`file.export` getrennt von
+Dokumentbearbeitung prüfen; der Host wählt Dateien aus und greift darauf zu.
+
+Zuerst SDK und Runtime mit `mvn -pl plugin-sdk,plugin-runtime -am install`
+bauen und lokal installieren, danach das Beispiel mit
+`mvn -f plugin-examples/literal-tools/pom.xml package` bauen. Die oben gezeigten
+OpenSSL-Befehle erzeugen einen privaten Ed25519-Schlüssel sowie DER-Dateien im
+PKCS#8-/X.509-Format. Sie sind in einem vorhandenen privaten Verzeichnis auszuführen.
+Der private Schlüssel gehört weder ins Repository noch in Release-Archive oder
+Plugin-Speicher. Der öffentliche Schlüssel allein begründet noch kein Vertrauen.
+
+Der oben gezeigte Java-Aufruf startet `PluginPackager` aus dem SDK. `GSON_JAR`
+muss auf Gson 2.14.0 zeigen. Das Zielpaket darf noch nicht existieren. Das Plugin-
+JAR enthält nur den Plugin-Code; SDK und Runtime stellt der Runner bereit.
+
+Nach Prüfung von Herausgeber, Plugin und Rechten erstellt ein Administrator
+`/etc/mardexas/plugins/policy.json` entsprechend dem JSON-Beispiel oben.
+`BASE64_X509_PUBLIC_KEY` wird durch den einzeiligen Base64-Inhalt von
+`publisher-public.der` ersetzt. Private Schlüssel dürfen nicht in die Richtlinie.
+Datei und sämtliche übergeordneten Verzeichnisse müssen root gehören, ohne
+symbolische Links oder Schreibrechte für Gruppe/andere, beispielsweise Verzeichnisse
+0755 und Datei 0644. Die Einrichtung erfolgt durch den administrativen
+Deployment-Prozess; der Editor fordert keine erhöhten Rechte an. Aktualisierungen
+der Richtliniendatei sollten atomar erfolgen. Die Rechte bilden eine globale
+Obergrenze. Das signierte Manifest verlangt eine Teilmenge; einbettende Hosts
+begrenzen die Rechte zusätzlich.
+Teilen mehrere Editoren eine Registry, bedient ein Prozess je Plugin höchstens
+64 Dokumentregistrierungen. Jeder Editor behält seine eigene Zustimmung.
+Deaktivierung einer Editorregistrierung widerruft nur deren Dokument; die letzte
+Registrierung beendet den Prozess. Richtlinienwiderruf, Paketupdate,
+Deinstallation und Prozessfehler widerrufen alle Registrierungen dieses Plugins.
+Einstellungen bleiben gemeinsame, herausgebergebundene Präferenzen mit
+Revisionsprüfung über alle Editoren hinweg. Einstellungsaufrufe des Plugins
+benötigen die Zustimmung des Dokuments des Befehls/Ereignisses, auch wenn ein
+anderer Editor Einstellungszugriff gewährt.
+
+Unter **Extras → Plugins verwalten** das `.mpx` installieren und für den aktuellen
+Editor aktivieren. Der Beispielbefehl **Append greeting** ergänzt ` Hello!` als
+einen Undo-Schritt. Die Eingabe `:hello:` ergänzt denselben literalen Text ohne
+Plugin-Aufruf im Eingabepfad. Installierte Plugins werden nicht automatisch
+aktiviert; Aktivierung wird nicht über Anwendungsstarts gespeichert. Derzeit
+endet ein Prozess nach spätestens fünf Minuten. Für weitere Entwicklungsprüfung
+anschließend erneut aktivieren.
+
+Zum Widerruf die ID in `blockedIds` eintragen, aus `allowedIds` entfernen,
+Herausgeberschlüssel oder erforderliches Recht entfernen. Der Desktop erkennt die
+Änderung innerhalb des fünfsekündigen Prüfintervalls; einbettende Hosts rufen
+`updatePolicy` auf. Deaktivierung entzieht Dokumentrechte sofort. Ein Schlüsselwechsel
+widerruft bestehende Sitzungen und verlangt Pakete mit neuer Signatur. Paketupdates
+beenden bei erfolgreicher Prüfung die vorherige laufende Version; erneute
+Aktivierung erfolgt ausdrücklich. Fehlerhafte, inkompatible oder nicht authentische
+Updates werden vor dem Ersetzen abgewiesen; bisheriges Paket, Einstellungen und
+laufende Registrierung bleiben nutzbar. Nachträglich veränderte gespeicherte
+Archive werden bei Aktivierung erneut vollständig einschließlich ZIP und Signatur
+geprüft, bevor ein Prozess startet. Für die Veröffentlichung `PluginPackager`
+verwenden; andere ZIP-Werkzeuge müssen das begrenzte MPX-Profil aus
+[PLUGINS.md](PLUGINS.md) einhalten.
+Deinstallation deaktiviert und entfernt das Archiv. Audit-Ereignisse enthalten
+keine Dokumenttexte. Richtlinienverteilung und Audit-Sammlung benötigen
+Administratorverwaltung. Der bisherige Desktop-Logger ist kein manipulationssicherer
+Audit-Archivierungsdienst.
+
+Zur Einbettung `PluginRegistry` mit geschützter Richtlinie, `PluginStore`,
+vertrauenswürdigem `SandboxLauncher`, Audit-Ziel und Frist erzeugen. Auf FX
+`EditorPlugins` für `EditorPane` oder `MarkdownEditor` mit ausdrücklich freigegebenen
+Rechten erstellen. `enable(id)` aktiviert; die Registrierung wird zusammen mit
+dem Editor geschlossen. Die Registry bleibt Eigentum des Aufrufers. Bei einem
+einzelnen Editor platziert der Host `getMenu()`, `getToolBar()` und
+`getContextMenu()` selbst. Ein `SandboxLauncher` darf unvertrauenswürdige Plugins
+niemals in einer ungeschützten JVM starten.
+
+`document.history` muss ausdrücklich freigegeben werden: Typisiertes Undo/Redo
+kann frühere Benutzeränderungen zurücknehmen und ist von `document.edit`
+unabhängig. `document.selection` erlaubt unabhängig davon Auswahl und Scrollen,
+auch bei Schreibschutz. Beide Rechte benötigen passende Zustimmung in Manifest,
+Richtlinie und Dokument-Host. Beliebige Host-Befehle, Zwischenablage, Dateien und
+Dialoge werden dadurch nicht freigegeben.
+
+`document.links`, `document.images` und `document.blocks` einzeln für
+Linkbearbeitung, begrenzte Rohpixelbilder und wörtliche atomare Erwähnungen/Tags
+freigeben. Text- und Formatierungsrechte schließen sie nicht ein. Alle benötigen
+einen aktuellen schreibbaren Dokumentbereich. Auch gewöhnliche Textänderungen
+benötigen das Objektrecht zum Löschen/Ersetzen eines Bilds oder Blocks. Kodierter
+Text und Eingaberegeln können keine nativen Blöcke erzeugen. Linkklicks behalten die Bestätigung
+des Hosts; es gibt keine automatische Navigation. Bilder umfassen höchstens
+65.536 Pixel je Auftrag und 64 Bilder/8 MiB Bild-URL-Zeichen je Dokument; Plugins
+können keine Bildpfade oder Ressourcen-URLs liefern. Platzierung, Ersetzen und
+Entfernen sind in den [Inhaltsverträgen](PLUGINS.md) beschrieben.
+
+Das eigene Recht `document.structure` legt begrenzte Absatz- und seitenweise
+Objektmetadaten, Klartextzellen und typisierte formatierte Tabellenzellen offen.
+Objektvorschauen sind wörtlich, je höchstens 512 UTF-16-Einheiten lang und laden
+keine Bildressourcen. `document.tables` erlaubt begrenztes Einfügen, vollständiges
+Ersetzen und Entfernen von Tabellen. Klartextzellen setzen die Formatierung beim
+Ersetzen zurück; typisierte Zellformatierungen und Links benötigen zusätzlich
+`document.format` beziehungsweise `document.links` in Paket und Host. Je Tabelle
+gelten höchstens 512 Formatierungs-/Linkbereiche zusammen und 32.768
+Metadatenzeichen. Diese Rechte sind von Text- und Absatzbearbeitung unabhängig.
+Alle Abfragen bleiben revisionsgebunden; Änderungen benötigen Schreibzugriff.
+Das eigene Recht `document.paragraphs` erlaubt begrenzte Absatz-, Listen-,
+Überschriften- und Layoutänderungen. Es benötigt ausdrückliche Freigaben im
+signierten Paket, in der Richtlinie und im Host; `document.format` allein genügt
+dafür nicht.
+
+Mit Zustimmung zu `views` können vom Host erzeugte Diagnosemarkierungen und die
+Seitenliste nach einer Benutzeraktion zur Fundstelle navigieren. Dadurch erhält
+das Plugin keine Auswahlaufrufe. Ansichten teilen sich ein Textbudget von
+131.072 UTF-16-Codeeinheiten; die Randleiste hält insgesamt höchstens 1.024
+Diagnosen. Koordinaten werden außerhalb des FX-Threads mit einer Dokumentgrenze
+von 16 MiB vorbereitet. Ersetzen, Ändern oder Widerrufen entkräftet alte Aktionen.
+
+Das zusätzliche Recht `settings` erlaubt begrenzte Einstellungen und ein vom Host
+erzeugtes Formular bei vorhandenem Plugin-Schema. Es ist nur bei entsprechender
+Anforderung im signierten Paket freizugeben. Einstellungen bleiben nach der
+Deinstallation erhalten und sind an Plugin-ID und Signaturschlüssel gebunden.
+Ein Schlüsselwechsel beginnt einen neuen Einstellungsbereich. Sie sind gewöhnliche
+Benutzereinstellungen, kein Geheimnisspeicher. Der Vertrag steht in
+[PLUGINS.md](PLUGINS.md#plugin-einstellungen).
+
+## Native Image Java companion (Linux)
+
+A native editor still runs Java plugins in separate, sandboxed JVM processes.
+The Linux Native Image build places `plugin-runner/` beside `Mardexas`, containing
+`java/bin/java`, its linked Java SE runtime, and the unchanged trusted libraries
+`plugin-sdk.jar`, `plugin-runtime.jar` and `gson.jar`. Keep this directory with the
+executable. The broker resolves the real executable location, including launches
+through a symbolic link; it does not search the working directory or `PATH`.
+The companion, Java and `bin` directories, launcher and three runner JARs must
+exist without symbolic links; the Java launcher must be executable. An incomplete companion does not enable an
+in-process fallback. Protect the entire application installation against writes
+by untrusted users, as for the editor executable itself.
+The companion's runtime license notices are preserved as regular files, including
+on destination filesystems that cannot create symbolic links.
+
+`packaging/build-native-image.sh` builds this companion on Linux and requires
+`verify-native-plugin-runner.py` to compile a temporary native broker probe and
+run a signed Java fixture through the installed sandbox. This checks denied file,
+network and process operations, an editor edit, the three renderer kinds and text
+file conversion. The probe and signing key are temporary; administrator policy
+and application profiles are untouched. Native Image compilation runs serially
+with a 4 GiB Java heap and two builder threads. Other platforms need their own
+sandbox backend and runner acceptance.
+
+Linux builders need a C compiler and zlib development files (`libz-dev`). If
+these libraries are supplied by a separate SDK, set `NATIVE_LIBRARY_DIR` to its
+library directory. The build passes that directory explicitly to both the C
+prerequisite check and Native Image, including the broker probe. `LIBRARY_PATH`
+alone is insufficient because Native Image sanitizes the linker environment.
+
+## Java-Begleitlaufzeit für Native Image (Linux)
+
+Auch der native Editor führt Java-Plugins in getrennten JVM-Prozessen innerhalb
+der Sandbox aus. Der Linux-Native-Image-Build legt neben `Mardexas` das Verzeichnis
+`plugin-runner/` an. Es enthält `java/bin/java`, die verknüpfte Java-SE-Laufzeit und
+die unveränderten vertrauenswürdigen Bibliotheken `plugin-sdk.jar`,
+`plugin-runtime.jar` und `gson.jar`. Dieses Verzeichnis muss bei der ausführbaren
+Datei bleiben. Der Broker ermittelt deren tatsächlichen Ort, auch bei einem Start
+über einen symbolischen Link; Arbeitsverzeichnis und `PATH` werden nicht durchsucht.
+Begleit-, Java- und `bin`-Verzeichnis, Starter und drei Runner-JARs müssen ohne
+symbolische Links vorhanden sein; der Java-Starter muss ausführbar sein.
+Eine unvollständige Installation erlaubt
+keinen Rückfall auf eine Ausführung im Editorprozess. Das gesamte
+Anwendungsverzeichnis muss wie die ausführbare Datei vor Schreibzugriffen durch
+nicht vertrauenswürdige Benutzer geschützt sein.
+Die Lizenzhinweise der Begleitlaufzeit bleiben als reguläre Dateien erhalten,
+auch auf Ziellaufwerken, die keine symbolischen Links anlegen können.
+
+`packaging/build-native-image.sh` baut diese Begleitlaufzeit unter Linux und
+verlangt eine Prüfung mit `verify-native-plugin-runner.py`. Diese übersetzt einen
+temporären nativen Broker und führt ein signiertes Java-Testplugin in der
+installierten Sandbox aus. Geprüft werden verweigerte Datei-, Netzwerk- und
+Prozessoperationen, eine Editoränderung, alle drei Renderer-Arten sowie
+Textdatei-Konvertierung. Prüfprogramm und Signaturschlüssel sind temporär;
+Administratorrichtlinie und Anwendungsprofile werden nicht geändert. Die
+Native-Image-Übersetzung läuft seriell mit 4 GiB Java-Heap und zwei Builder-Threads.
+Andere Plattformen benötigen ihre eigene Sandbox und Runner-Abnahme.
+
+Linux-Builds benötigen einen C-Compiler und die zlib-Entwicklungsdateien
+(`libz-dev`). Liegen diese Bibliotheken in einem separaten SDK, wird dessen
+Bibliotheksverzeichnis über `NATIVE_LIBRARY_DIR` angegeben. Der Build übergibt es
+ausdrücklich sowohl an die C-Vorprüfung als auch an Native Image einschließlich
+der Broker-Prüfung. `LIBRARY_PATH` allein reicht nicht aus, da Native Image die
+Umgebung des Linkers bereinigt.
+
+## Stored field consent / Zustimmung zu gespeicherten Feldern
+
+**English.** Revision 6 `content.fields` discloses literal field names, original
+date/time patterns and formatter locales, and stored variable/document metadata values. Review these
+contents as document data. It requires `content.model` plus the export/read grants;
+it does not disclose evaluated user identity, current time or file-system context.
+Both administrator policy and each document registration must grant it explicitly.
+
+**Deutsch.** `content.fields` ab Revision 6 legt wörtliche Feldnamen, ursprüngliche
+Datums-/Zeitmuster samt Formatter-Gebietsschema und gespeicherte Variablen-/Dokumentmetadatenwerte offen.
+Diese Inhalte als Dokumentdaten prüfen. Erforderlich sind zusätzlich `content.model`
+und Export-/Leserechte. Ausgewertete Benutzeridentität, aktuelle Zeit und
+Dateisystemkontext werden nicht offengelegt. Administratorrichtlinie und jede
+Dokumentregistrierung müssen das Recht ausdrücklich freigeben.
+
+## Image resource consent / Zustimmung für Bildressourcen
+
+**English.** Revision 7 `content.resources` adds access to copied image bytes only
+inside an explicitly requested resource export. It also requires `content.fields`,
+`content.model`, `file.export`, `document.read` and exact document consent. Review
+inline image contents and any assets explicitly supplied by the host. A stored
+external reference alone grants no filesystem/network access. Up to 16 MiB of
+input assets can cross the sandbox in bounded 256 KiB chunks; output remains
+64 KiB. Replacing host assets, export termination or lease revocation blocks
+further reads. No grant provides arbitrary Java execution in the host process.
+
+**Deutsch.** `content.resources` ab Revision 7 erlaubt kopierte Bildbytes nur während
+eines ausdrücklich angeforderten Ressourcenexports. Zusätzlich sind
+`content.fields`, `content.model`, `file.export`, `document.read` und Zustimmung für
+die konkrete Dokumentregistrierung erforderlich. Prüfen Sie Inline-Bildinhalte und
+vom Host ausdrücklich bereitgestellte Ressourcen. Eine gespeicherte externe
+Referenz gewährt allein keinen Dateisystem-/Netzwerkzugriff. Höchstens 16 MiB
+Eingabedaten werden in Blöcken bis 256 KiB übertragen; die Ausgabe bleibt auf
+64 KiB begrenzt. Ersetzen der Host-Ressourcen, Exportende und Widerruf sperren
+weitere Lesezugriffe. Kein Recht erlaubt beliebige Java-Ausführung im Hostprozess.
+
+**English.** The Linux runner materializes only the selected JDK's security
+configuration as a read-only sandbox directory. This supports distribution JDKs
+whose configuration files are aliases into `/etc`, without exposing that host
+directory. Directory aliases and non-regular entries are refused; the copy is
+limited to 128 entries, depth 8, 1 MiB per file and 4 MiB total. Additional files
+referenced by custom security-property includes are not discovered or granted
+automatically. The installation probe exercises SHA-256 inside the sandbox.
+
+**Deutsch.** Der Linux-Runner stellt ausschließlich die Sicherheitskonfiguration
+des ausgewählten JDK als schreibgeschütztes Sandbox-Verzeichnis bereit. Damit
+funktionieren Distributions-JDKs mit Konfigurationsdateien als Verweise nach `/etc`,
+ohne dieses Host-Verzeichnis freizugeben. Verzeichnisverweise und nicht reguläre
+Einträge werden abgewiesen. Die Kopie ist auf 128 Einträge, Tiefe 8, 1 MiB je Datei
+und 4 MiB insgesamt begrenzt. Weitere Dateien aus benutzerdefinierten Includes der
+Sicherheitseigenschaften werden nicht automatisch gesucht oder freigegeben. Die
+Installationsprobe führt SHA-256 im isolierten Prozess aus.
+
+## Binary output grant / Recht für Binärausgabe
+
+**English.** `file.stream` (signed minimum revision 8) additionally requires
+`file.export`, `document.read`, `content.model`, `content.fields` and
+`content.resources` in the package, administrator policy and document consent.
+It permits only export-scoped output blocks, not file access. Output and
+attempted output transfer are capped at 16 MiB, blocks at 256 KiB; the independent
+input-resource budget is unchanged. The callback admits at most 1,280 services,
+with the existing process/deadline limits. Cancellation and revocation discard
+pending data. The host verifies size/hash before atomically writing its selected
+file. Old callbacks cannot use this output service even when the grant exists.
+
+**Deutsch.** `file.stream` (signierte Mindestrevision 8) benötigt zusätzlich
+`file.export`, `document.read`, `content.model`, `content.fields` und
+`content.resources` in Paket, Administratorrichtlinie und Dokumentzustimmung.
+Das Recht erlaubt ausschließlich exportgebundene Ausgabeblöcke, keinen
+Dateizugriff. Ausgabe und versuchter Ausgabetransfer sind auf 16 MiB, Blöcke auf
+256 KiB begrenzt; das unabhängige Budget für Eingaberessourcen bleibt gleich.
+Höchstens 1.280 Dienste sind je Callback erlaubt, Prozess-/Fristgrenzen gelten
+weiter. Abbruch und Widerruf verwerfen ausstehende Daten. Vor atomarer Ausgabe
+in die gewählte Datei prüft der Host Länge/Hash. Ältere Callbacks dürfen den
+Ausgabedienst auch mit vorhandener Berechtigung nicht nutzen.

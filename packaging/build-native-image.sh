@@ -6,11 +6,16 @@ JAVAFX_PLATFORM="${JAVAFX_PLATFORM:?Set JAVAFX_PLATFORM to linux or win}"
 APP_POM_VERSION="$(sed -n 's/^[[:space:]]*<version>\([^<]*\)<\/version>[[:space:]]*$/\1/p' "$PROJECT_DIR/editor/pom.xml" | head -n1)"
 APP_VERSION="${APP_VERSION:-$APP_POM_VERSION}"
 APP_JAR="RichMarkDownEditor-$APP_POM_VERSION.jar"
-INPUT_DIR="$PROJECT_DIR/editor/target/native-image-input"
+NATIVE_WORK_DIR="${NATIVE_WORK_DIR:-$PROJECT_DIR/editor/target/native-image}"
+mkdir -p "$NATIVE_WORK_DIR"
+NATIVE_WORK_DIR="$(cd "$NATIVE_WORK_DIR" && pwd)"
+BUILD_ROOT="$NATIVE_WORK_DIR/build"
+BUILD_DIRECTORY="-Dmardexas.build.directory=$BUILD_ROOT/"'${project.artifactId}'
+INPUT_DIR="$NATIVE_WORK_DIR/input"
 FINAL_OUTPUT_DIR="$PROJECT_DIR/dist/native/$JAVAFX_PLATFORM"
-OUTPUT_DIR="$PROJECT_DIR/editor/target/native-output/$JAVAFX_PLATFORM"
+OUTPUT_DIR="$NATIVE_WORK_DIR/output/$JAVAFX_PLATFORM"
 NATIVE_IMAGE_CONFIG_DIR="$PROJECT_DIR/packaging/native-image/$JAVAFX_PLATFORM"
-CHECK_DIR="$PROJECT_DIR/editor/target/package-check/$JAVAFX_PLATFORM"
+CHECK_DIR="$NATIVE_WORK_DIR/check/$JAVAFX_PLATFORM"
 NATIVE_IMAGE_CONFIG_DIRS="$NATIVE_IMAGE_CONFIG_DIR,$PROJECT_DIR/packaging/native-image/common"
 NATIVE_IMAGE=""
 
@@ -93,18 +98,42 @@ JAVA_HOME="$(cd "$(dirname "$NATIVE_IMAGE")/.." && pwd)"
 export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
 
+# Fail before the expensive GUI trace/compiler if the native linker lacks zlib.
+NATIVE_LIBRARY_OPTIONS=()
+LINK_LIBRARY_OPTIONS=()
+PROBE_LIBRARY_OPTIONS=()
+if [[ -n "${NATIVE_LIBRARY_DIR:-}" ]]; then
+    NATIVE_LIBRARY_DIR="$(cd "$NATIVE_LIBRARY_DIR" && pwd)"
+    if [[ "$NATIVE_LIBRARY_DIR" == *,* ]]; then
+        echo "NATIVE_LIBRARY_DIR must not contain a comma." >&2
+        exit 1
+    fi
+    NATIVE_LIBRARY_OPTIONS+=("-H:CLibraryPath=$NATIVE_LIBRARY_DIR")
+    LINK_LIBRARY_OPTIONS+=("-L$NATIVE_LIBRARY_DIR")
+    PROBE_LIBRARY_OPTIONS+=(--c-library-path "$NATIVE_LIBRARY_DIR")
+fi
+if [[ "$JAVAFX_PLATFORM" == linux ]]; then
+    LINK_CHECK="$(mktemp -d)"
+    if ! env -u LIBRARY_PATH cc "${LINK_LIBRARY_OPTIONS[@]}" -x c - -lz -o "$LINK_CHECK/check" <<< 'int main(void) { return 0; }'; then
+        rm -rf "$LINK_CHECK"
+        echo "Linux Native Image requires a C compiler and zlib development files (libz-dev)." >&2
+        exit 1
+    fi
+    rm -rf "$LINK_CHECK"
+fi
+
 cd "$PROJECT_DIR"
 mvn --batch-mode --no-transfer-progress \
-    -Dmaven.test.skip=true -Djacoco.skip=true \
+    "$BUILD_DIRECTORY" -Dmaven.test.skip=true -Djacoco.skip=true \
     -pl editor -am install
 
 rm -rf "$INPUT_DIR"
 mkdir -p "$INPUT_DIR" "$OUTPUT_DIR"
-cp "$PROJECT_DIR/editor/target/$APP_JAR" "$INPUT_DIR/"
+cp "$BUILD_ROOT/RichMarkDownEditor/$APP_JAR" "$INPUT_DIR/"
 python3 "$PROJECT_DIR/packaging/audit-icons.py" --jar "$INPUT_DIR/$APP_JAR"
 
 mvn --batch-mode --no-transfer-progress \
-    -f "$PROJECT_DIR/editor/pom.xml" \
+    -f "$PROJECT_DIR/editor/pom.xml" "$BUILD_DIRECTORY" \
     -DincludeScope=runtime \
     -DoutputDirectory="$INPUT_DIR" \
     dependency:copy-dependencies
@@ -130,7 +159,8 @@ rm -rf "$OUTPUT_DIR"
 mkdir -p "$OUTPUT_DIR"
 # Enumerate JARs so the Native Image driver discovers their embedded metadata.
 MODULE_PATH="$(python3 -c 'import os,pathlib,sys; print(os.pathsep.join(map(str,sorted(pathlib.Path(sys.argv[1]).glob("*.jar")))))' "$INPUT_DIR")"
-"$NATIVE_IMAGE" \
+"$NATIVE_IMAGE" -J-Xmx4g --parallelism=2 \
+    "${NATIVE_LIBRARY_OPTIONS[@]}" \
     --module-path "$MODULE_PATH" \
     --module RichMarkDownEditor/de.richmarkdown.Launcher \
     --add-exports=com.gluonhq.richtextarea/com.gluonhq.richtextarea.viewmodel=RichMarkDownEditor \
@@ -142,10 +172,17 @@ MODULE_PATH="$(python3 -c 'import os,pathlib,sys; print(os.pathsep.join(map(str,
     --no-fallback \
     -o "$OUTPUT_DIR/$OUTPUT_NAME"
 
+if [[ "$JAVAFX_PLATFORM" == linux || "$JAVAFX_PLATFORM" == win ]]; then
+    python3 "$PROJECT_DIR/packaging/build-native-plugin-runner.py" \
+        --java-home "$JAVA_HOME" --input "$INPUT_DIR" --output "$OUTPUT_DIR/plugin-runner"
+fi
+
 cp "$PROJECT_DIR/LICENSE" "$OUTPUT_DIR/Mardexas-GPL-3.0.txt"
 cp "$PROJECT_DIR/rich-text-area/LICENSE" "$OUTPUT_DIR/RichTextArea-GPL-3.0.txt"
 cp "$PROJECT_DIR/editor/src/main/resources/de/richmarkdown/ui/icons/tabler/LICENSE" "$OUTPUT_DIR/Tabler-Icons-MIT.txt"
 cp "$PROJECT_DIR/emoji-noto/src/main/resources/com/gluonhq/emoji/noto/"*.txt "$OUTPUT_DIR/"
+cp "$PROJECT_DIR/packaging/licenses/gson-2.14.0/LICENSE" "$OUTPUT_DIR/Gson-Apache-2.0.txt"
+cp "$PROJECT_DIR/packaging/licenses/error-prone-annotations-2.48.0/LICENSE" "$OUTPUT_DIR/ErrorProneAnnotations-Apache-2.0.txt"
 cp "$PROJECT_DIR/THIRD-PARTY-NOTICES.md" "$OUTPUT_DIR/"
 python3 "$PROJECT_DIR/packaging/copy-runtime-notices.py" "$JAVA_HOME" "$OUTPUT_DIR" --javafx-platform "$JAVAFX_PLATFORM"
 
@@ -154,6 +191,11 @@ EXECUTABLE="$OUTPUT_DIR/$OUTPUT_NAME"
 python3 "$PROJECT_DIR/packaging/verify-package.py" native \
     --input-dir "$INPUT_DIR" --output-dir "$CHECK_DIR" \
     --platform "$JAVAFX_PLATFORM" --executable "$EXECUTABLE"
+
+if [[ "$JAVAFX_PLATFORM" == linux || "$JAVAFX_PLATFORM" == win ]]; then
+    python3 "$PROJECT_DIR/packaging/verify-native-plugin-runner.py" \
+        --java-home "$JAVA_HOME" --executable "$EXECUTABLE" "${PROBE_LIBRARY_OPTIONS[@]}"
+fi
 
 # Publish only a complete verified build, with no libraries from an older JDK.
 rm -rf "$FINAL_OUTPUT_DIR"

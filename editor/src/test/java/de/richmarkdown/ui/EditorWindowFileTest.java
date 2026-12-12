@@ -25,7 +25,7 @@ import javafx.scene.control.MenuBar;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.VBox;
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,17 +60,16 @@ class EditorWindowFileTest {
         I18n.setLineNumbersEnabled(false);
     }
 
-    @AfterAll
-    static void tearDown() {
-        // kein hide(): blockt den FX-Thread in Monocle headless
+    @AfterEach
+    void tearDown() {
+        FxTestUtil.hideAllWindows();
     }
 
     private EditorWindow newWindow() {
         EditorWindow window = FxTestUtil.callAndWait(() -> {
             EditorWindow created = new EditorWindow();
             // Anzeige ist nötig, damit der Skin (und damit die Tastaturverarbeitung)
-            // aktiviert wird; hide() blockiert in Monocle headless, daher bleibt
-            // das Fenster bis zum Ende der Test-JVM bestehen
+            // aktiviert wird; nach jedem Test werden die Fenster versteckt
             created.show();
             return created;
         });
@@ -104,6 +103,30 @@ class EditorWindowFileTest {
             catch (Exception failure) { throw new AssertionError(failure); }
         }
         FxTestUtil.flushFxEvents();
+    }
+
+    @Test
+    void closeVetoAlsoProtectsNewOpenAndReadOnlyReplacement() throws IOException {
+        File original = tempDir.resolve("veto-original.md").toFile();
+        File next = tempDir.resolve("veto-next.md").toFile();
+        Files.writeString(original.toPath(), "original"); Files.writeString(next.toPath(), "replacement");
+        EditorWindow window = newWindow();
+        FxTestUtil.runAndWait(() -> window.openFile(original)); flush();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.function.Function<MarkdownEditor.ActionRequest, java.util.concurrent.CompletionStage<String>> veto = request -> {
+            if (request.kind() == MarkdownEditor.BeforeAction.WILL_CLOSE) {
+                calls.incrementAndGet(); return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("Review first"));
+            }
+            return java.util.concurrent.CompletableFuture.completedFuture(request.text());
+        };
+        FxTestUtil.runAndWait(() -> {
+            window.getEditor().addActionHook(veto);
+            window.newDocument(); window.openFile(next); window.openFileReadOnly(next);
+        });
+        flush(); assertEquals(3, calls.get()); assertEquals(original, window.getCurrentFile());
+        assertEquals("original", FxTestUtil.callAndWait(window.getEditor()::getMarkdown)); assertFalse(window.isReadOnly());
+        FxTestUtil.runAndWait(() -> { window.getEditor().removeActionHook(veto); window.newDocument(); });
+        flush(); assertEquals("", FxTestUtil.callAndWait(window.getEditor()::getMarkdown));
     }
 
     // ---------- Menüstruktur ----------

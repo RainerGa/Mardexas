@@ -45,7 +45,7 @@ class PrintDialogTest {
 
     @AfterAll
     static void tearDown() {
-        // kein hide(): blockiert den FX-Thread in Monocle headless
+        FxTestUtil.hideAllWindows();
     }
 
     @Test

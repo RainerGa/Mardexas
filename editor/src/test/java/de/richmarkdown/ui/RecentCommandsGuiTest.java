@@ -58,7 +58,7 @@ class RecentCommandsGuiTest {
             assertTrue(classicTooltip.getText().contains(registry.item("menu.recentFiles.1").getAccelerator().getDisplayText()));
             assertTrue(registry.execute("menu.recentFiles.1"));
         });
-        GuiTestSupport.pulses();
+        GuiTestSupport.awaitCondition(() -> beta.toFile().equals(window.getCurrentFile()), "Recent-file load must complete");
         FxTestUtil.runAndWait(() -> {
             assertEquals(beta.toFile(), window.getCurrentFile());
             assertTrue(window.getEditor().getDocumentSnapshot().getText().contains("Beta document"));
@@ -93,7 +93,7 @@ class RecentCommandsGuiTest {
             assertTrue(favorite.getTooltip().getText().contains(next.toString()));
             favorite.fire();
         });
-        GuiTestSupport.pulses();
+        GuiTestSupport.awaitCondition(() -> next.toFile().equals(window.getCurrentFile()), "Pinned recent-file load must complete");
         FxTestUtil.runAndWait(() -> assertEquals(next.toFile(), window.getCurrentFile()));
     }
 

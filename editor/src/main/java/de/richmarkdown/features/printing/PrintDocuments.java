@@ -24,7 +24,7 @@ public final class PrintDocuments {
             }
             spans.add(new DecorationModel(dm.getStart(), dm.getLength(), decoration, dm.getParagraphDecoration()));
         }
-        return new Document(selected.getText(), List.copyOf(spans), 0, selected.getPageFormat(), selected.getHeadersFooters());
+        return new Document(selected.getText(), List.copyOf(spans), 0, selected.getPageFormat(), selected.getHeadersFooters(), selected.getAttributes());
     }
     public static Document selection(Document source, int start, int end) {
         Objects.checkFromToIndex(start, end, source.getText().length());
@@ -55,6 +55,6 @@ public final class PrintDocuments {
     private static Document cut(Document source, int start, int end) {
         List<DecorationModel> spans = new ArrayList<>();
         for (DecorationModel dm : source.getDecorations()) { int a = Math.max(start, dm.getStart()), b = Math.min(end, dm.getStart() + dm.getLength()); if (b > a) spans.add(new DecorationModel(a - start, b - a, dm.getDecoration(), dm.getParagraphDecoration())); }
-        return new Document(source.getText().substring(start, end), List.copyOf(spans), 0, source.getPageFormat(), source.getHeadersFooters());
+        return new Document(source.getText().substring(start, end), List.copyOf(spans), 0, source.getPageFormat(), source.getHeadersFooters(), source.getAttributes());
     }
 }

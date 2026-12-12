@@ -47,6 +47,8 @@ rm -rf "$LICENSE_DIR"
 mkdir -p "$INPUT_DIR" "$OUTPUT_DIR" "$LICENSE_DIR"
 cp "$PROJECT_DIR/editor/target/$APP_JAR" "$INPUT_DIR/"
 python3 "$PROJECT_DIR/packaging/audit-icons.py" --jar "$INPUT_DIR/$APP_JAR"
+cp "$PROJECT_DIR/packaging/licenses/gson-2.14.0/LICENSE" "$LICENSE_DIR/Gson-Apache-2.0.txt"
+cp "$PROJECT_DIR/packaging/licenses/error-prone-annotations-2.48.0/LICENSE" "$LICENSE_DIR/ErrorProneAnnotations-Apache-2.0.txt"
 cp "$PROJECT_DIR/LICENSE" "$LICENSE_DIR/Mardexas-GPL-3.0.txt"
 cp "$PROJECT_DIR/rich-text-area/LICENSE" "$LICENSE_DIR/RichTextArea-GPL-3.0.txt"
 cp "$PROJECT_DIR/editor/src/main/resources/de/richmarkdown/ui/icons/tabler/LICENSE" "$LICENSE_DIR/Tabler-Icons-MIT.txt"
@@ -68,6 +70,8 @@ JPACKAGE_ARGS=(
     --app-version "$APP_VERSION"
     --vendor RainerGa
     --description "Visual Markdown editor"
+    # Keep bin/java: each isolated Java plugin uses this packaged runtime.
+    --jlink-options "--strip-debug --no-man-pages --no-header-files"
     --module-path "$INPUT_DIR"
     --dest "$OUTPUT_DIR"
     --module RichMarkDownEditor/de.richmarkdown.Launcher
@@ -87,6 +91,24 @@ esac
 
 "$JPACKAGE" \
     "${JPACKAGE_ARGS[@]}"
+
+RUNNER_DIR="$OUTPUT_DIR/Mardexas/lib/plugin-runner"
+case "$JAVAFX_PLATFORM" in
+    win) RUNNER_DIR="$OUTPUT_DIR/Mardexas/plugin-runner" ;;
+    mac|mac-aarch64) RUNNER_DIR="$OUTPUT_DIR/Mardexas.app/Contents/app/plugin-runner" ;;
+esac
+python3 "$PROJECT_DIR/packaging/copy-plugin-runner.py" --input "$INPUT_DIR" --output "$RUNNER_DIR"
+
+if [[ "$JAVAFX_PLATFORM" == linux || "$JAVAFX_PLATFORM" == win ]]; then
+    RUNNER_JAVA="$OUTPUT_DIR/Mardexas/lib/runtime/bin/java"
+    RUNNER_JAVAC="$JAVA_HOME/bin/javac"
+    if [[ "$JAVAFX_PLATFORM" == win ]]; then
+        RUNNER_JAVA="$OUTPUT_DIR/Mardexas/runtime/bin/java.exe"
+        RUNNER_JAVAC="$JAVA_HOME/bin/javac.exe"
+    fi
+    python3 "$PROJECT_DIR/packaging/verify-plugin-runner.py" \
+        --java "$RUNNER_JAVA" --javac "$RUNNER_JAVAC" --runner-dir "$RUNNER_DIR"
+fi
 
 case "$JAVAFX_PLATFORM" in
     mac|mac-aarch64)

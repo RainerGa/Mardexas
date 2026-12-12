@@ -21,12 +21,58 @@ class WorkspaceWindowTest {
         workspace = FxTestUtil.callAndWait(() -> new WorkspaceWindow(new WorkspaceSession(directory.resolve("session.properties"))));
         FxTestUtil.runAndWait(workspace::show);
     }
-    @AfterEach void close() { FxTestUtil.runAndWait(workspace::dispose); }
+    @AfterEach void close() {
+        FxTestUtil.runAndWait(workspace::dispose);
+        FxTestUtil.hideAllWindows();
+    }
     private void await(WorkspaceWindow host) {
         try { FxTestUtil.callAndWait(host::pendingFileOperations).get(30, java.util.concurrent.TimeUnit.SECONDS); }
         catch (Exception failure) { throw new AssertionError(failure); }
     }
     private void flush() { await(workspace); for (int i = 0; i < 4; i++) FxTestUtil.flushFxEvents(); }
+
+    @Test void ribbonClicksWorkInTheShownWorkspaceAfterStartup() throws Exception {
+        var failures = new java.util.concurrent.CopyOnWriteArrayList<Throwable>();
+        Thread.UncaughtExceptionHandler previous = FxTestUtil.callAndWait(() -> {
+            Thread thread = Thread.currentThread();
+            var handler = thread.getUncaughtExceptionHandler();
+            thread.setUncaughtExceptionHandler((source, failure) -> failures.add(failure));
+            return handler;
+        });
+        try {
+            FxTestUtil.runAndWait(() -> {
+                workspace.restoreSession();
+                var editor = workspace.activeDocument();
+                editor.getCommandRegistry().setErrorHandler(failures::add);
+                editor.getCommandSurface().setMode(UiMode.RIBBON);
+                editor.getEditor().setMarkdown("Ribbon text");
+            });
+            de.richmarkdown.GuiTestSupport.pulses();
+            EditorWindow editor = FxTestUtil.callAndWait(workspace::activeDocument);
+            for (String id : java.util.List.of("file", "home", "insert", "review", "view", "table", "window", "help")) {
+                var header = FxTestUtil.callAndWait(() -> workspace.getScene().lookup("#ribbon-tab-" + id));
+                assertNotNull(header, id);
+                var bounds = FxTestUtil.callAndWait(header::getBoundsInLocal);
+                de.richmarkdown.GuiTestSupport.click(header, bounds.getCenterX(), bounds.getCenterY());
+                FxTestUtil.runAndWait(() -> assertEquals("ribbon-tab-" + id,
+                        editor.getCommandSurface().getRibbon().getTabs().getSelectionModel().getSelectedItem().getId()));
+            }
+            for (String id : java.util.List.of("menu.selectAll", "edit.uppercase", "menu.undo")) {
+                FxTestUtil.runAndWait(() -> editor.getCommandSurface().getRibbon().selectCommand(id));
+                de.richmarkdown.GuiTestSupport.pulses();
+                var button = FxTestUtil.callAndWait(() -> editor.getCommandSurface().getRibbon().findControl(id));
+                assertNotNull(button, id);
+                var bounds = FxTestUtil.callAndWait(button::getBoundsInLocal);
+                de.richmarkdown.GuiTestSupport.click(button, bounds.getCenterX(), bounds.getCenterY());
+                String expected = id.equals("edit.uppercase") ? "RIBBON TEXT" : "Ribbon text";
+                FxTestUtil.runAndWait(() -> assertEquals(expected, editor.getEditor().getDocumentSnapshot().getText()));
+            }
+            assertTrue(failures.isEmpty(), () -> "Ribbon failures: " + failures);
+        } finally {
+            FxTestUtil.runAndWait(() -> Thread.currentThread().setUncaughtExceptionHandler(previous));
+        }
+    }
+
     @Test void tabsKeepIndependentUndoSelectionAndReadOnlyState() {
         EditorWindow first = FxTestUtil.callAndWait(workspace::newDocument); flush();
         FxTestUtil.runAndWait(() -> first.getEditor().setMarkdown("first")); flush();

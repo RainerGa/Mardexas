@@ -27,6 +27,8 @@ def verify(platform, path):
                            'mac-aarch64': ('.dylib', 0x100000c)}[platform]
     count = 0
     with zipfile.ZipFile(path) as archive:
+        if any(Path(name).name == 'module-info.class' for name in archive.namelist()):
+            raise ValueError('Executable classpath JAR must not contain module descriptors')
         for name in archive.namelist():
             suffix = Path(name).suffix
             if suffix in ('.so', '.dll', '.dylib'):

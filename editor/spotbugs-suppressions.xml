@@ -13,6 +13,17 @@
   - Valid warnings that cannot be fixed without significant refactoring
 -->
 <FindBugsFilter>
+  <!-- These host API methods intentionally share the live editor and presentation nodes.
+       They are never exposed to sandboxed plugins; copying them would disconnect the UI.
+       Limit each reviewed exception to its exact field/getter. -->
+  <Match><Class name="de.richmarkdown.api.EditorPluginSession" /><Field name="editor" /><Bug pattern="EI_EXPOSE_REP2" /></Match>
+  <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Field name="editor" /><Bug pattern="EI_EXPOSE_REP2" /></Match>
+  <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getMenu" /><Bug pattern="EI_EXPOSE_REP" /></Match>
+  <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getContextMenu" /><Bug pattern="EI_EXPOSE_REP" /></Match>
+  <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getToolBar" /><Bug pattern="EI_EXPOSE_REP" /></Match>
+  <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getSidePanel" /><Bug pattern="EI_EXPOSE_REP" /></Match>
+  <!-- Bare hosts must mount this live margin next to their editor; sandbox plugins receive data only. -->
+  <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getDiagnosticGutter" /><Bug pattern="EI_EXPOSE_REP" /></Match>
   <!-- Presenters intentionally return the actual displayed JavaFX controls for focus,
        embedding and accessibility. A defensive copy is not a live presentation. -->
   <Match><Class name="de.richmarkdown.ui.CommandSurfaceController" /><Method name="getMenuBar" /><Bug pattern="EI_EXPOSE_REP" /></Match>

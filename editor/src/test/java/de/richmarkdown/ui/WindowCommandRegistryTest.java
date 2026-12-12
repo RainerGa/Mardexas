@@ -77,6 +77,34 @@ class WindowCommandRegistryTest {
         });
     }
 
+    @Test void dynamicPluginCommandsRespectPaletteChoiceAndDisposeDispatch() {
+        FxTestUtil.runAndWait(() -> {
+            var registry = window.getCommandRegistry();
+            var calls = new AtomicInteger();
+            var hiddenFromPalette = new MenuItem("example.plugin — Toolbar command");
+            var inPalette = new MenuItem("example.plugin — Palette command");
+            try (var first = registry.registerPluginCommand("plugin.example.plugin/toolbar", hiddenFromPalette, calls::incrementAndGet, false);
+                 var second = registry.registerPluginCommand("plugin.example.plugin/palette", inPalette, calls::incrementAndGet, true)) {
+                assertTrue(registry.execute("plugin.example.plugin/toolbar"));
+                assertEquals(1, calls.get());
+                assertTrue(registry.paletteCommands().stream().noneMatch(command -> command.id().equals("plugin.example.plugin/toolbar")));
+                assertTrue(registry.paletteCommands().stream().anyMatch(command -> command.id().equals("plugin.example.plugin/palette")));
+                first.close();
+                assertFalse(registry.ids().contains("plugin.example.plugin/toolbar"));
+                assertTrue(registry.ids().contains("plugin.example.plugin/palette"));
+                var replacement = registry.registerPluginCommand("plugin.example.plugin/toolbar", new MenuItem("Replacement"), calls::incrementAndGet);
+                try {
+                    first.close();
+                    assertTrue(registry.execute("plugin.example.plugin/toolbar"), "Old disposal must not remove a new registration");
+                } finally { replacement.close(); }
+                second.close();
+            } catch (Exception failure) { throw new AssertionError(failure); }
+            assertFalse(registry.ids().contains("plugin.example.plugin/toolbar"));
+            assertFalse(registry.ids().contains("plugin.example.plugin/palette"));
+            assertNull(hiddenFromPalette.getOnAction());
+        });
+    }
+
     @Test void menuClipboardActionsExecuteTheirActionsAndSupportUndoRedo() throws Exception {
         select(0, 5); execute("menu.copy");
         assertEquals("alpha", FxTestUtil.callAndWait(() -> Clipboard.getSystemClipboard().getString()));
@@ -119,6 +147,17 @@ class WindowCommandRegistryTest {
         assertTrue(FxTestUtil.callAndWait(() -> window.getCommandRegistry().get(id).isSelected()), id);
         execute(id);
         assertFalse(FxTestUtil.callAndWait(() -> window.getCommandRegistry().get(id).isSelected()), id);
+    }
+
+    @Test void selectedFormattingUsesNativeCoordinatesAroundSupplementaryUnicode() throws Exception {
+        FxTestUtil.runAndWait(() -> window.getEditor().setMarkdown("**😀alpha** beta"));
+        GuiTestSupport.pulses();
+        select(0, 6);
+        assertTrue(FxTestUtil.callAndWait(() -> window.getCommandRegistry().get("menu.bold").isSelected()));
+        select(6, 11);
+        assertFalse(FxTestUtil.callAndWait(() -> window.getCommandRegistry().get("menu.bold").isSelected()));
+        select(0, 11);
+        assertFalse(FxTestUtil.callAndWait(() -> window.getCommandRegistry().get("menu.bold").isSelected()));
     }
 
     @Test void mixedFormattingIsNotPresentedAsUniformlySelected() throws Exception {

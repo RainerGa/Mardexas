@@ -70,7 +70,7 @@ class DocumentStructureViewTest {
 
     @AfterAll
     static void tearDown() {
-        // kein hide(): blockt den FX-Thread in Monocle headless
+        FxTestUtil.hideAllWindows();
     }
 
     /** Waits for queued open, buffer notifications and the coalesced outline refresh. */

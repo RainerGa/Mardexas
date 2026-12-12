@@ -1,0 +1,79 @@
+/* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
+package de.richmarkdown.plugins;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class PluginV2ContractTest {
+    private static final String METADATA = """
+            {"id":"example.tools","version":"1","apiVersion":2,"publisher":"test",
+             "entryPoint":"example.Tools","permissions":["document.read"],
+             "optionalPermissions":["views","settings"]}
+            """;
+
+    private static PluginPackageMetadata parse(String json) throws IOException {
+        return PluginPackages.readMetadata(json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test void independentV2SurfaceBaselineFreezesRecordPatternsAndEntryPoint() throws Exception {
+        try (var input = java.util.Objects.requireNonNull(getClass().getResourceAsStream("/compatibility/api-v2-baseline.txt"));
+                var reader = new java.io.BufferedReader(new java.io.InputStreamReader(input, StandardCharsets.UTF_8))) {
+            for (String line : reader.lines().filter(value -> !value.isBlank() && !value.startsWith("#")).toList()) {
+                String[] parts = line.split("\\|", -1);
+                var type = Class.forName(parts[0]);
+                assertTrue(type.isRecord());
+                assertEquals(parts[1], java.util.Arrays.stream(type.getRecordComponents())
+                        .map(component -> component.getType().getTypeName() + " " + component.getName())
+                        .collect(java.util.stream.Collectors.joining(",")));
+            }
+        }
+        assertEquals(java.util.concurrent.CompletionStage.class,
+                PluginV2.class.getMethod("activate", PluginContextV2.class, HostCapabilities.class).getReturnType());
+        assertTrue(java.lang.reflect.Modifier.isAbstract(
+                PluginV2.class.getMethod("activate", PluginContextV2.class, HostCapabilities.class).getModifiers()));
+        assertTrue(PluginV2.class.getMethod("activate", PluginContext.class).isDefault());
+        assertEquals(HostCapabilities.class, PluginContextV2.class.getMethod("capabilities").getReturnType());
+    }
+
+    @Test void versionTwoHasIndependentRevisionsAndPreservesLegacyConstants() throws Exception {
+        assertEquals(1, PluginApi.VERSION);
+        assertEquals(10, PluginApi.REVISION);
+        assertEquals(Set.of(1, 2), PluginApi.SUPPORTED_VERSIONS);
+        assertTrue(PluginApi.supports(2, 1));
+        assertFalse(PluginApi.supports(2, 0));
+        assertFalse(PluginApi.supports(2, PluginApi.V2_REVISION + 1));
+        assertEquals(2, parse(METADATA).manifest().apiVersion());
+        assertThrows(IOException.class, () -> parse(METADATA.replace("\"apiVersion\":2", "\"apiVersion\":1")));
+        assertThrows(IOException.class, () -> parse(METADATA.replace("\"apiVersion\":2", "\"apiVersion\":3")));
+        assertThrows(IOException.class, () -> parse(METADATA.replace("\"apiVersion\":2", "\"apiVersion\":2,\"minimumApiRevision\":" + (PluginApi.V2_REVISION + 1) + "")));
+    }
+
+    @Test void optionalPermissionsNeedBothPolicyAndHostConsent() throws Exception {
+        var metadata = parse(METADATA);
+        var key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic();
+        var policy = new PluginPolicy(Map.of("test", key), Set.of("example.tools"), Set.of(), Set.of("document.read", "views"));
+        assertEquals(Set.of("document.read", "views"), metadata.authorize(policy, Set.of("document.read", "views", "settings")).permissions());
+        assertEquals(Set.of("document.read"), metadata.authorize(policy, Set.of("document.read")).permissions());
+        assertThrows(SecurityException.class, () -> metadata.authorize(policy, Set.of("views")));
+        assertEquals(Set.of("document.read"), metadata.manifest().permissions());
+        assertEquals(Set.of("views", "settings"), metadata.optionalPermissions());
+        assertThrows(UnsupportedOperationException.class, () -> metadata.optionalPermissions().clear());
+        assertThrows(IOException.class, () -> parse(METADATA.replace("\"views\",\"settings\"", "\"views\",\"views\"")));
+        assertThrows(IOException.class, () -> parse(METADATA.replace("\"views\",\"settings\"", "\"document.read\"")));
+        assertThrows(IOException.class, () -> parse(METADATA.replace("\"views\",\"settings\"", "\"filesystem.all\"")));
+    }
+
+    @Test void v2InheritsAllV1RevisionTenServices() throws Exception {
+        assertEquals(Set.of("document.caret.read"), parse(METADATA.replace("\"document.read\"", "\"document.caret.read\"")).manifest().permissions());
+        var capabilities = new HostCapabilities(2, 1, Set.of("views"), ChunkedJsonFrames.MAX_MESSAGE_BYTES);
+        assertTrue(capabilities.supports("views"));
+        assertFalse(capabilities.supports("settings"));
+        assertThrows(IllegalArgumentException.class, () -> new HostCapabilities(1, 1, Set.of(), JsonFrames.MAX_BYTES));
+        assertThrows(IllegalArgumentException.class, () -> new HostCapabilities(2, 1, Set.of("unknown"), JsonFrames.MAX_BYTES));
+        assertThrows(IllegalArgumentException.class, () -> new HostCapabilities(2, 1, Set.of(), Integer.MAX_VALUE));
+    }
+}

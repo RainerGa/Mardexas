@@ -47,7 +47,7 @@ public final class CheckingTools {
             }
             spans.add(new DecorationModel(dm.getStart(), dm.getLength(), decoration, dm.getParagraphDecoration()));
         }
-        return new Document(source.getText(), List.copyOf(spans), source.getCaretPosition(), source.getPageFormat(), source.getHeadersFooters());
+        return new Document(source.getText(), List.copyOf(spans), source.getCaretPosition(), source.getPageFormat(), source.getHeadersFooters(), source.getAttributes());
     }
     private static void replace(MarkdownEditor editor, Window owner) {
         if (!editor.getControl().isEditable()) throw new IllegalStateException("Das Dokument ist schreibgeschützt.");

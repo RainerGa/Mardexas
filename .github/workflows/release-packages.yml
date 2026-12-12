@@ -90,6 +90,9 @@ jobs:
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare Linux GUI and plugin sandbox
+        run: bash packaging/setup-linux-release-ci.sh
+
       - name: Build Linux application image
         env:
           JAVAFX_PLATFORM: linux
@@ -146,6 +149,17 @@ jobs:
           dbus-run-session -- python3 packaging/verify-package.py flatpak \
             --input-dir editor/target/jpackage-input --output-dir editor/target/flatpak-check \
             --platform linux --executable dist/flatpak-build
+
+      - name: Verify installed Flatpak v1/v2 plugin isolation
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          dbus-run-session -- bash -euc '
+            flatpak install --user --assumeyes --noninteractive --no-gpg-verify "dist/Mardexas-$APP_VERSION-linux-x86_64.flatpak"
+            python3 packaging/verify-plugin-runner.py \
+              --java /app/opt/mardexas/lib/runtime/bin/java --javac "$JAVA_HOME/bin/javac" \
+              --runner-dir dist/linux/Mardexas/lib/plugin-runner --flatpak-app io.github.rainerga.Mardexas
+          '
 
       - name: Build integration library, Javadoc, demos and complete command reference
         run: bash packaging/build-library.sh
@@ -326,6 +340,10 @@ jobs:
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare Linux GUI and plugin sandbox
+        if: runner.os == 'Linux'
+        run: bash packaging/setup-linux-release-ci.sh
+
       - name: Build executable FAT JAR
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
@@ -379,11 +397,9 @@ jobs:
           distribution: graalvm-community
           github-token: ${{ secrets.GITHUB_TOKEN }}
           cache: maven
-      - name: Install Linux GUI build prerequisites
+      - name: Prepare Linux GUI and plugin sandbox
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes build-essential libz-dev libgtk-3-0t64 xvfb xauth libfreetype6 fontconfig
+        run: bash packaging/setup-linux-release-ci.sh
       - name: Validate release version
         env:
           REQUESTED_RELEASE: ${{ inputs.release_tag }}

@@ -60,7 +60,7 @@ class LinkConfirmDialogTest {
 
     @AfterAll
     static void tearDown() {
-        // kein stage.hide(): blockt den FX-Thread in Monocle headless
+        FxTestUtil.hideAllWindows();
     }
 
     @Test

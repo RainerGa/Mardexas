@@ -47,7 +47,7 @@ public final class DocumentEdits {
                     model.getDecoration(), model.getParagraphDecoration()));
         }
         return new Document(source.getText().substring(start, end), List.copyOf(models), 0,
-                source.getPageFormat(), source.getHeadersFooters());
+                source.getPageFormat(), source.getHeadersFooters(), source.getAttributes());
     }
 
     public static Document join(Document original, List<Document> parts, int caret) {
@@ -63,7 +63,7 @@ public final class DocumentEdits {
         }
         if (models.isEmpty()) models.add(DecorationModel.createDefaultDecorationModel(text.length()));
         return new Document(text.toString(), List.copyOf(models), Math.min(caret, text.length()),
-                original.getPageFormat(), original.getHeadersFooters());
+                original.getPageFormat(), original.getHeadersFooters(), original.getAttributes());
     }
 
     public static Document transform(Document source, int start, int end, Transform operation) {
@@ -206,7 +206,7 @@ public final class DocumentEdits {
         // document into thousands of temporary Document objects for one move.
         Document result = replace(source, pairStart, pairEnd, join(source, parts, 0));
         return new Document(result.getText(), result.getDecorations(), destination,
-                source.getPageFormat(), source.getHeadersFooters());
+                source.getPageFormat(), source.getHeadersFooters(), source.getAttributes());
     }
 
     private static Document lineBody(Document document) {
@@ -250,7 +250,7 @@ public final class DocumentEdits {
         }
         if (!source.getText().endsWith("\n") && result.getText().endsWith("\n")) {
             Document trimmed = slice(result, 0, result.getText().length() - 1);
-            return new Document(trimmed.getText(), trimmed.getDecorations(), result.getCaretPosition(), source.getPageFormat(), source.getHeadersFooters());
+            return new Document(trimmed.getText(), trimmed.getDecorations(), result.getCaretPosition(), source.getPageFormat(), source.getHeadersFooters(), source.getAttributes());
         }
         return result;
     }

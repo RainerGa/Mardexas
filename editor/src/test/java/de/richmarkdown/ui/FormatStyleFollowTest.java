@@ -72,7 +72,7 @@ class FormatStyleFollowTest {
 
     @AfterAll
     static void tearDown() {
-        // kein hide(): blockt den FX-Thread in Monocle headless
+        FxTestUtil.hideAllWindows();
     }
 
     private void flush() {

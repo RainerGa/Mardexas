@@ -38,8 +38,8 @@ public final class EditorPane extends BorderPane implements AutoCloseable {
         Objects.requireNonNull(presentation, "presentation");
         context = new Context();
         var surface = context.getCommandSurface();
-        extraChrome = context.getChrome().getChildren().stream()
-                .filter(node -> node != surface.getMenuBar() && node != context.getToolBar() && node != surface.getRibbon()).toList();
+        extraChrome = new java.util.ArrayList<>(context.getChrome().getChildren().stream()
+                .filter(node -> node != surface.getMenuBar() && node != context.getToolBar() && node != surface.getRibbon()).toList());
         // Same shared shell as the standalone application. Its Stage stays unshown;
         // the actual nodes, CSS, accelerators and dialog ownership belong to the host.
         var scene = context.getScene();
@@ -50,7 +50,7 @@ public final class EditorPane extends BorderPane implements AutoCloseable {
         setCenter(root);
         var registry = context.getCommandRegistry();
         for (String id : new String[]{"menu.quit", "menu.minimize", "menu.maximize", "menu.closeAll",
-                "tabs.new", "tabs.next", "tabs.previous", "tabs.sideBySide", "tabs.closeSideView", "tabs.reopenClosed", "tabs.close"}) {
+                "tabs.new", "tabs.next", "tabs.previous", "tabs.sideBySide", "tabs.closeSideView", "tabs.reopenClosed", "tabs.close", "plugins.manage"}) {
             if (registry.ids().contains(id)) registry.setAllowed(id, false);
         }
         registry.setHandler("ui.mode.classic", () -> setPresentation(Presentation.CLASSIC));
@@ -69,6 +69,14 @@ public final class EditorPane extends BorderPane implements AutoCloseable {
     public FormatToolBar getToolBar() { requireOpen(); return context.getToolBar(); }
     /** Source menu hierarchy for {@link EditorMenus}; do not move its MenuItems into host menus. */
     MenuBar menuSource() { requireOpen(); return context.getCommandSurface().getMenuBar(); }
+    EditorWindow pluginContext() { requireOpen(); return context; }
+    void addPluginChrome(javafx.scene.Node node) {
+        requireOpen(); extraChrome.add(node); setPresentation(presentation);
+    }
+    void removePluginChrome(javafx.scene.Node node) {
+        extraChrome.remove(node);
+        if (!closed) setPresentation(presentation);
+    }
     public Presentation getPresentation() { requireOpen(); return presentation; }
 
     /** Changes chrome without rebuilding the document or losing undo history. */

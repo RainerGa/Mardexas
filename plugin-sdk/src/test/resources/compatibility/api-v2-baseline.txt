@@ -1,0 +1,22 @@
+# Initial API v2 revision 1 record patterns, independent of the frozen v1 descriptors.
+de.richmarkdown.plugins.HostCapabilities|int apiVersion,int revision,java.util.Set permissions,int maxMessageBytes
+de.richmarkdown.plugins.PluginPackageMetadata|de.richmarkdown.plugins.PluginManifest manifest,java.util.Set optionalPermissions
+de.richmarkdown.plugins.PluginPackages$VerifiedPackage|de.richmarkdown.plugins.PluginPackages$Verified plugin,de.richmarkdown.plugins.PluginPackageMetadata metadata
+# API v2 revision 2 additions. Existing record patterns above remain frozen.
+de.richmarkdown.plugins.HostCommand|java.lang.String documentId,java.lang.String commandId,java.util.Map args
+de.richmarkdown.plugins.PluginWorkspace$Request|java.lang.String documentId,de.richmarkdown.plugins.PluginWorkspace$Operation operation,java.lang.String target,java.lang.String path,java.lang.String content,int offset
+de.richmarkdown.plugins.PluginWorkspace$OpenDocument|java.lang.String id,java.lang.String title,boolean readOnly,boolean dirty,java.lang.String relativePath
+de.richmarkdown.plugins.PluginWorkspace$Result|java.util.List documents,java.lang.String target,java.lang.String content,int nextOffset,boolean eof
+de.richmarkdown.plugins.PluginExternalServices$HttpRequest|java.lang.String documentId,java.lang.String url,java.lang.String method,java.lang.String contentType,java.lang.String data
+de.richmarkdown.plugins.PluginExternalServices$HttpResult|int status,java.util.Map headers,java.lang.String data
+de.richmarkdown.plugins.PluginExternalServices$Registration|java.lang.String documentId,java.util.Set services
+de.richmarkdown.plugins.PluginExternalServices$Call|java.lang.String documentId,java.lang.String pluginId,java.lang.String serviceId,java.util.Map values
+de.richmarkdown.plugins.PluginExternalServices$Invocation|java.lang.String documentId,java.lang.String callerPluginId,java.lang.String serviceId,java.util.Map values
+de.richmarkdown.plugins.PluginExternalServices$Reply|java.util.Map values
+de.richmarkdown.plugins.PluginServicePolicy|de.richmarkdown.plugins.PluginPolicy trust,java.util.Map http
+de.richmarkdown.plugins.PluginServicePolicy$Endpoint|java.lang.String origin,java.lang.String path
+de.richmarkdown.plugins.PluginRenderersV2$Run|java.lang.String text,boolean bold,boolean italic,boolean underline,boolean strikethrough,boolean code,java.lang.String link
+de.richmarkdown.plugins.PluginRenderersV2$Block|de.richmarkdown.plugins.PluginRenderersV2$Kind kind,int level,int start,boolean checked,java.lang.String language,java.lang.String footnoteId,java.util.List runs,java.util.List rows
+de.richmarkdown.plugins.PluginRenderersV2$Request|java.lang.String documentId,long revision,java.lang.String providerId,de.richmarkdown.plugins.PluginRenderers$Kind kind,java.lang.String source
+de.richmarkdown.plugins.PluginRenderersV2$Result|boolean handled,java.util.List blocks
+de.richmarkdown.plugins.PluginRenderersV2$Preview|java.lang.String documentId,long revision,java.lang.String id,java.lang.String title,de.richmarkdown.plugins.UiNode root

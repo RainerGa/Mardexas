@@ -224,6 +224,10 @@ public class EditorWindow extends Stage {
         searchCommands.setId("commands.search");
         searchCommands.setAccelerator(javafx.scene.input.KeyCombination.keyCombination("Shortcut+Shift+P"));
         CommandIdentity.menu(menuBar, "menu.extras").getItems().add(searchCommands);
+        MenuItem plugins = new MenuItem(I18n.text("plugins.manage"));
+        plugins.setId("plugins.manage");
+        plugins.setOnAction(event -> de.richmarkdown.features.plugins.PluginManager.show(this));
+        CommandIdentity.menu(menuBar, "menu.extras").getItems().add(plugins);
         CommandCenter[] centerHolder = new CommandCenter[1];
         searchCommands.setOnAction(event -> centerHolder[0].show());
         commandRegistry = new WindowCommandRegistry(this, menuBar);
@@ -491,7 +495,7 @@ public class EditorWindow extends Stage {
             if (file != null) workspace.openFile(file).setReadOnly(true);
             return;
         }
-        if (!confirmDiscardChanges()) {
+        if (!mayCloseDocument()) {
             return;
         }
         File file = chooseFileToOpen();
@@ -508,7 +512,7 @@ public class EditorWindow extends Stage {
      */
     public void openFileReadOnly(File file) {
         if (workspace != null) { workspace.openFile(file).setReadOnly(true); return; }
-        if (!confirmDiscardChanges()) {
+        if (!mayCloseDocument()) {
             return;
         }
         loadFile(file);
@@ -712,7 +716,20 @@ public class EditorWindow extends Stage {
 
     void attachWorkspace(WorkspaceWindow host) { this.workspace = host; }
     void openFileInPlace(File file) { loadFile(file); }
-    public boolean mayCloseDocument() { return confirmDiscardChanges(); }
+    /** Runs asynchronous plugin vetoes while keeping the FX event loop responsive. */
+    public java.util.concurrent.CompletableFuture<Boolean> mayCloseDocumentAsync() {
+        return editor.beforeAction(MarkdownEditor.BeforeAction.WILL_CLOSE, "").handle((value, failure) -> {
+            if (failure != null) return false;
+            return confirmDiscardChanges();
+        });
+    }
+    public boolean mayCloseDocument() {
+        var allowed = mayCloseDocumentAsync();
+        if (allowed.isDone()) return allowed.join();
+        Object loop = new Object();
+        allowed.whenComplete((value, failure) -> Platform.runLater(() -> Platform.exitNestedEventLoop(loop, failure == null && Boolean.TRUE.equals(value))));
+        return Boolean.TRUE.equals(Platform.enterNestedEventLoop(loop));
+    }
     public void addFeatureDisposer(Runnable disposer) { featureDisposers.add(disposer); }
     public void removeFeatureDisposer(Runnable disposer) { featureDisposers.remove(disposer); }
     public void disposeFeatures() {
@@ -749,7 +766,7 @@ public class EditorWindow extends Stage {
         HBox notice = new HBox(8, new javafx.scene.control.Label(message));
         notice.getChildren().add(FeatureUi.button(FeatureUi.text("Neu laden", "Reload"),
                 FeatureUi.text("Datei nach Bestätigung neu laden", "Reload the disk file after confirmation"), () -> {
-                    if (confirmDiscardChanges() && getCurrentFile() != null) loadFile(getCurrentFile());
+                    if (mayCloseDocument() && getCurrentFile() != null) loadFile(getCurrentFile());
                 }));
         notice.getChildren().add(FeatureUi.button(FeatureUi.text("Vergleichen", "Compare"),
                 FeatureUi.text("Editorinhalt mit dem aktuellen Dateistand vergleichen", "Compare editor contents with the disk file"), () -> {
@@ -768,7 +785,7 @@ public class EditorWindow extends Stage {
     /** Erstellt ein leeres Dokument, sofern der Dirty-Check dies zulässt. */
     public void newDocument() {
         if (workspace != null) { workspace.newDocument(); return; }
-        if (!confirmDiscardChanges()) {
+        if (!mayCloseDocument()) {
             return;
         }
         editor.clear();
@@ -785,7 +802,7 @@ public class EditorWindow extends Stage {
      */
     public void openFile(File file) {
         if (workspace != null) { workspace.openFile(file); return; }
-        if (!confirmDiscardChanges()) {
+        if (!mayCloseDocument()) {
             return;
         }
         loadFile(file);
@@ -798,7 +815,7 @@ public class EditorWindow extends Stage {
             if (selected != null) workspace.openFile(selected);
             return;
         }
-        if (!confirmDiscardChanges()) {
+        if (!mayCloseDocument()) {
             return;
         }
         File file = chooseFileToOpen();
@@ -858,7 +875,7 @@ public class EditorWindow extends Stage {
     /** Schließt das Fenster, wenn der Dirty-Check das Verwerfen erlaubt. */
     public void exit() {
         if (workspace != null) { if (workspace.closeWorkspace()) workspace.close(); return; }
-        if (confirmDiscardChanges()) {
+        if (mayCloseDocument()) {
             close();
         }
     }
@@ -935,6 +952,20 @@ public class EditorWindow extends Stage {
             request = new PrintRequest(de.richmarkdown.features.printing.PrintDocuments.prepare(snapshot, options,
                     caret, start, end), options);
         } catch (RuntimeException failure) { FeatureUi.error(getDialogOwner(), failure); return; }
+        submitPrint(request, options);
+    }
+
+    /** Prints a trusted immutable copy through the normal host printer dialog, without replacing the editor. */
+    public void printSnapshot(com.gluonhq.richtextarea.model.Document snapshot) {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("Print admission requires FX");
+        java.util.Objects.requireNonNull(snapshot);
+        var options = de.richmarkdown.features.printing.PrintOptions.load(
+                java.util.prefs.Preferences.userNodeForPackage(EditorWindow.class).node("printing"));
+        var prepared = de.richmarkdown.features.printing.PrintDocuments.prepare(snapshot, options, 0, 0, 0);
+        submitPrint(new PrintRequest(prepared, options), options);
+    }
+
+    private void submitPrint(PrintRequest request, de.richmarkdown.features.printing.PrintOptions options) {
         Thread thread = new Thread(() -> {
             List<Printer> printers;
             try {

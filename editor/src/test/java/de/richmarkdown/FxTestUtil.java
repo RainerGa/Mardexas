@@ -58,6 +58,15 @@ public final class FxTestUtil {
         }
     }
 
+    /** Release shown test windows on the FX thread; the toolkit remains available. */
+    public static void hideAllWindows() {
+        if (toolkitStarted) {
+            runAndWait(() -> java.util.List.copyOf(javafx.stage.Window.getWindows())
+                    .forEach(javafx.stage.Window::hide));
+            flushFxEvents();
+        }
+    }
+
     /**
      * Führt die Aktion auf dem FX-Thread aus und wartet auf den Abschluss.
      * Ausnahmen der Aktion werden im aufrufenden Thread weitergeworfen.

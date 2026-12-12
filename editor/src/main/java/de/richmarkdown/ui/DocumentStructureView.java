@@ -272,7 +272,7 @@ public class DocumentStructureView extends VBox implements AutoCloseable {
                 }
             }
             editor.replaceDocument(new Document(result.getText(), result.getDecorations(), caret,
-                    source.getPageFormat(), source.getHeadersFooters()), selection);
+                    source.getPageFormat(), source.getHeadersFooters(), source.getAttributes()), selection);
             javafx.application.Platform.runLater(editor.getControl()::requestFocus);
         }
         refresh();

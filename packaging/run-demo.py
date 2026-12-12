@@ -9,6 +9,11 @@ import xml.etree.ElementTree as ET
 
 def command(project, arguments, java_home=None):
     project = Path(project)
+    arguments = list(arguments)
+    entry = 'IntegrationDemo'
+    if '--plugin-hosts' in arguments:
+        arguments.remove('--plugin-hosts')
+        entry = 'PluginHostDemo'
     inputs = project / 'editor/target/library-input'
     modules = sorted(inputs.glob('*.jar'))
     for directory in ('editor', 'integration-demos'):
@@ -22,7 +27,7 @@ def command(project, arguments, java_home=None):
         raise ValueError('Missing JavaFX runtime: run packaging/build-library.sh first')
     java = str(Path(java_home) / 'bin' / ('java.exe' if os.name == 'nt' else 'java')) if java_home else 'java'
     return [java, '--enable-native-access=javafx.graphics', '--module-path', os.pathsep.join(map(str, modules)),
-            '--module', 'mardexas.integration.demos/de.richmarkdown.demo.IntegrationDemo', *arguments]
+            '--module', 'mardexas.integration.demos/de.richmarkdown.demo.' + entry, *arguments]
 
 
 if __name__ == '__main__':

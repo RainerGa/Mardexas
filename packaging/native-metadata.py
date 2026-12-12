@@ -23,6 +23,25 @@ SEGMENT_TYPES = ('Booleans', 'Bytes', 'Chars', 'CharsAligned', 'Doubles',
                  'IntsAligned', 'Longs', 'LongsAligned', 'Shorts', 'ShortsAligned')
 
 
+def plugin_metadata(input_dir):
+    """Only trusted SDK DTOs use Gson reflection; never register plugin implementations."""
+    reflection = []
+    for jar in sorted(Path(input_dir).glob('plugin-sdk*.jar')):
+        with zipfile.ZipFile(jar) as archive:
+            for name in sorted(archive.namelist()):
+                if name.startswith('de/richmarkdown/plugins/') and name.endswith('.class'):
+                    reflection.append({'type': name[:-6].replace('/', '.'),
+                                       'allDeclaredConstructors': True, 'allDeclaredMethods': True,
+                                       'allDeclaredFields': True})
+    if reflection:
+        # Gson traverses the superclass of each DTO record, even though
+        # java.lang.Record declares no serializable instance fields.
+        reflection.append({'type': 'java.lang.Record', 'allDeclaredFields': True})
+    return {'reflection': reflection, 'resources': ([{'glob': 'de/richmarkdown/plugins/runtime/native/' + name}
+                       for name in ('libmardexas-sandbox.so', 'mardexas-sandbox.dll', 'mardexas-sandbox.exe')]
+                      if any(Path(input_dir).glob('plugin-runtime*.jar')) else [])}
+
+
 def metadata(input_dir, platform):
     if platform not in BACKENDS:
         raise ValueError(f"Unsupported GraalVM platform: {platform} (expected linux or win)")
@@ -38,6 +57,10 @@ def metadata(input_dir, platform):
             module = "RichMarkDownEditor"
         elif jar.name.startswith("rich-text-area-"):
             module = "com.gluonhq.richtextarea"
+        elif jar.name.startswith(("plugin-sdk-", "plugin-runtime-", "gson-", "error_prone_annotations-")):
+            # SDK DTO/guard metadata is registered below. Gson code is reached
+            # normally; error-prone annotations have no runtime lookup.
+            continue
         elif jar.name.startswith("emoji-noto-"):
             module = "com.gluonhq.emoji"
         else:
@@ -73,7 +96,9 @@ def metadata(input_dir, platform):
     # Preferences writes XML in a JVM shutdown hook. ServiceLoader's optional
     # provider lookup can happen after the agent has already written its trace.
     resources[('', 'META-INF/services/**')] = {'glob': 'META-INF/services/**'}
-    return {"reflection": list(reflection.values()), "resources": list(resources.values())}
+    plugins = plugin_metadata(input_dir)
+    return {"reflection": [*reflection.values(), *plugins['reflection']],
+            "resources": [*resources.values(), *plugins['resources']]}
 
 
 def main():

@@ -9,6 +9,8 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <argLine />
     <surefire.version>3.2.5</surefire.version>
+    <test.forkCount>2</test.forkCount>
+    <test.jvmArgs>-Xms64m -Xmx768m -XX:MaxDirectMemorySize=128m -XX:ActiveProcessorCount=2</test.jvmArgs>
   </properties>
   <dependencies>
     <dependency>
@@ -44,9 +46,10 @@
         <version>${surefire.version}</version>
         <configuration>
           <useModulePath>false</useModulePath>
-          <forkCount>4</forkCount>
-          <reuseForks>true</reuseForks>
+          <forkCount>${test.forkCount}</forkCount>
+          <reuseForks>false</reuseForks>
           <systemPropertyVariables>
+            <junit.jupiter.execution.parallel.enabled>false</junit.jupiter.execution.parallel.enabled>
             <prism.order>sw</prism.order>
             <prism.text>t2k</prism.text>
             <java.awt.headless>true</java.awt.headless>
@@ -54,11 +57,11 @@
             <glass.platform>Monocle</glass.platform>
             <monocle.platform>Headless</monocle.platform>
             <headless.geometry>1600x1000-32</headless.geometry>
-            <javafx.cachedir>${project.build.directory}/javafx-cache</javafx.cachedir>
-            <java.util.prefs.userRoot>${project.build.directory}/test-prefs</java.util.prefs.userRoot>
-            <rme.config.dir>${project.build.directory}/test-config</rme.config.dir>
+            <javafx.cachedir>${project.build.directory}/javafx-cache-${surefire.forkNumber}</javafx.cachedir>
+            <java.util.prefs.userRoot>${project.build.directory}/test-prefs-${surefire.forkNumber}</java.util.prefs.userRoot>
+            <rme.config.dir>${project.build.directory}/test-config-${surefire.forkNumber}</rme.config.dir>
           </systemPropertyVariables>
-          <argLine>@{argLine} -Djava.io.tmpdir=${project.build.directory}</argLine>
+          <argLine>@{argLine} ${test.jvmArgs} -Djava.io.tmpdir=${project.build.directory}</argLine>
         </configuration>
       </plugin>
     </plugins>

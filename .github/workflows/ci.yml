@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, Packaging_and_IntegrationAPI ]
+    branches: [ main, Packaging_and_IntegrationAPI, feature/java-plugin-api, feature/plugin-enhancement-v2-publication ]
   pull_request:
     branches: [ main, Packaging_and_IntegrationAPI ]
 
@@ -36,8 +36,22 @@ jobs:
           java-version: ${{ matrix.java-version }}
           cache: maven
 
+      - name: Record available resources
+        shell: bash
+        run: |
+          python3 - <<'PYRESOURCES'
+          import os, platform, subprocess
+          print('System:', platform.platform(), 'CPUs:', os.cpu_count())
+          if platform.system() == 'Windows':
+              subprocess.run(['powershell', '-NoProfile', '-Command', 'Get-CimInstance Win32_OperatingSystem | Select-Object TotalVisibleMemorySize, FreePhysicalMemory; Get-Process java,javaw -ErrorAction SilentlyContinue | Select-Object Id,WorkingSet64'], check=False)
+          else:
+              subprocess.run(['free', '-m'], check=True)
+              subprocess.run(['ps', '-eo', 'pid,comm,rss'], check=True)
+          PYRESOURCES
+
+      # The effective runner/container memory budget is not established here.
       - name: Tests ausführen
-        run: mvn --batch-mode --no-transfer-progress -Pfork-tests clean verify
+        run: mvn --batch-mode --no-transfer-progress -Pfork-tests -Dtest.forkCount=1 clean verify
 
       - name: Embedded library metadata prüfen
         shell: bash
@@ -60,6 +74,8 @@ jobs:
           path: |
             emoji-noto/target/surefire-reports/
             rich-text-area/rta/target/surefire-reports/
+            plugin-sdk/target/surefire-reports/
+            plugin-runtime/target/surefire-reports/
             editor/target/surefire-reports/
             integration-demos/target/surefire-reports/
           if-no-files-found: warn

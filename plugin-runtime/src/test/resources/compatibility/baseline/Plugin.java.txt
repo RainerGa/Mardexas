@@ -1,0 +1,10 @@
+/* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
+package de.richmarkdown.plugins;
+
+import java.util.concurrent.CompletionStage;
+public interface Plugin extends AutoCloseable {
+    CompletionStage<Void> activate(PluginContext context);
+    default PluginContributions contributions() { return new PluginContributions(java.util.List.of()); }
+    default CompletionStage<Void> execute(PluginCommand command) { throw new UnsupportedOperationException(); }
+    @Override void close();
+}

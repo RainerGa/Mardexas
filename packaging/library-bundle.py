@@ -7,7 +7,7 @@ import zipfile
 
 
 def artifacts(project):
-    for module in ('editor', 'rich-text-area/rta', 'emoji-noto'):
+    for module in ('editor', 'rich-text-area/rta', 'emoji-noto', 'plugin-sdk', 'plugin-runtime'):
         directory = Path(project) / module
         root = ET.parse(directory / 'pom.xml').getroot()
         group, artifact, version = (root.findtext('{*}' + name) for name in ('groupId', 'artifactId', 'version'))
@@ -22,10 +22,13 @@ def artifacts(project):
 def create_bundle(project, destination):
     project, destination = Path(project), Path(destination)
     entries = list(artifacts(project))
-    for name in ('README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'docs/API.md', 'docs/COMMANDS.md',
-                 'docs/PACKAGING.md', 'docs/VALIDATION.md'):
+    for name in ('README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'emoji-noto/upstream-source-sha256.json', 'docs/API.md', 'docs/COMMANDS.md',
+                 'docs/PACKAGING.md', 'docs/VALIDATION.md', 'docs/PLUGINS.md', 'docs/PLUGIN_ADMIN.md',
+                 'docs/PLUGIN_COMPATIBILITY.md', 'docs/PLUGIN_PERFORMANCE.md', 'docs/PLUGIN_EXTENSION_MATRIX.md',
+                 'docs/PLUGIN_HOST_ACCEPTANCE.md', 'docs/PLUGIN_PLATFORM_SANDBOXES.md',
+                 'docs/PLUGIN_V2_TOOLS.md', 'docs/PLUGIN_V2_WORKSPACE_SERVICES.md'):
         entries.append((project / name, Path(name)))
-    for directory in ('integration-demos', 'editor/target/api-docs', 'packaging/licenses'):
+    for directory in ('integration-demos', 'plugin-examples', 'editor/target/api-docs', 'packaging/licenses'):
         base = project / directory
         if not base.is_dir():
             raise ValueError(f'Missing library input: {directory}')

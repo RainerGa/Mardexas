@@ -35,7 +35,7 @@ public final class CommandDocumentSnapshot {
         // The snapshot's collections are immutable; a small wrapper prevents callers
         // from receiving the cache's internal Document instance.
         Document source = cache.snapshot;
-        return new Document(source.getText(), source.getDecorations(), 0, source.getPageFormat(), source.getHeadersFooters());
+        return new Document(source.getText(), source.getDecorations(), 0, source.getPageFormat(), source.getHeadersFooters(), source.getAttributes());
     }
 
     public static void clear(MarkdownEditor editor) {

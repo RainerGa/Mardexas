@@ -54,7 +54,7 @@ class PrintSupportTest {
 
     @AfterAll
     static void tearDown() {
-        // kein hide(): blockt den FX-Thread in Monocle headless
+        FxTestUtil.hideAllWindows();
     }
 
     // ---------- Seitenzahl ----------

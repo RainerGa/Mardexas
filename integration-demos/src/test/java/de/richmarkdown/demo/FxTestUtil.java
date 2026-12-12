@@ -30,6 +30,9 @@ import java.util.function.Supplier;
  */
 public final class FxTestUtil {
 
+    /** Allows first-use class loading and software rendering on shared CI runners. */
+    private static final long TIMEOUT_SECONDS = 30;
+
     private static volatile boolean toolkitStarted = false;
 
     private FxTestUtil() {
@@ -43,7 +46,7 @@ public final class FxTestUtil {
             } catch (IllegalStateException alreadyInitialized) {
                 latch.countDown();
             }
-            if (!latch.await(5, TimeUnit.SECONDS)) {
+            if (!latch.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("JavaFX toolkit did not start headless");
             }
             // Ohne diese Einstellung beendet JavaFX die Application Thread,
@@ -88,8 +91,16 @@ public final class FxTestUtil {
             }
         });
         try {
-            if (!latch.await(5, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("FX action did not complete in time");
+            if (!latch.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                var failure = new IllegalStateException("FX action did not complete in time");
+                Thread.getAllStackTraces().forEach((thread, stack) -> {
+                    if (thread.getName().equals("JavaFX Application Thread")) {
+                        var blocked = new IllegalStateException("JavaFX thread at timeout: " + thread.getState());
+                        blocked.setStackTrace(stack);
+                        failure.addSuppressed(blocked);
+                    }
+                });
+                throw failure;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

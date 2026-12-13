@@ -390,9 +390,12 @@ jobs:
           - runner: ubuntu-24.04
             platform: linux
             label: linux-x86_64
+            java_version: '25.0.2'
           - runner: windows-2025
             platform: win
             label: windows-x86_64
+            # The older Windows JDK resolves java.security through private LPAC ancestors.
+            graal_version: '25.6'
     defaults:
       run:
         shell: bash
@@ -407,7 +410,8 @@ jobs:
           python-version: '3.12'
       - uses: graalvm/setup-graalvm@v1
         with:
-          java-version: '25.0.2'
+          version: ${{ matrix.graal_version }}
+          java-version: ${{ matrix.java_version }}
           distribution: graalvm-community
           github-token: ${{ secrets.GITHUB_TOKEN }}
           cache: maven

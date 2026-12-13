@@ -99,12 +99,18 @@ static BOOL configure_job(HANDLE job) {
         && SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof(ui)) && sandbox_job(job);
 }
 
+static BOOL remove_profile(const wchar_t *moniker) {
+    HRESULT status = DeleteAppContainerProfile(moniker);
+    return SUCCEEDED(status) || status == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
+        || status == HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+}
+
 static BOOL drain_job(HANDLE job) {
-    if (!TerminateJobObject(job, 1)) return FALSE;
     for (unsigned int i = 0; i < 500; i++) {
         JOBOBJECT_BASIC_ACCOUNTING_INFORMATION state = {0};
         if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &state, sizeof(state), NULL)) return FALSE;
         if (state.ActiveProcesses == 0) return TRUE;
+        if (i == 0 && !TerminateJobObject(job, 1)) return FALSE;
         Sleep(10);
     }
     return FALSE;
@@ -186,14 +192,26 @@ static int read_policy(const wchar_t *path) {
 }
 
 int wmain(int argc, wchar_t **argv) {
-    if (argc != 3 && argc != 6) return 2;
+    if (argc != 3 && argc != 4 && argc != 6) return 2;
     if (argc == 3 && wcscmp(argv[1], L"--policy") == 0) return read_policy(argv[2]);
     wchar_t name[128];
     if (!job_name(argv[2], name, 128)) return 2;
-    if (argc == 3 && wcscmp(argv[1], L"--stop") == 0) {
+    if (argc == 4 && wcscmp(argv[1], L"--stop") == 0) {
+        wchar_t *tail = NULL;
+        unsigned long supervisorId = wcstoul(argv[3], &tail, 10);
+        if (*tail || supervisorId == 0) return 2;
+        HANDLE supervisor = OpenProcess(SYNCHRONIZE, FALSE, supervisorId);
+        if (supervisor == NULL && GetLastError() != ERROR_INVALID_PARAMETER) return 4;
         HANDLE job = OpenJobObjectW(JOB_OBJECT_TERMINATE | JOB_OBJECT_QUERY, FALSE, name);
-        if (job == NULL) return GetLastError() == ERROR_FILE_NOT_FOUND ? 0 : 3;
-        BOOL stopped = drain_job(job); CloseHandle(job); return stopped ? 0 : 3;
+        BOOL stopped = job != NULL ? drain_job(job) : GetLastError() == ERROR_FILE_NOT_FOUND;
+        if (job != NULL) CloseHandle(job);
+        /* The supervisor owns normal profile teardown. Never race its deletion
+         * with crash recovery, even when the last job handle is already closed. */
+        DWORD wait = supervisor != NULL ? WaitForSingleObject(supervisor, 5000) : WAIT_OBJECT_0;
+        if (supervisor != NULL) CloseHandle(supervisor);
+        if (!stopped) return 5;
+        if (wait != WAIT_OBJECT_0) return 6;
+        return remove_profile(name + 6) ? 0 : 7;
     }
     if (argc != 6 || wcscmp(argv[1], L"--run") != 0) return 2;
     wchar_t *end = NULL;
@@ -206,27 +224,50 @@ int wmain(int argc, wchar_t **argv) {
             || (*c >= L'0' && *c <= L'9') || *c == L'.' || *c == L'_' || *c == L'$')) return 2;
     }
     int result = 3;
+    unsigned int startupStage = 1;
     HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, parentId);
     HANDLE job = NULL;
     PROCESS_INFORMATION process = {0};
     PSECURITY_DESCRIPTOR jobSecurity = NULL, treeSecurity = NULL;
     PSID sid = NULL;
+    SID_AND_ATTRIBUTES registryRead = {0};
+    BOOL profileCreated = FALSE;
+    LPWSTR profileDirectory = NULL;
     STARTUPINFOEXW startup = {0}; startup.StartupInfo.cb = sizeof(startup);
     SIZE_T size = 0;
     if (parent == NULL || !descriptor(NULL, &jobSecurity)) goto done;
+    startupStage = 2;
     SECURITY_ATTRIBUTES security = {sizeof(security), jobSecurity, FALSE};
     job = CreateJobObjectW(&security, name);
     if (job == NULL || GetLastError() == ERROR_ALREADY_EXISTS || !configure_job(job)) goto done;
-    /* A fresh profileless LPAC has no persistent writable profile or loopback exemptions. */
-    if (FAILED(DeriveAppContainerSidFromAppContainerName(name + 6, &sid)) || !descriptor(sid, &treeSecurity)) goto done;
+    startupStage = 3;
+    /* Windows requires a registered per-user profile. Each invocation gets its own SID. */
+    HRESULT profileStatus = CreateAppContainerProfile(name + 6, L"Mardexas plugin", L"Temporary plugin sandbox", NULL, 0, &sid);
+    if (FAILED(profileStatus)) { SetLastError(HRESULT_CODE(profileStatus)); goto done; }
+    profileCreated = TRUE;
+    if (!descriptor(sid, &treeSecurity)) goto done;
     PACL acl = NULL; BOOL present = FALSE, defaulted = FALSE;
     if (!GetSecurityDescriptorDacl(treeSecurity, &present, &acl, &defaulted) || !present || acl == NULL) goto done;
+    startupStage = 4;
     unsigned int files = 0;
-    if (!protect_tree(argv[2], acl, 0, &files)) goto done;
+    LPWSTR sidText = NULL;
+    if (!ConvertSidToStringSidW(sid, &sidText)) goto done;
+    HRESULT folderStatus = GetAppContainerFolderPath(sidText, &profileDirectory);
+    LocalFree(sidText);
+    if (FAILED(folderStatus)) { SetLastError(HRESULT_CODE(folderStatus)); goto done; }
+    BOOL protectedProfile = protect_tree(profileDirectory, acl, 0, &files);
+    if (!protectedProfile || !protect_tree(argv[2], acl, 0, &files)) goto done;
+    startupStage = 5;
     InitializeProcThreadAttributeList(NULL, 3, 0, &size);
     startup.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
     if (startup.lpAttributeList == NULL || !InitializeProcThreadAttributeList(startup.lpAttributeList, 3, 0, &size)) goto done;
+    startupStage = 6;
     SECURITY_CAPABILITIES capabilities = {0}; capabilities.AppContainerSid = sid;
+    registryRead.Sid = registry_read_sid();
+    if (registryRead.Sid == NULL) goto done;
+    registryRead.Attributes = SE_GROUP_ENABLED;
+    capabilities.Capabilities = &registryRead;
+    capabilities.CapabilityCount = 1;
     DWORD policy = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
     HANDLE handles[3] = {GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE)};
     for (int i = 0; i < 3; i++) if (!SetHandleInformation(handles[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) goto done;
@@ -238,6 +279,7 @@ int wmain(int argc, wchar_t **argv) {
             handles, sizeof(handles), NULL, NULL)) goto done;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup.StartupInfo.hStdInput = handles[0]; startup.StartupInfo.hStdOutput = handles[1]; startup.StartupInfo.hStdError = handles[2];
+    startupStage = 7;
     wchar_t java[32768], command[32768], classpath[16384];
     if (swprintf(java, 32768, L"%ls\\jre\\bin\\java.exe", argv[2]) <= 0) goto done;
     classpath[0] = 0;
@@ -250,21 +292,34 @@ int wmain(int argc, wchar_t **argv) {
         L"-XX:-UsePerfData -XX:+DisableAttachMechanism -Xlog:disable --enable-native-access=ALL-UNNAMED "
         L"-Dfile.encoding=UTF-8 -Djava.awt.headless=true \"-Djava.io.tmpdir=%ls\" \"-Dmardexas.runner.stage=%ls\" "
         L"-cp \"%ls\" de.richmarkdown.plugins.runtime.PluginRunner %ls", java, argv[2], argv[2], classpath, argv[5]) <= 0) goto done;
+    wchar_t systemRoot[MAX_PATH];
+    UINT rootLength = GetWindowsDirectoryW(systemRoot, MAX_PATH);
+    if (rootLength == 0 || rootLength >= MAX_PATH) goto done;
+    /* The environment is an alphabetically sorted, double-NUL-terminated block.
+       Redirect per-user and scratch paths to this run's protected directories. */
     wchar_t environment[32768];
-    DWORD rootLength = GetEnvironmentVariableW(L"SystemRoot", environment + 11, 32740);
-    if (rootLength == 0 || rootLength > 32739) goto done;
-    memcpy(environment, L"SystemRoot=", 11 * sizeof(wchar_t)); environment[11 + rootLength + 1] = 0;
+    int environmentLength = swprintf(environment, 32768,
+        L"LOCALAPPDATA=%ls%lcSystemRoot=%ls%lcTEMP=%ls%lcTMP=%ls%lcUSERPROFILE=%ls%lc",
+        profileDirectory, L'\0', systemRoot, L'\0', argv[2], L'\0', argv[2], L'\0', profileDirectory, L'\0');
+    if (environmentLength <= 0) goto done;
+    startupStage = 8;
     if (!CreateProcessW(java, command, NULL, NULL, TRUE,
             EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
             environment, argv[2], &startup.StartupInfo, &process)) goto done;
-    if (!AssignProcessToJobObject(job, process.hProcess) || !sandbox_token(process.hProcess) || !sandbox_job(job)
-) goto done;
+    startupStage = 9;
+    if (!AssignProcessToJobObject(job, process.hProcess)) goto done;
+    startupStage = 10;
+    if (!sandbox_token(process.hProcess, sid)) goto done;
+    startupStage = 11;
+    if (!sandbox_job(job)) goto done;
+    startupStage = 12;
     wchar_t ready[32768];
     if (swprintf(ready, 32768, L"%ls\\ready", argv[2]) <= 0) goto done;
     HANDLE marker = CreateFileW(ready, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
     if (marker == INVALID_HANDLE_VALUE) goto done;
     CloseHandle(marker);
     if (ResumeThread(process.hThread) == (DWORD)-1) goto done;
+    startupStage = 0;
     HANDLE waits[2] = {parent, process.hProcess};
     ULONGLONG deadline = GetTickCount64() + 300000;
     for (;;) {
@@ -273,6 +328,7 @@ int wmain(int argc, wchar_t **argv) {
         if (wait != WAIT_TIMEOUT || GetTickCount64() >= deadline || !threads_within_budget(process.dwProcessId)) break;
     }
 done:
+    if (startupStage != 0) result = (int)((startupStage << 16) | (GetLastError() & 0xFFFF));
     if (process.hProcess != NULL) {
         /* Also terminate a suspended child when assignment failed: it is not yet a job member. */
         TerminateProcess(process.hProcess, 1);
@@ -281,6 +337,9 @@ done:
     }
     if (job != NULL) { if (!drain_job(job)) result = 3; CloseHandle(job); }
     if (startup.lpAttributeList != NULL) { DeleteProcThreadAttributeList(startup.lpAttributeList); HeapFree(GetProcessHeap(), 0, startup.lpAttributeList); }
+    LocalFree(registryRead.Sid);
+    CoTaskMemFree(profileDirectory);
+    if (profileCreated && !remove_profile(name + 6)) result = 3;
     if (sid != NULL) FreeSid(sid);
     if (jobSecurity != NULL) LocalFree(jobSecurity);
     if (treeSecurity != NULL) LocalFree(treeSecurity);

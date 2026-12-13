@@ -5,8 +5,10 @@ Linux and Windows. Local Linux checks do not replace Windows runner validation.
 
 ## Required release matrix
 
-All builds use Java 25 and JavaFX 25.0.4. Native builds use GraalVM CE 25.0.2
-and support Linux x86-64 and Windows x86-64 only. GraalVM Native Image targets
+All builds use Java 25 and JavaFX 25.0.4. Native builds use GraalVM CE
+25.0.2 on Linux x86-64 and GraalVM CE 25.6 on Windows x86-64. The Windows
+companion needs the updated JDK to read its own `java.security` configuration
+inside the isolated plugin process without access to parent directories. GraalVM Native Image targets
 for macOS Intel and Apple Silicon have been removed. Both macOS architectures
 are excluded from all automated build, test and release targets.
 All workflow jobs select Python 3.12 explicitly with `setup-python`, including its

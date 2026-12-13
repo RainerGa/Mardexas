@@ -37,6 +37,13 @@ class PlatformSandboxTest {
             };
             try (var registry = new PluginRegistry(store, fixture.policy, SandboxLaunchers.fromInstallation(temporary.resolve("runtime")), event -> { }, Duration.ofSeconds(20))) {
                 var handle = registry.start("test.plugin", Set.of("doc"), context, () -> { }).toCompletableFuture().get(30, TimeUnit.SECONDS);
+                Path profile;
+                try (var entries = Files.list(temporary.resolve("runtime"))) {
+                    Path runner = entries.filter(path -> path.getFileName().toString().startsWith("runner-"))
+                            .findFirst().orElseThrow();
+                    profile = Path.of(System.getenv("LOCALAPPDATA"), "Packages", "Mardexas-" + runner.getFileName());
+                    assertTrue(Files.isDirectory(profile), "Expected a temporary AppContainer profile");
+                }
                 handle.execute(new PluginCommand("host-file-probe", "doc")).toCompletableFuture().get(25, TimeUnit.SECONDS);
                 state.set(new DocumentSnapshot("doc", 2, Integer.toString(listener.getLocalPort()), false));
                 handle.execute(new PluginCommand("loopback-probe", "doc")).toCompletableFuture().get(25, TimeUnit.SECONDS);
@@ -45,11 +52,31 @@ class PlatformSandboxTest {
                 assertThrows(Exception.class, () -> handle.execute(new PluginCommand("threads", "doc")).toCompletableFuture().get(25, TimeUnit.SECONDS));
                 handle.termination().toCompletableFuture().get(10, TimeUnit.SECONDS);
                 assertEquals("host only", Files.readString(canary));
+                assertTrue(Files.notExists(profile), "AppContainer profile survived runner termination");
                 try (var entries = Files.list(temporary.resolve("runtime"))) {
                     assertFalse(entries.anyMatch(path -> path.getFileName().toString().startsWith("runner-")));
                 }
             }
         }
+    }
+
+    @Test @EnabledOnOs(OS.WINDOWS)
+    void windowsCleanupWaitsForTransientLocksButRejectsPersistentOnes() throws Exception {
+        Path jar = Files.writeString(temporary.resolve("plugin.jar"), "locked");
+        // FileInputStream opens without FILE_SHARE_DELETE on Windows.
+        CompletableFuture<Void> deletion;
+        try (var lock = new java.io.FileInputStream(jar.toFile())) {
+            assertTrue(lock.getFD().valid());
+            assertThrows(java.nio.file.FileSystemException.class,
+                    () -> WindowsSandboxLauncher.deleteAfterExit(jar, System.nanoTime()));
+            deletion = CompletableFuture.runAsync(() -> {
+                try { WindowsSandboxLauncher.deleteAfterExit(jar, System.nanoTime() + TimeUnit.SECONDS.toNanos(3)); }
+                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            });
+            assertThrows(java.util.concurrent.TimeoutException.class, () -> deletion.get(100, TimeUnit.MILLISECONDS));
+        }
+        deletion.get(5, TimeUnit.SECONDS);
+        assertTrue(Files.notExists(jar));
     }
 
     @Test @EnabledOnOs(OS.WINDOWS)

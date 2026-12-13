@@ -49,10 +49,13 @@ artifacts are resources of the runtime JAR. FAT-JAR and linked installations
 resolve their own trusted SDK/runtime/Gson files; Native Image uses its fixed
 companion runtime, without searching `PATH`.
 
-The supervisor derives a fresh profileless AppContainer SID for each random
-runner directory and opts out of `ALL APPLICATION PACKAGES` (LPAC). It grants no
-network or other capabilities and creates no persistent writable package profile.
-It protects the private JRE, runner and plugin snapshots with explicit DACLs:
+The supervisor registers a temporary AppContainer profile for each random
+runner directory and opts out of `ALL APPLICATION PACKAGES` (LPAC). Windows
+needs the `registryRead` capability to activate the JVM's assembly manifest via
+the SideBySide registry key. This capability also allows reads of other keys
+whose Windows ACLs permit this access. No network capability is granted.
+The supervisor applies protected DACLs to the profile directory and private JRE,
+runner and plugin snapshots. It removes the profile when the job ends.
 SYSTEM and the host user keep control, the fresh SID gets read/execute only, and
 OWNER RIGHTS restrict implicit owner access. Installation ACLs are not broadened.
 Reparse points are refused. Normal Windows system resources exposed to LPACs are
@@ -67,13 +70,14 @@ by the system processor count to bound aggregate CPU use to at most 20% of one
 processor. The supervisor also bounds wall time to five minutes and terminates
 the job when a sampled thread count exceeds 64. Unlike Linux's kernel task limit,
 this thread check is a 100 ms supervisory check, not an atomic thread-creation
-limit. The JNI guard rechecks AppContainer/no-capabilities and job limits before
-plugin class loading. No writable temporary directory is granted.
+limit. Before loading plugin classes, the JNI guard rechecks LPAC isolation,
+the exact single capability and the job limits. No writable temporary directory is granted.
 
 Only three standard pipe handles are inherited by the child. The job handle
 remains with the supervisor. Broker death, supervisor exit, timeout and normal
 closure terminate the job. A separate stop invocation confirms zero active job
-processes before Java releases the sandbox slot and removes the private snapshot.
+processes, waits for the supervisor to exit and removes any remaining profile.
+Only then does Java release the sandbox slot and remove the private snapshot.
 Unconfirmed cleanup is an error, not permission to reuse a live slot.
 
 Desktop trust is read from `%ProgramFiles%\Mardexas\plugins\policy.json`.
@@ -91,17 +95,18 @@ apply to the demo tests. On Windows, use JDK 25 and installed Visual Studio C++
 tools:
 
 ```powershell
-mvn -B -ntp -pl integration-demos -am -Pfork-tests -Dtest.forkCount=1 -Dmardexas.sandbox.tests=true '-Dtest=*Plugin*Test,*Sandbox*Test,ChecklistPluginV2Test,IntegrationDemoTest' -Dsurefire.failIfNoSpecifiedTests=false verify
+mvn -B -ntp -pl integration-demos -am '-Pfork-tests,fatjar' '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' install
 ```
 
 `PlatformSandboxTest` exercises the installed v1/v2 runner; its Windows cases also
 check private host-file denial, denied loopback access to a listening host socket,
-thread-exhaustion termination/cleanup and rejection of user-owned policy files.
+temporary profile creation and cleanup after thread exhaustion
+and rejection of user-owned policy files.
 The v2 tools/services and legacy binary migration tests use the same OS selector.
 The checklist reference exercises actual UI actions in the selected sandbox.
 Linux-specific namespace/cgroup exhaustion tests remain Linux-specific.
 The [platform acceptance workflow](../.github/workflows/plugin-platform-acceptance.yml)
-runs on pushes to `feature/java-plugin-api` / `feature/plugin-enhancement-v2-publication` and can also be started manually. It
+runs on pushes to `main` / `feature/java-plugin-api` / `feature/plugin-enhancement-v2-publication` and can also be started manually. It
 collects these Windows integration results and the FAT-JAR probe. A configured
 workflow is not an executed acceptance result.
 
@@ -184,11 +189,15 @@ lädt aber keine herunter. Beide Artefakte liegen im Runtime-JAR. FAT-JAR und
 verknüpfte Installation verwenden ihre eigenen SDK-/Runtime-/Gson-Dateien; Native
 Image verwendet seine feste Begleitlaufzeit ohne `PATH`-Suche.
 
-Der Supervisor leitet pro zufälligem Runner-Verzeichnis einen neuen profilfreien
-AppContainer-SID ab und verwendet LPAC ohne `ALL APPLICATION PACKAGES`. Es gibt
-keine Netzwerk-/sonstigen Capabilities und kein dauerhaft beschreibbares
-Paketprofil. Explizite geschützte DACLs erlauben dem SID nur Lesen/Ausführen der
-privaten JRE-/Runner-/Paketkopien; SYSTEM und Hostbenutzer behalten Kontrolle.
+Der Supervisor registriert für jedes zufällig benannte Runner-Verzeichnis ein
+temporäres AppContainer-Profil und verwendet LPAC ohne `ALL APPLICATION PACKAGES`.
+Windows benötigt für die Aktivierung des JVM-Manifests über den Registry-Schlüssel
+SideBySide die Berechtigung `registryRead`. Sie gestattet auch das Lesen weiterer
+Schlüssel, deren Windows-ACLs diesen Zugriff erlauben. Eine Netzwerkberechtigung
+wird nicht erteilt. Der Supervisor schützt das Profilverzeichnis und die privaten
+JRE-, Runner- und Paketkopien mit expliziten DACLs. Er entfernt das Profil beim
+Beenden des Jobs. Die neue AppContainer-SID erhält nur Lese- und Ausführungsrechte.
+SYSTEM und Hostbenutzer behalten die Kontrolle.
 OWNER RIGHTS begrenzt implizite Eigentümerrechte. Installations-ACLs werden nicht
 erweitert; Reparse-Points werden abgewiesen. Vom Betriebssystem für LPAC freigegebene
 Systembibliotheken und Registrydaten bleiben davon getrennte Windows-Ressourcen.
@@ -201,14 +210,15 @@ Systemprozessorzahl geteilt, um insgesamt höchstens 20 % eines Prozessors zuzul
 Der Supervisor begrenzt die Laufzeit auf fünf Minuten und beendet den Job bei mehr
 als 64 beobachteten Threads. Dies ist eine Prüfung alle 100 ms, keine atomare
 Kernel-Grenze beim Erzeugen eines Threads wie unter Linux. Der JNI-Guard prüft
-AppContainer, fehlende Capabilities und Joblimits vor dem Laden des Plugins erneut.
+LPAC, die einzige zugelassene Berechtigung und die Joblimits vor dem Laden des Plugins erneut.
 Ein beschreibbares temporäres Verzeichnis wird nicht freigegeben.
 
 Nur die drei Standard-Pipehandles gehen an das Kind; der Jobhandle bleibt beim
 Supervisor. Brokerende, Supervisorende, Timeout und reguläres Schließen beenden
-den Job. Ein gesonderter Stopp bestätigt null aktive Jobprozesse, bevor der Broker
-den Sandboxplatz freigibt und die private Kopie entfernt. Unbestätigte Bereinigung
-ist ein Fehler.
+den Job. Ein gesonderter Stoppprozess bestätigt null aktive Jobprozesse, wartet
+auf das Ende des Supervisors und entfernt ein eventuell verbliebenes Profil.
+Erst danach gibt der Broker den Sandboxplatz frei und entfernt die private Kopie.
+Eine unbestätigte Bereinigung ist ein Fehler.
 
 Die Desktop-Policy liegt unter `%ProgramFiles%\Mardexas\plugins\policy.json`.
 Der native Leser verweigert Reparse-Points, nichtkanonische/entfernte Pfade,
@@ -224,7 +234,8 @@ JDK 25; Ressourcen vorher prüfen und keine weiteren Maven-/Validierungsläufe
 parallel starten. Die bestehenden GUI-Speicher-/CPU-/Cachegrenzen bleiben gültig.
 `PlatformSandboxTest` prüft den installierten v1-/v2-Runner und unter Windows
 zusätzlich Hostdatei-/Loopbacksperre gegen einen lauschenden Hostsocket,
-Threadüberlast mit Beendigung/Bereinigung und Ablehnung benutzereigener Policies.
+Anlage und Bereinigung des temporären Profils bei Threadüberlast
+und Ablehnung benutzereigener Policies.
 Die v2-Werkzeug-/Dienst-, Binärmigrations- und Referenzdemotests verwenden ebenfalls
 die Plattformauswahl. Linux-spezifische Erschöpfungsprüfungen bleiben Linux vorbehalten.
 
@@ -248,7 +259,7 @@ Korrekturen und Nachtests dokumentieren. Eigene Tests oder automatische Analysen
 ersetzen diesen Nachweis nicht; ohne ihn ist die AP-6-Releaseabnahme offen.
 
 Der [Plattform-Abnahme-Workflow](../.github/workflows/plugin-platform-acceptance.yml)
-startet bei Pushes auf `feature/java-plugin-api` / `feature/plugin-enhancement-v2-publication` sowie auf manuellen Aufruf und
+startet bei Pushes auf `main` / `feature/java-plugin-api` / `feature/plugin-enhancement-v2-publication` sowie auf manuellen Aufruf und
 sammelt Windows-Integrationsprüfungen und die FAT-JAR-Probe. Ein vorbereiteter
 Workflow ist noch kein Abnahmenachweis. Die Native-Probe unterstützt zusätzlich
 `--installation` für einen tatsächlichen kleinen Native-Broker neben einem

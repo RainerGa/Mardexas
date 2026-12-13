@@ -169,7 +169,7 @@ public class MarkdownWriter {
      * Überführt Text und Dekorationen eines Rich-Text-Documents in das interne
      * Blockmodell.
      *
-     * @param document Rich-Text-Document als Quelle
+     * @param source Rich-Text-Document als Quelle
      * @return geordnetes Markdown-Modell
      */
     public MarkdownModel toModel(Document source) {

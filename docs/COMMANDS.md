@@ -108,6 +108,7 @@ Generated from the public command registry. Labels follow the selected language;
 | `menu.tools.checkIssues` | Check Document for Formatting Issues... |  |  |
 | `menu.underline` | Underline | Ctrl+U | yes |
 | `menu.undo` | Undo | Ctrl+Z |  |
+| `plugins.manage` | Manage plugins … |  |  |
 | `search.folder` | Search and replace in folder … |  |  |
 | `speech.read` | Read selection or document |  |  |
 | `speech.stop` | Stop reading |  |  |

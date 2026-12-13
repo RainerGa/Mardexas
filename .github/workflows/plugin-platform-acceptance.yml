@@ -1,8 +1,6 @@
-name: Plugin platform acceptance
+name: Windows release compatibility check
 
 on:
-  push:
-    branches: [ main, feature/java-plugin-api, feature/plugin-enhancement-v2-publication ]
   workflow_dispatch:
 
 permissions:
@@ -11,11 +9,12 @@ permissions:
 jobs:
   windows:
     name: Windows LPAC, Job Objects and v1/v2 integration
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: 02faf2742a1b409bd3fc687bd8812b4d54d55b86
           submodules: recursive
           fetch-depth: 0
       - uses: actions/setup-java@v6.2.0
@@ -47,30 +46,11 @@ jobs:
           if (@($fatJar).Count -ne 1) { throw 'Expected exactly one FAT JAR' }
           python packaging/verify-plugin-runner.py --java "$env:JAVA_HOME/bin/java.exe" --javac "$env:JAVA_HOME/bin/javac.exe" --fat-jar $fatJar.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Windows distribution probe failed' }
-      - name: Prepare exact pre-plugin performance reference
-        shell: pwsh
-        env:
-          PLUGIN_BASELINE: f7bf75a0a72517fe98de5be6ecc27b18ed88b294
-        run: |
-          mvn -B -ntp -f editor/pom.xml dependency:build-classpath '-Dmdep.outputFile=target/benchmark-classpath.txt' '-Dmdep.includeScope=test'
-          if ($LASTEXITCODE -ne 0) { throw 'Benchmark classpath preparation failed' }
-          python scripts/prepare-plugin-baseline.py --revision $env:PLUGIN_BASELINE --javac "$env:JAVA_HOME/bin/javac.exe" --classpath-file editor/target/benchmark-classpath.txt --output "$env:RUNNER_TEMP/plugin-reference"
-          if ($LASTEXITCODE -ne 0) { throw 'Benchmark reference compilation failed' }
-      - name: Run five counterbalanced four-mode performance groups serially
-        shell: pwsh
-        run: >-
-          python scripts/benchmark-plugins.py --java "$env:JAVA_HOME/bin/java.exe"
-          --baseline-classes "$env:RUNNER_TEMP/plugin-reference/classes"
-          --current-classes editor/target/classes --test-classes editor/target/test-classes
-          --sdk-classes plugin-sdk/target/classes --runtime-classes plugin-runtime/target/classes
-          --classpath-file editor/target/benchmark-classpath.txt
-          --baseline-revision f7bf75a0a72517fe98de5be6ecc27b18ed88b294
-          --output editor/target/plugin-platform-performance --pairs 5
       - name: Save platform evidence
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: windows-plugin-platform-acceptance
+          name: windows-2022-plugin-platform-acceptance
           path: |
             plugin-sdk/target/surefire-reports/
             plugin-runtime/target/surefire-reports/

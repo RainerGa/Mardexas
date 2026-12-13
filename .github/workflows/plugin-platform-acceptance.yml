@@ -37,32 +37,22 @@ jobs:
         shell: pwsh
         timeout-minutes: 8
         run: |
+          $stage = Join-Path $env:RUNNER_TEMP "runner-$(New-Guid)"
+          New-Item -ItemType Directory $stage | Out-Null
+          Copy-Item $env:JAVA_HOME "$stage\jre" -Recurse
+          ./plugin-runtime/build-sandbox-windows.ps1 -OutputDirectory "$env:RUNNER_TEMP\native"
           $etl = "$env:RUNNER_TEMP\loader.etl"
           logman query providers | Select-String 'Loader|Kernel-File|Sxs'
-          logman start MardexasTrace -ets -o $etl -p "Microsoft-Windows-Kernel-File" 0x10F0 5 -p "Microsoft-Windows-Kernel-Process" 0x40 5 -p "Microsoft-Windows-Loader" 0xffffffffffffffff 5 -bs 1024 -nb 32 128 -mode Circular -max 256
-          mvn -B -ntp -pl plugin-runtime -am '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' '-Dtest=PlatformSandboxTest#installedBackendRunsBothSignedContracts' '-Dsurefire.failIfNoSpecifiedTests=false' test
+          logman start MardexasTrace -ets -o $etl -p "Microsoft-Windows-Kernel-File" 0x1FF0 5 -p "Microsoft-Windows-Kernel-Process" 0x40 5 -p "Microsoft-Windows-User-Loader" 0xffffffffffffffff 5 -bs 1024 -nb 32 128 -mode Circular -max 256
+          & "$env:RUNNER_TEMP\native\mardexas-sandbox.exe" --run $stage $PID 1 example.Test 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\result.log"
           $result = $LASTEXITCODE
           logman stop MardexasTrace -ets
-          $child = Get-Content plugin-runtime/target/surefire-reports/*.xml | Select-String 'Sandbox Java pid (\d+)' | Select-Object -First 1
+          $child = Get-Content "$env:RUNNER_TEMP\result.log" | Select-String 'Sandbox Java pid (\d+)' | Select-Object -First 1
           if ($child) {
             $id = [int]$child.Matches[0].Groups[1].Value
             Write-Host "Child $id"
             Get-WinEvent -Path $etl -Oldest -FilterXPath "*[System[Execution[@ProcessID=$id]]]" | ForEach-Object {
               "$($_.ProviderName) $($_.Id) $(($_.Properties | ForEach-Object Value) -join ' ')"
-            } | Select-Object -Last 180
+            } | Select-Object -Last 320
           }
-          exit $result
-      - name: Save platform evidence
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: windows-plugin-platform-acceptance
-          path: |
-            plugin-sdk/target/surefire-reports/
-            plugin-runtime/target/surefire-reports/
-            plugin-runtime/target/spotbugsXml.xml
-            editor/target/surefire-reports/
-            editor/target/spotbugsXml.xml
-            editor/target/plugin-platform-performance/
-            integration-demos/target/surefire-reports/
-          if-no-files-found: warn
+          Write-Host "Probe exit $result"

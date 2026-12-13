@@ -49,12 +49,17 @@ jobs:
           Start-Process $procmon "-AcceptEula -Quiet -Minimized -BackingFile `"$traceDir/capture.pml`""
           Start-Process $procmon '-WaitForIdle' -Wait
           try {
-            mvn -B -ntp -pl plugin-runtime -am '-Pfork-tests' '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' '-Dtest=PlatformSandboxTest' '-Dsurefire.failIfNoSpecifiedTests=false' test
+            mvn -B -ntp -pl plugin-runtime -am '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' '-Dtest=PlatformSandboxTest' '-Dsurefire.failIfNoSpecifiedTests=false' test
             $testExit = $LASTEXITCODE
           } finally {
-            Start-Process $procmon '-Terminate -Quiet' -Wait
+            Write-Host 'Stopping Process Monitor capture'
+            $stopper = Start-Process $procmon '-Terminate -Quiet' -PassThru
+            if (-not $stopper.WaitForExit(20000)) { $stopper.Kill() }
           }
-          Start-Process $procmon "-OpenLog `"$traceDir/capture.pml`" -SaveAs `"$traceDir/capture.csv`" -Quiet" -Wait
+          Write-Host 'Exporting Process Monitor capture'
+          $export = Start-Process $procmon "-AcceptEula -OpenLog `"$traceDir/capture.pml`" -SaveAs `"$traceDir/capture.csv`" -Quiet -Runtime 90" -PassThru
+          if (-not $export.WaitForExit(100000)) { $export.Kill() }
+          if (-not (Test-Path "$traceDir/capture.csv")) { throw 'Trace export was not written' }
           Import-Csv "$traceDir/capture.csv" |
             Where-Object { $_.'Process Name' -eq 'mardexas-probe.exe' -and $_.Result -eq 'ACCESS DENIED' } |
             Group-Object Operation, Path | Select-Object -First 35 Count, Name | Format-Table -AutoSize

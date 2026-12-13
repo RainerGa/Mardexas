@@ -41,9 +41,8 @@ class EditorPluginFilesTest {
         });
         try {
             GuiTestSupport.pulses();
-            Path image = temporary.resolve("selected.png");
-            Files.write(image, Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII="));
-            String reference = image.toUri().toString();
+            // JavaFX may still be reading the image when JUnit removes the temporary directory.
+            String reference = EditorPluginFilesTest.class.getResource("/pic.png").toExternalForm();
             FxTestUtil.runAndWait(() -> {
                 editor.replaceDocument(PluginResourceBundlesTest.document(reference));
                 session.setExportAssets(PluginResourceBundles.copyAssets(Map.of(reference,PluginResourceBundlesTest.image(20))));

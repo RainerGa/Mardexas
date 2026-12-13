@@ -285,8 +285,9 @@ int wmain(int argc, wchar_t **argv) {
        Redirect per-user and scratch paths to this run's protected directories. */
     wchar_t environment[32768];
     int environmentLength = swprintf(environment, 32768,
-        L"LOCALAPPDATA=%ls%lcSystemRoot=%ls%lcTEMP=%ls%lcTMP=%ls%lcUSERPROFILE=%ls%lc",
-        profileDirectory, L'\0', systemRoot, L'\0', argv[2], L'\0', argv[2], L'\0', profileDirectory, L'\0');
+        L"LOCALAPPDATA=%ls%lcPATH=%ls\\jre\\bin%lcSystemRoot=%ls%lcTEMP=%ls%lcTMP=%ls%lcUSERPROFILE=%ls%lc",
+        profileDirectory, L'\0', argv[2], L'\0', systemRoot, L'\0',
+        argv[2], L'\0', argv[2], L'\0', profileDirectory, L'\0');
     if (environmentLength <= 0) goto done;
     startupStage = 13;
     if (GetFileAttributesW(java) == INVALID_FILE_ATTRIBUTES) goto done;

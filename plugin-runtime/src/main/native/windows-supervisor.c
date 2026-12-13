@@ -191,7 +191,27 @@ static int read_policy(const wchar_t *path) {
     return 0;
 }
 
+static int probe_jvm(const wchar_t *stage) {
+    wchar_t file[32768];
+    const wchar_t *modules[] = {L"vcruntime140.dll", L"vcruntime140_1.dll", L"msvcp140.dll",
+        L"version.dll", L"winmm.dll", L"psapi.dll", L"dbghelp.dll", L"advapi32.dll",
+        L"ws2_32.dll", L"ucrtbase.dll"};
+    for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); ++i) {
+        HMODULE module = LoadLibraryW(modules[i]);
+        fwprintf(stderr, L"Sandbox DLL %ls win32=%lu\n", modules[i], module ? 0UL : GetLastError());
+    }
+    if (swprintf(file, 32768, L"%ls\\jre\\bin\\server\\jvm.dll", stage) <= 0) return 2;
+    HANDLE image = CreateFileW(file, GENERIC_READ | GENERIC_EXECUTE, FILE_SHARE_READ,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    fwprintf(stderr, L"Sandbox JVM file win32=%lu\n", image != INVALID_HANDLE_VALUE ? 0UL : GetLastError());
+    if (image != INVALID_HANDLE_VALUE) CloseHandle(image);
+    HMODULE jvm = LoadLibraryW(file);
+    fwprintf(stderr, L"Sandbox JVM image win32=%lu\n", jvm ? 0UL : GetLastError());
+    return jvm ? 0 : 1;
+}
+
 int wmain(int argc, wchar_t **argv) {
+    if (argc == 3 && wcscmp(argv[1], L"--probe-jvm") == 0) return probe_jvm(argv[2]);
     if (argc != 3 && argc != 6) return 2;
     if (argc == 3 && wcscmp(argv[1], L"--policy") == 0) return read_policy(argv[2]);
     wchar_t name[128];
@@ -246,6 +266,11 @@ int wmain(int argc, wchar_t **argv) {
     HRESULT folderStatus = GetAppContainerFolderPath(sidText, &profileDirectory);
     LocalFree(sidText);
     if (FAILED(folderStatus)) { SetLastError(HRESULT_CODE(folderStatus)); goto done; }
+    wchar_t probePath[32768], supervisorPath[32768];
+    DWORD pathLength = GetModuleFileNameW(NULL, supervisorPath, 32768);
+    if (pathLength == 0 || pathLength >= 32768
+        || swprintf(probePath, 32768, L"%ls\\jre\\bin\\mardexas-probe.exe", argv[2]) <= 0
+        || !CopyFileW(supervisorPath, probePath, TRUE)) goto done;
     BOOL protectedProfile = protect_tree(profileDirectory, acl, 0, &files);
     if (!protectedProfile || !protect_tree(argv[2], acl, 0, &files)) goto done;
     startupStage = 5;
@@ -289,6 +314,8 @@ int wmain(int argc, wchar_t **argv) {
         profileDirectory, L'\0', argv[2], L'\0', systemRoot, L'\0',
         argv[2], L'\0', argv[2], L'\0', profileDirectory, L'\0');
     if (environmentLength <= 0) goto done;
+    if (swprintf(java, 32768, L"%ls", probePath) <= 0
+        || swprintf(command, 32768, L"\"%ls\" --probe-jvm \"%ls\"", probePath, argv[2]) <= 0) goto done;
     startupStage = 13;
     if (GetFileAttributesW(java) == INVALID_FILE_ATTRIBUTES) goto done;
     startupStage = 8;

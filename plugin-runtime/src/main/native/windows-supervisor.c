@@ -116,6 +116,22 @@ static BOOL drain_job(HANDLE job) {
     return FALSE;
 }
 
+static BOOL threads_within_budget(DWORD pid) {
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return FALSE;
+    THREADENTRY32 thread = {0}; thread.dwSize = sizeof(thread);
+    unsigned int count = 0;
+    BOOL found = Thread32First(snapshot, &thread);
+    while (found) {
+        if (thread.th32OwnerProcessID == pid && ++count > 64) break;
+        found = Thread32Next(snapshot, &thread);
+    }
+    BOOL valid = count <= 64 && (!found ? GetLastError() == ERROR_NO_MORE_FILES : FALSE);
+    CloseHandle(snapshot);
+    return valid;
+}
+
+
 /* Trust is established by administrator-owned paths, never by the current user's preferences. */
 static BOOL administrator_sid(PSID sid) {
     if (IsWellKnownSid(sid, WinLocalSystemSid) || IsWellKnownSid(sid, WinBuiltinAdministratorsSid)) return TRUE;
@@ -175,46 +191,6 @@ static int read_policy(const wchar_t *path) {
     return 0;
 }
 
-/* Runner-only diagnostic for the fixed probe executable. */
-static int trace_loader(const PROCESS_INFORMATION *process) {
-    ULONGLONG deadline = GetTickCount64() + 15000;
-    while (GetTickCount64() < deadline) {
-        DEBUG_EVENT event = {0};
-        if (!WaitForDebugEvent(&event, 200)) continue;
-        DWORD disposition = DBG_CONTINUE;
-        switch (event.dwDebugEventCode) {
-            case CREATE_PROCESS_DEBUG_EVENT:
-                if (event.u.CreateProcessInfo.hFile) CloseHandle(event.u.CreateProcessInfo.hFile);
-                break;
-            case LOAD_DLL_DEBUG_EVENT:
-                if (event.u.LoadDll.hFile) CloseHandle(event.u.LoadDll.hFile);
-                break;
-            case OUTPUT_DEBUG_STRING_EVENT: {
-                const OUTPUT_DEBUG_STRING_INFO *output = &event.u.DebugString;
-                char message[2048] = {0};
-                SIZE_T size = output->nDebugStringLength;
-                if (!output->fUnicode && size > 0 && size < sizeof(message)
-                        && ReadProcessMemory(process->hProcess, output->lpDebugStringData, message, size, NULL)
-                        && (strstr(message, "ERROR") || strstr(message, "c0000022") || strstr(message, "jvm.dll"))) {
-                    fprintf(stderr, "Loader: %s", message);
-                }
-                break;
-            }
-            case EXCEPTION_DEBUG_EVENT:
-                if (event.u.Exception.ExceptionRecord.ExceptionCode != EXCEPTION_BREAKPOINT) {
-                    disposition = DBG_EXCEPTION_NOT_HANDLED;
-                }
-                break;
-            default:
-                break;
-        }
-        if (!ContinueDebugEvent(event.dwProcessId, event.dwThreadId, disposition)) break;
-        if (event.dwDebugEventCode == EXIT_PROCESS_DEBUG_EVENT) return (int)event.u.ExitProcess.dwExitCode;
-    }
-    DebugActiveProcessStop(process->dwProcessId);
-    return 3;
-}
-
 static int probe_jvm(const wchar_t *stage) {
     wchar_t file[32768];
     const wchar_t *modules[] = {L"vcruntime140.dll", L"vcruntime140_1.dll", L"msvcp140.dll",
@@ -252,6 +228,34 @@ static int probe_jvm(const wchar_t *stage) {
         jvm = LoadLibraryExW(file, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR
             | LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR);
         fwprintf(stderr, L"Sandbox JVM default search win32=%lu\n", jvm ? 0UL : GetLastError());
+    }
+    if (!jvm) {
+        wchar_t alias[32768];
+        if (swprintf(alias, 32768, L"%ls\\jre\\bin\\mardexas-jvm-probe.dll", stage) > 0) {
+            jvm = LoadLibraryW(alias);
+            fwprintf(stderr, L"Sandbox JVM adjacent alias win32=%lu\n", jvm ? 0UL : GetLastError());
+        }
+    }
+    PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY signaturePolicy = {0};
+    PROCESS_MITIGATION_IMAGE_LOAD_POLICY imagePolicy = {0};
+    PROCESS_MITIGATION_DYNAMIC_CODE_POLICY codePolicy = {0};
+    if (GetProcessMitigationPolicy(GetCurrentProcess(), ProcessSignaturePolicy, &signaturePolicy, sizeof(signaturePolicy))
+        && GetProcessMitigationPolicy(GetCurrentProcess(), ProcessImageLoadPolicy, &imagePolicy, sizeof(imagePolicy))
+        && GetProcessMitigationPolicy(GetCurrentProcess(), ProcessDynamicCodePolicy, &codePolicy, sizeof(codePolicy))) {
+        fwprintf(stderr, L"Sandbox process signature=%lu image=%lu dynamic=%lu\n",
+            signaturePolicy.Flags, imagePolicy.Flags, codePolicy.Flags);
+    }
+    if (!jvm) {
+        typedef struct { USHORT length, maximum; PWSTR text; } NativeString;
+        typedef LONG (NTAPI *NativeLoad)(PWSTR, ULONG *, NativeString *, PHANDLE);
+        NativeLoad load = (NativeLoad)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrLoadDll");
+        size_t bytes = wcslen(file) * sizeof(wchar_t);
+        if (load && bytes < 65530) {
+            NativeString name = {(USHORT)bytes, (USHORT)(bytes + sizeof(wchar_t)), file};
+            HANDLE module = NULL;
+            LONG status = load(NULL, NULL, &name, &module);
+            fwprintf(stderr, L"Sandbox JVM native loader NTSTATUS=0x%08lx\n", (unsigned long)status);
+        }
     }
     return jvm ? 0 : 1;
 }
@@ -323,6 +327,10 @@ int wmain(int argc, wchar_t **argv) {
     InitializeProcThreadAttributeList(NULL, 3, 0, &size);
     startup.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
     if (startup.lpAttributeList == NULL || !InitializeProcThreadAttributeList(startup.lpAttributeList, 3, 0, &size)) goto done;
+    wchar_t sourceJvm[32768], aliasJvm[32768];
+    if (swprintf(sourceJvm, 32768, L"%ls\\jre\\bin\\server\\jvm.dll", argv[2]) <= 0
+        || swprintf(aliasJvm, 32768, L"%ls\\jre\\bin\\mardexas-jvm-probe.dll", argv[2]) <= 0
+        || !CopyFileW(sourceJvm, aliasJvm, TRUE)) goto done;
     startupStage = 6;
     SECURITY_CAPABILITIES capabilities = {0}; capabilities.AppContainerSid = sid;
     DWORD policy = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
@@ -366,7 +374,7 @@ int wmain(int argc, wchar_t **argv) {
     if (GetFileAttributesW(java) == INVALID_FILE_ATTRIBUTES) goto done;
     startupStage = 8;
     if (!CreateProcessW(java, command, NULL, NULL, TRUE,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | DEBUG_ONLY_THIS_PROCESS,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
             environment, argv[2], &startup.StartupInfo, &process)) goto done;
     startupStage = 9;
     if (!AssignProcessToJobObject(job, process.hProcess)) goto done;
@@ -382,7 +390,13 @@ int wmain(int argc, wchar_t **argv) {
     CloseHandle(marker);
     if (ResumeThread(process.hThread) == (DWORD)-1) goto done;
     startupStage = 0;
-    result = trace_loader(&process);
+    HANDLE waits[2] = {parent, process.hProcess};
+    ULONGLONG deadline = GetTickCount64() + 300000;
+    for (;;) {
+        DWORD wait = WaitForMultipleObjects(2, waits, FALSE, 100);
+        if (wait == WAIT_OBJECT_0 + 1) { DWORD code = 3; if (GetExitCodeProcess(process.hProcess, &code)) result = (int)code; if (code != 0) fprintf(stderr, "Sandbox Java exit 0x%08lx\n", code); break; }
+        if (wait != WAIT_TIMEOUT || GetTickCount64() >= deadline || !threads_within_budget(process.dwProcessId)) break;
+    }
 done:
     if (startupStage != 0) result = (int)((startupStage << 16) | (GetLastError() & 0xFFFF));
     if (process.hProcess != NULL) {

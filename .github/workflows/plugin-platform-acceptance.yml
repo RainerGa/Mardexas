@@ -37,17 +37,8 @@ jobs:
         shell: pwsh
         timeout-minutes: 8
         run: |
-          $image = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\mardexas-probe.exe'
-          if (Test-Path $image) { throw 'Diagnostic image already configured' }
-          New-Item $image | Out-Null
-          try {
-            New-ItemProperty $image -Name GlobalFlag -PropertyType String -Value '0x00000002' | Out-Null
-            mvn -B -ntp -pl plugin-runtime -am '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' '-Dtest=PlatformSandboxTest#installedBackendRunsBothSignedContracts' '-Dsurefire.failIfNoSpecifiedTests=false' test
-            $testExit = $LASTEXITCODE
-          } finally {
-            Remove-Item $image
-          }
-          exit $testExit
+          mvn -B -ntp -pl plugin-runtime -am '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' '-Dtest=PlatformSandboxTest#installedBackendRunsBothSignedContracts' '-Dsurefire.failIfNoSpecifiedTests=false' test
+          exit $LASTEXITCODE
       - name: Save platform evidence
         if: always()
         uses: actions/upload-artifact@v7.0.2

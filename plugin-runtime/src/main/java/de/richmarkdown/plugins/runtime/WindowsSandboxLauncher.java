@@ -105,7 +105,7 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
     }
 
     private ProcessBuilder builder(List<String> arguments) {
-        var builder = new ProcessBuilder(arguments).redirectError(ProcessBuilder.Redirect.DISCARD);
+        var builder = new ProcessBuilder(arguments).redirectError(ProcessBuilder.Redirect.INHERIT);
         builder.environment().clear();
         String systemRoot = System.getenv("SystemRoot");
         if (systemRoot != null) builder.environment().put("SystemRoot", systemRoot);
@@ -128,7 +128,7 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
         try {
             var helper = RunnerInstallation.current(temporary, "mardexas-sandbox.exe");
             var process = new ProcessBuilder(helper.guard().toString(), "--policy", file.toAbsolutePath().normalize().toString())
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+                    .redirectError(ProcessBuilder.Redirect.INHERIT).start();
             try {
                 // Read concurrently with the process so a full stdout pipe cannot deadlock the wait.
                 var reader = java.util.concurrent.CompletableFuture.supplyAsync(() -> {

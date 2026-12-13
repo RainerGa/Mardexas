@@ -41,7 +41,6 @@ public final class PluginRunner {
         var output = new ProtocolOutput();
         // Plugin println output cannot corrupt or fill the protocol pipe accidentally.
         System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
-        System.setErr(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
         var pending = new ConcurrentHashMap<Long, CompletableFuture<com.google.gson.JsonElement>>();
         var sequence = new AtomicLong();
         var busy = new java.util.concurrent.atomic.AtomicBoolean();
@@ -289,6 +288,7 @@ public final class PluginRunner {
                         busy.set(false);
                         output.write(PluginWire.response(id, result));
                     } catch (Throwable failure) {
+                        failure.printStackTrace();
                         busy.set(false);
                         try { output.write(PluginWire.failure(id)); }
                         catch (IOException ignored) { /* Broker closes the process after transport failure. */ }

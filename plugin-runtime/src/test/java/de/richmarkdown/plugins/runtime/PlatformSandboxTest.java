@@ -61,6 +61,25 @@ class PlatformSandboxTest {
     }
 
     @Test @EnabledOnOs(OS.WINDOWS)
+    void windowsCleanupWaitsForTransientLocksButRejectsPersistentOnes() throws Exception {
+        Path jar = Files.writeString(temporary.resolve("plugin.jar"), "locked");
+        // FileInputStream opens without FILE_SHARE_DELETE on Windows.
+        CompletableFuture<Void> deletion;
+        try (var lock = new java.io.FileInputStream(jar.toFile())) {
+            assertTrue(lock.getFD().valid());
+            assertThrows(java.nio.file.FileSystemException.class,
+                    () -> WindowsSandboxLauncher.deleteAfterExit(jar, System.nanoTime()));
+            deletion = CompletableFuture.runAsync(() -> {
+                try { WindowsSandboxLauncher.deleteAfterExit(jar, System.nanoTime() + TimeUnit.SECONDS.toNanos(3)); }
+                catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            });
+            assertThrows(java.util.concurrent.TimeoutException.class, () -> deletion.get(100, TimeUnit.MILLISECONDS));
+        }
+        deletion.get(5, TimeUnit.SECONDS);
+        assertTrue(Files.notExists(jar));
+    }
+
+    @Test @EnabledOnOs(OS.WINDOWS)
     void windowsPolicyCannotBeEstablishedByUserOwnedFiles() throws Exception {
         Path policy = temporary.resolve("policy.json"); Files.writeString(policy, "{}");
         assertThrows(java.io.IOException.class, () -> PluginPolicyFiles.readServices(policy));

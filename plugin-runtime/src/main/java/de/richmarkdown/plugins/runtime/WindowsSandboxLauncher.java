@@ -5,6 +5,7 @@ import de.richmarkdown.plugins.PluginPackages;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -167,7 +168,26 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
     private static void remove(Path stage) throws IOException {
         if (!Files.exists(stage, LinkOption.NOFOLLOW_LINKS)) return;
         try (var walk = Files.walk(stage)) {
-            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) deleteAfterExit(path, deadline);
+        }
+    }
+
+    // Windows may briefly retain a sharing lock after job termination. Bound retries
+    // across the entire snapshot and keep the slot reserved on persistent failure.
+    static void deleteAfterExit(Path path, long deadline) throws IOException {
+        for (;;) {
+            try {
+                Files.delete(path);
+                return;
+            } catch (FileSystemException locked) {
+                if (System.nanoTime() - deadline >= 0) throw locked;
+                try { Thread.sleep(25); }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Windows snapshot cleanup interrupted", interrupted);
+                }
+            }
         }
     }
 }

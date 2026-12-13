@@ -365,6 +365,25 @@ class FatJarArchitectureTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     checker.verify('linux', jar)
 
+    def test_executable_jar_requires_launcher_and_application_resources(self):
+        checker = load('verify-fat-jar')
+        with tempfile.TemporaryDirectory() as temporary:
+            jar = Path(temporary) / 'editor.jar'
+            for missing in [None, *checker.REQUIRED_ENTRIES]:
+                with zipfile.ZipFile(jar, 'w') as archive:
+                    for name in checker.REQUIRED_ENTRIES - {missing}:
+                        archive.writestr(name, b'Main-Class: de.richmarkdown.Launcher\r\n')
+                if missing is None:
+                    checker.verify_application(jar)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'Missing application entries'):
+                        checker.verify_application(jar)
+            with zipfile.ZipFile(jar, 'w') as archive:
+                for name in checker.REQUIRED_ENTRIES:
+                    archive.writestr(name, b'Main-Class: WrongLauncher\n')
+            with self.assertRaisesRegex(ValueError, 'Main-Class'):
+                checker.verify_application(jar)
+
     def test_root_and_versioned_module_descriptors_are_rejected(self):
         checker = load('verify-fat-jar')
         with tempfile.TemporaryDirectory() as temporary:

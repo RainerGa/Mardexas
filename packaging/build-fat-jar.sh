@@ -57,34 +57,6 @@ if [[ "$PLATFORM" == linux || "$PLATFORM" == win ]]; then
         --javac "$JAVAC_COMMAND" --fat-jar "$BUILT_JAR"
 fi
 
-# Strukturprüfung: Manifest, Launcher, App-Ressourcen, JavaFX-Natives je OS.
-MAIN_CLASS="$(unzip -p "$BUILT_JAR" META-INF/MANIFEST.MF | tr -d '\r' | sed -n 's/^Main-Class: //p')"
-if [[ "$MAIN_CLASS" != "de.richmarkdown.Launcher" ]]; then
-    echo "Unerwartete Main-Class im Manifest: '$MAIN_CLASS'." >&2
-    exit 1
-fi
-for entry in \
-    de/richmarkdown/Launcher.class \
-    de/richmarkdown/RichMarkDownEditorApp.class \
-    de/richmarkdown/i18n/messages_en.properties \
-    de/richmarkdown/ui/app.css \
-    com/gluonhq/richtextarea/RichTextArea.class ; do
-    if ! unzip -l "$BUILT_JAR" "$entry" >/dev/null 2>&1; then
-        echo "Eintrag fehlt im FAT-JAR: $entry" >&2
-        exit 1
-    fi
-done
-# Native Bibliotheken je Plattform (mindestens je ein Treffer pro OS).
-NATIVE_COUNT="$(unzip -l "$BUILT_JAR" | grep -ciE '\.(so|dll|dylib)' || true)"
-if [[ "$NATIVE_COUNT" -eq 0 ]]; then
-    echo "Keine nativen Bibliotheken (.so/.dll/.dylib) im FAT-JAR." >&2
-    exit 1
-fi
-if unzip -l "$BUILT_JAR" | grep -q 'module-info.class'; then
-    echo "FAT-JAR darf keine module-info.class enthalten (Classpath-JAR)." >&2
-    exit 1
-fi
-
 mkdir -p "$PROJECT_DIR/dist"
 cp "$BUILT_JAR" "$OUTPUT_JAR"
 echo "FAT-JAR: $OUTPUT_JAR"

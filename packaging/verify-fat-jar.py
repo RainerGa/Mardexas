@@ -1,9 +1,30 @@
 #!/usr/bin/env python3
-"""Reject mixed-architecture JavaFX libraries in executable shaded JARs."""
+"""Check the application entry point, resources and native libraries of executable JARs."""
 import argparse
 from pathlib import Path
 import struct
 import zipfile
+
+
+REQUIRED_ENTRIES = {
+    'META-INF/MANIFEST.MF',
+    'de/richmarkdown/Launcher.class',
+    'de/richmarkdown/RichMarkDownEditorApp.class',
+    'de/richmarkdown/i18n/messages_en.properties',
+    'de/richmarkdown/ui/app.css',
+    'com/gluonhq/richtextarea/RichTextArea.class',
+}
+
+
+def verify_application(path):
+    with zipfile.ZipFile(path) as archive:
+        missing = REQUIRED_ENTRIES.difference(archive.namelist())
+        if missing:
+            raise ValueError(f'Missing application entries: {sorted(missing)}')
+        manifest = archive.read('META-INF/MANIFEST.MF').decode('utf-8').splitlines()
+        launchers = [line for line in manifest if line.startswith('Main-Class:')]
+        if launchers != ['Main-Class: de.richmarkdown.Launcher']:
+            raise ValueError('Unexpected Main-Class in executable JAR')
 
 
 def machine(data, extension):
@@ -45,4 +66,5 @@ if __name__ == '__main__':
     parser.add_argument('platform', choices=('linux', 'win', 'mac', 'mac-aarch64'))
     parser.add_argument('jar', type=Path)
     args = parser.parse_args()
+    verify_application(args.jar)
     print(f'Checked {verify(args.platform, args.jar)} native libraries for {args.platform}')

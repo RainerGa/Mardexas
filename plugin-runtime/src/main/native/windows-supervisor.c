@@ -223,6 +223,7 @@ int wmain(int argc, wchar_t **argv) {
     PSECURITY_DESCRIPTOR jobSecurity = NULL, treeSecurity = NULL;
     PSID sid = NULL;
     BOOL profileCreated = FALSE;
+    LPWSTR profileDirectory = NULL;
     STARTUPINFOEXW startup = {0}; startup.StartupInfo.cb = sizeof(startup);
     SIZE_T size = 0;
     if (parent == NULL || !descriptor(NULL, &jobSecurity)) goto done;
@@ -242,12 +243,10 @@ int wmain(int argc, wchar_t **argv) {
     unsigned int files = 0;
     LPWSTR sidText = NULL;
     if (!ConvertSidToStringSidW(sid, &sidText)) goto done;
-    LPWSTR profileDirectory = NULL;
     HRESULT folderStatus = GetAppContainerFolderPath(sidText, &profileDirectory);
     LocalFree(sidText);
     if (FAILED(folderStatus)) { SetLastError(HRESULT_CODE(folderStatus)); goto done; }
     BOOL protectedProfile = protect_tree(profileDirectory, acl, 0, &files);
-    CoTaskMemFree(profileDirectory);
     if (!protectedProfile || !protect_tree(argv[2], acl, 0, &files)) goto done;
     startupStage = 5;
     InitializeProcThreadAttributeList(NULL, 3, 0, &size);
@@ -279,10 +278,16 @@ int wmain(int argc, wchar_t **argv) {
         L"-XX:-UsePerfData -XX:+DisableAttachMechanism -Xlog:disable --enable-native-access=ALL-UNNAMED "
         L"-Dfile.encoding=UTF-8 -Djava.awt.headless=true \"-Djava.io.tmpdir=%ls\" \"-Dmardexas.runner.stage=%ls\" "
         L"-cp \"%ls\" de.richmarkdown.plugins.runtime.PluginRunner %ls", java, argv[2], argv[2], classpath, argv[5]) <= 0) goto done;
+    wchar_t systemRoot[MAX_PATH];
+    UINT rootLength = GetWindowsDirectoryW(systemRoot, MAX_PATH);
+    if (rootLength == 0 || rootLength >= MAX_PATH) goto done;
+    /* The environment is an alphabetically sorted, double-NUL-terminated block.
+       Redirect per-user and scratch paths to this run's protected directories. */
     wchar_t environment[32768];
-    DWORD rootLength = GetEnvironmentVariableW(L"SystemRoot", environment + 11, 32740);
-    if (rootLength == 0 || rootLength > 32739) goto done;
-    memcpy(environment, L"SystemRoot=", 11 * sizeof(wchar_t)); environment[11 + rootLength + 1] = 0;
+    int environmentLength = swprintf(environment, 32768,
+        L"LOCALAPPDATA=%ls%lcSystemRoot=%ls%lcTEMP=%ls%lcTMP=%ls%lcUSERPROFILE=%ls%lc",
+        profileDirectory, L'\0', systemRoot, L'\0', argv[2], L'\0', argv[2], L'\0', profileDirectory, L'\0');
+    if (environmentLength <= 0) goto done;
     startupStage = 13;
     if (GetFileAttributesW(java) == INVALID_FILE_ATTRIBUTES) goto done;
     startupStage = 8;
@@ -320,6 +325,7 @@ done:
     }
     if (job != NULL) { if (!drain_job(job)) result = 3; CloseHandle(job); }
     if (startup.lpAttributeList != NULL) { DeleteProcThreadAttributeList(startup.lpAttributeList); HeapFree(GetProcessHeap(), 0, startup.lpAttributeList); }
+    CoTaskMemFree(profileDirectory);
     if (profileCreated && !remove_profile(name + 6)) result = 3;
     if (sid != NULL) FreeSid(sid);
     if (jobSecurity != NULL) LocalFree(jobSecurity);

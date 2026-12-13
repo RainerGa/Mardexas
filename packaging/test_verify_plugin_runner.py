@@ -26,7 +26,8 @@ class PluginDistributionCheckTest(unittest.TestCase):
             command = launch.call_args.args[0]
             self.assertEqual(['flatpak', '--user', 'run', '--command=/app/opt/mardexas/lib/runtime/bin/java',
                               'io.github.rainerga.Mardexas'], command[:5])
-            self.assertTrue(Path(command[-1]).is_relative_to(root / '.var/app/io.github.rainerga.Mardexas/cache'))
+            expected_cache = (root / '.var/app/io.github.rainerga.Mardexas/cache').resolve(strict=True)
+            self.assertEqual(expected_cache, Path(command[-1]).parent.parent)
             self.assertFalse(any(value.startswith(('--filesystem=', '--talk-name=')) for value in command))
 
     def test_incomplete_or_ambiguous_distribution_never_launches_java(self):

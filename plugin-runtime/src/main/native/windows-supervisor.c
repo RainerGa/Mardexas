@@ -204,7 +204,15 @@ static int probe_jvm(const wchar_t *stage) {
     HANDLE image = CreateFileW(file, GENERIC_READ | GENERIC_EXECUTE, FILE_SHARE_READ,
         NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     fwprintf(stderr, L"Sandbox JVM file win32=%lu\n", image != INVALID_HANDLE_VALUE ? 0UL : GetLastError());
-    if (image != INVALID_HANDLE_VALUE) CloseHandle(image);
+    if (image != INVALID_HANDLE_VALUE) {
+        HANDLE mapping = CreateFileMappingW(image, NULL, PAGE_EXECUTE_READ | SEC_IMAGE, 0, 0, NULL);
+        fwprintf(stderr, L"Sandbox JVM mapping win32=%lu\n", mapping ? 0UL : GetLastError());
+        if (mapping) CloseHandle(mapping);
+        CloseHandle(image);
+    }
+    HMODULE unresolved = LoadLibraryExW(file, NULL, DONT_RESOLVE_DLL_REFERENCES);
+    fwprintf(stderr, L"Sandbox JVM no imports win32=%lu\n", unresolved ? 0UL : GetLastError());
+    if (unresolved) FreeLibrary(unresolved);
     HMODULE jvm = LoadLibraryW(file);
     fwprintf(stderr, L"Sandbox JVM image win32=%lu\n", jvm ? 0UL : GetLastError());
     return jvm ? 0 : 1;

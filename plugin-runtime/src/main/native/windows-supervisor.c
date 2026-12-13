@@ -206,6 +206,7 @@ int wmain(int argc, wchar_t **argv) {
             || (*c >= L'0' && *c <= L'9') || *c == L'.' || *c == L'_' || *c == L'$')) return 2;
     }
     int result = 3;
+    unsigned int startupStage = 1;
     HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, parentId);
     HANDLE job = NULL;
     PROCESS_INFORMATION process = {0};
@@ -214,18 +215,23 @@ int wmain(int argc, wchar_t **argv) {
     STARTUPINFOEXW startup = {0}; startup.StartupInfo.cb = sizeof(startup);
     SIZE_T size = 0;
     if (parent == NULL || !descriptor(NULL, &jobSecurity)) goto done;
+    startupStage = 2;
     SECURITY_ATTRIBUTES security = {sizeof(security), jobSecurity, FALSE};
     job = CreateJobObjectW(&security, name);
     if (job == NULL || GetLastError() == ERROR_ALREADY_EXISTS || !configure_job(job)) goto done;
+    startupStage = 3;
     /* A fresh profileless LPAC has no persistent writable profile or loopback exemptions. */
     if (FAILED(DeriveAppContainerSidFromAppContainerName(name + 6, &sid)) || !descriptor(sid, &treeSecurity)) goto done;
     PACL acl = NULL; BOOL present = FALSE, defaulted = FALSE;
     if (!GetSecurityDescriptorDacl(treeSecurity, &present, &acl, &defaulted) || !present || acl == NULL) goto done;
+    startupStage = 4;
     unsigned int files = 0;
     if (!protect_tree(argv[2], acl, 0, &files)) goto done;
+    startupStage = 5;
     InitializeProcThreadAttributeList(NULL, 3, 0, &size);
     startup.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
     if (startup.lpAttributeList == NULL || !InitializeProcThreadAttributeList(startup.lpAttributeList, 3, 0, &size)) goto done;
+    startupStage = 6;
     SECURITY_CAPABILITIES capabilities = {0}; capabilities.AppContainerSid = sid;
     DWORD policy = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
     HANDLE handles[3] = {GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE)};
@@ -238,6 +244,7 @@ int wmain(int argc, wchar_t **argv) {
             handles, sizeof(handles), NULL, NULL)) goto done;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup.StartupInfo.hStdInput = handles[0]; startup.StartupInfo.hStdOutput = handles[1]; startup.StartupInfo.hStdError = handles[2];
+    startupStage = 7;
     wchar_t java[32768], command[32768], classpath[16384];
     if (swprintf(java, 32768, L"%ls\\jre\\bin\\java.exe", argv[2]) <= 0) goto done;
     classpath[0] = 0;
@@ -254,17 +261,24 @@ int wmain(int argc, wchar_t **argv) {
     DWORD rootLength = GetEnvironmentVariableW(L"SystemRoot", environment + 11, 32740);
     if (rootLength == 0 || rootLength > 32739) goto done;
     memcpy(environment, L"SystemRoot=", 11 * sizeof(wchar_t)); environment[11 + rootLength + 1] = 0;
+    startupStage = 8;
     if (!CreateProcessW(java, command, NULL, NULL, TRUE,
             EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
             environment, argv[2], &startup.StartupInfo, &process)) goto done;
-    if (!AssignProcessToJobObject(job, process.hProcess) || !sandbox_token(process.hProcess) || !sandbox_job(job)
-) goto done;
+    startupStage = 9;
+    if (!AssignProcessToJobObject(job, process.hProcess)) goto done;
+    startupStage = 10;
+    if (!sandbox_token(process.hProcess)) goto done;
+    startupStage = 11;
+    if (!sandbox_job(job)) goto done;
+    startupStage = 12;
     wchar_t ready[32768];
     if (swprintf(ready, 32768, L"%ls\\ready", argv[2]) <= 0) goto done;
     HANDLE marker = CreateFileW(ready, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
     if (marker == INVALID_HANDLE_VALUE) goto done;
     CloseHandle(marker);
     if (ResumeThread(process.hThread) == (DWORD)-1) goto done;
+    startupStage = 0;
     HANDLE waits[2] = {parent, process.hProcess};
     ULONGLONG deadline = GetTickCount64() + 300000;
     for (;;) {
@@ -273,6 +287,7 @@ int wmain(int argc, wchar_t **argv) {
         if (wait != WAIT_TIMEOUT || GetTickCount64() >= deadline || !threads_within_budget(process.dwProcessId)) break;
     }
 done:
+    if (startupStage != 0) result = (int)((startupStage << 16) | (GetLastError() & 0xFFFF));
     if (process.hProcess != NULL) {
         /* Also terminate a suspended child when assignment failed: it is not yet a job member. */
         TerminateProcess(process.hProcess, 1);

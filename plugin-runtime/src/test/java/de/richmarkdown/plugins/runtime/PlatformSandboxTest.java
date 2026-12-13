@@ -37,6 +37,13 @@ class PlatformSandboxTest {
             };
             try (var registry = new PluginRegistry(store, fixture.policy, SandboxLaunchers.fromInstallation(temporary.resolve("runtime")), event -> { }, Duration.ofSeconds(20))) {
                 var handle = registry.start("test.plugin", Set.of("doc"), context, () -> { }).toCompletableFuture().get(30, TimeUnit.SECONDS);
+                Path profile;
+                try (var entries = Files.list(temporary.resolve("runtime"))) {
+                    Path runner = entries.filter(path -> path.getFileName().toString().startsWith("runner-"))
+                            .findFirst().orElseThrow();
+                    profile = Path.of(System.getenv("LOCALAPPDATA"), "Packages", "Mardexas-" + runner.getFileName());
+                    assertTrue(Files.isDirectory(profile), "Expected a temporary AppContainer profile");
+                }
                 handle.execute(new PluginCommand("host-file-probe", "doc")).toCompletableFuture().get(25, TimeUnit.SECONDS);
                 state.set(new DocumentSnapshot("doc", 2, Integer.toString(listener.getLocalPort()), false));
                 handle.execute(new PluginCommand("loopback-probe", "doc")).toCompletableFuture().get(25, TimeUnit.SECONDS);
@@ -45,6 +52,7 @@ class PlatformSandboxTest {
                 assertThrows(Exception.class, () -> handle.execute(new PluginCommand("threads", "doc")).toCompletableFuture().get(25, TimeUnit.SECONDS));
                 handle.termination().toCompletableFuture().get(10, TimeUnit.SECONDS);
                 assertEquals("host only", Files.readString(canary));
+                assertTrue(Files.notExists(profile), "AppContainer profile survived runner termination");
                 try (var entries = Files.list(temporary.resolve("runtime"))) {
                     assertFalse(entries.anyMatch(path -> path.getFileName().toString().startsWith("runner-")));
                 }

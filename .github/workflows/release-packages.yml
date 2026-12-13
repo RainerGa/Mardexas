@@ -169,7 +169,7 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.value }}
         run: |
           dbus-run-session -- bash -euc '
-            flatpak install --user --assumeyes --noninteractive --no-gpg-verify "dist/Mardexas-$APP_VERSION-linux-x86_64.flatpak"
+            flatpak install --user --assumeyes --noninteractive --bundle "dist/Mardexas-$APP_VERSION-linux-x86_64.flatpak"
             python3 packaging/verify-plugin-runner.py \
               --java /app/opt/mardexas/lib/runtime/bin/java --javac "$JAVA_HOME/bin/javac" \
               --runner-dir dist/linux/Mardexas/lib/plugin-runner --flatpak-app io.github.rainerga.Mardexas

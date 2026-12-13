@@ -49,12 +49,13 @@ def verify_installation(java_home, installation, c_library_path=None):
         data = metadata.plugin_metadata(runner)
         data['resources'].extend({'glob': 'de/richmarkdown/plugins/runtime/' + name + '.class'} for name in ('FixturePlugin', 'FixtureServicesPluginV2'))
         (configuration / 'reachability-metadata.json').write_text(json.dumps(data), encoding='utf-8')
-        binary = directory / ('probe.exe' if os.name == 'nt' else 'probe')
+        output_base = directory / 'probe'
+        binary = output_base.with_suffix('.exe') if os.name == 'nt' else output_base
         library_options = [] if c_library_path is None else ['-H:CLibraryPath=' + str(c_library_path)]
         subprocess.run([str(java_home / ('bin/native-image.cmd' if os.name == 'nt' else 'bin/native-image')), '-J-Xmx4g', '--parallelism=2', *library_options,
                         '--no-fallback', '--exact-reachability-metadata', '-march=compatibility',
                         '-H:ConfigurationFileDirectories=' + str(configuration),
-                        '-cp', classpath + os.pathsep + str(compiled), PROBE, '-o', str(binary)],
+                        '-cp', classpath + os.pathsep + str(compiled), PROBE, '-o', str(output_base)],
                        check=True, timeout=900)
         # The same native executable must reject both a missing companion and
         # a companion symlink, even with a usable Java installation on PATH.

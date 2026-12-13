@@ -5,7 +5,7 @@
 JNIEXPORT void JNICALL
 Java_de_richmarkdown_plugins_runtime_NativeSandbox_install(JNIEnv *env, jclass type) {
     (void)type;
-    if (!sandbox_token(GetCurrentProcess()) || !sandbox_job(NULL)) {
+    if (!sandbox_token(GetCurrentProcess(), NULL) || !sandbox_job(NULL)) {
         jclass failure = (*env)->FindClass(env, "java/lang/SecurityException");
         if (failure != NULL) (*env)->ThrowNew(env, failure, "Mandatory AppContainer and Job Object limits unavailable");
     }

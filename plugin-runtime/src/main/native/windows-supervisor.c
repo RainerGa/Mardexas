@@ -297,7 +297,7 @@ int wmain(int argc, wchar_t **argv) {
     startupStage = 9;
     if (!AssignProcessToJobObject(job, process.hProcess)) goto done;
     startupStage = 10;
-    if (!sandbox_token(process.hProcess)) goto done;
+    if (!sandbox_token(process.hProcess, sid)) goto done;
     startupStage = 11;
     if (!sandbox_job(job)) goto done;
     startupStage = 12;

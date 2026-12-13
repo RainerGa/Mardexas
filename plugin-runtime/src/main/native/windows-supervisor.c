@@ -312,7 +312,7 @@ int wmain(int argc, wchar_t **argv) {
     ULONGLONG deadline = GetTickCount64() + 300000;
     for (;;) {
         DWORD wait = WaitForMultipleObjects(2, waits, FALSE, 100);
-        if (wait == WAIT_OBJECT_0 + 1) { DWORD code = 3; if (GetExitCodeProcess(process.hProcess, &code)) result = (int)code; break; }
+        if (wait == WAIT_OBJECT_0 + 1) { DWORD code = 3; if (GetExitCodeProcess(process.hProcess, &code)) result = (int)code; if (code != 0) fprintf(stderr, "Sandbox Java exit 0x%08lx\n", code); break; }
         if (wait != WAIT_TIMEOUT || GetTickCount64() >= deadline || !threads_within_budget(process.dwProcessId)) break;
     }
 done:

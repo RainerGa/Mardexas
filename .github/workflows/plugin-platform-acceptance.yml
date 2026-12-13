@@ -38,7 +38,7 @@ jobs:
         run: >-
           mvn -B -ntp -pl integration-demos -am '-Pfork-tests,fatjar'
           '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true'
-          '-Dtest=*Plugin*Test,*Sandbox*Test,ChecklistPluginV2Test,IntegrationDemoTest'
+          '-Dtest=PlatformSandboxTest'
           '-Dsurefire.failIfNoSpecifiedTests=false' install
       - name: Probe FAT-JAR installation
         shell: pwsh

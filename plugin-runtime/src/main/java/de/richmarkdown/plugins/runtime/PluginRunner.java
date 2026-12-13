@@ -36,7 +36,6 @@ public final class PluginRunner {
         var output = new ProtocolOutput();
         // Plugin println output cannot corrupt or fill the protocol pipe accidentally.
         System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
-        System.setErr(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
         var pending = new ConcurrentHashMap<Long, CompletableFuture<com.google.gson.JsonElement>>();
         var sequence = new AtomicLong();
         var busy = new java.util.concurrent.atomic.AtomicBoolean();
@@ -207,7 +206,13 @@ public final class PluginRunner {
         };
         // Initialize worker machinery before applying TSYNC to all JVM threads.
         worker.submit(() -> { }).get();
-        NativeSandbox.install();
+        try {
+            NativeSandbox.install();
+        } catch (RuntimeException | LinkageError failure) {
+            failure.printStackTrace();
+            throw failure;
+        }
+        System.setErr(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
         try (var loader = new URLClassLoader(new java.net.URL[]{stage.resolve("plugin.jar").toUri().toURL()},
                 Plugin.class.getClassLoader())) {
             Class<?> entry = Class.forName(args[0], true, loader);

@@ -106,7 +106,7 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
     }
 
     private ProcessBuilder builder(List<String> arguments) {
-        var builder = new ProcessBuilder(arguments).redirectError(ProcessBuilder.Redirect.DISCARD);
+        var builder = new ProcessBuilder(arguments).redirectError(ProcessBuilder.Redirect.INHERIT);
         builder.environment().clear();
         String systemRoot = System.getenv("SystemRoot");
         if (systemRoot != null) builder.environment().put("SystemRoot", systemRoot);

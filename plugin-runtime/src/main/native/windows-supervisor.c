@@ -106,11 +106,11 @@ static BOOL remove_profile(const wchar_t *moniker) {
 }
 
 static BOOL drain_job(HANDLE job) {
-    if (!TerminateJobObject(job, 1)) return FALSE;
     for (unsigned int i = 0; i < 500; i++) {
         JOBOBJECT_BASIC_ACCOUNTING_INFORMATION state = {0};
         if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &state, sizeof(state), NULL)) return FALSE;
         if (state.ActiveProcesses == 0) return TRUE;
+        if (i == 0 && !TerminateJobObject(job, 1)) return FALSE;
         Sleep(10);
     }
     return FALSE;
@@ -192,18 +192,26 @@ static int read_policy(const wchar_t *path) {
 }
 
 int wmain(int argc, wchar_t **argv) {
-    if (argc != 3 && argc != 6) return 2;
+    if (argc != 3 && argc != 4 && argc != 6) return 2;
     if (argc == 3 && wcscmp(argv[1], L"--policy") == 0) return read_policy(argv[2]);
     wchar_t name[128];
     if (!job_name(argv[2], name, 128)) return 2;
-    if (argc == 3 && wcscmp(argv[1], L"--stop") == 0) {
+    if (argc == 4 && wcscmp(argv[1], L"--stop") == 0) {
+        wchar_t *tail = NULL;
+        unsigned long supervisorId = wcstoul(argv[3], &tail, 10);
+        if (*tail || supervisorId == 0) return 2;
+        HANDLE supervisor = OpenProcess(SYNCHRONIZE, FALSE, supervisorId);
+        if (supervisor == NULL && GetLastError() != ERROR_INVALID_PARAMETER) return 4;
         HANDLE job = OpenJobObjectW(JOB_OBJECT_TERMINATE | JOB_OBJECT_QUERY, FALSE, name);
-        if (job == NULL) {
-            return GetLastError() == ERROR_FILE_NOT_FOUND && remove_profile(name + 6) ? 0 : 3;
-        }
-        BOOL stopped = drain_job(job);
-        CloseHandle(job);
-        return stopped && remove_profile(name + 6) ? 0 : 3;
+        BOOL stopped = job != NULL ? drain_job(job) : GetLastError() == ERROR_FILE_NOT_FOUND;
+        if (job != NULL) CloseHandle(job);
+        /* The supervisor owns normal profile teardown. Never race its deletion
+         * with crash recovery, even when the last job handle is already closed. */
+        DWORD wait = supervisor != NULL ? WaitForSingleObject(supervisor, 5000) : WAIT_OBJECT_0;
+        if (supervisor != NULL) CloseHandle(supervisor);
+        if (!stopped) return 5;
+        if (wait != WAIT_OBJECT_0) return 6;
+        return remove_profile(name + 6) ? 0 : 7;
     }
     if (argc != 6 || wcscmp(argv[1], L"--run") != 0) return 2;
     wchar_t *end = NULL;

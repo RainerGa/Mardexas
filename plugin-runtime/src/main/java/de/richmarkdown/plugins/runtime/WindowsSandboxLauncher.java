@@ -72,8 +72,7 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
                     // The independent stop process waits for ActiveProcesses == 0. Killing only
                     // the supervisor would not provide a confirmed process-group termination.
                     try {
-                        stop(stage);
-                        process.destroyForcibly();
+                        stop(stage, process);
                         if (!process.waitFor(5, TimeUnit.SECONDS)) throw new IOException("Supervisor termination unconfirmed");
                         process.getInputStream().close(); process.getOutputStream().close();
                         remove(stage); closed = true;
@@ -85,13 +84,12 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
             };
         } catch (IOException | RuntimeException failure) {
             if (started != null) {
-                try { stop(stage); }
+                try { stop(stage, started); }
                 catch (IOException cleanup) {
                     started.destroyForcibly();
                     cleanup.addSuppressed(failure);
                     throw new SandboxCleanupException("Windows startup cleanup unconfirmed", cleanup);
                 }
-                started.destroyForcibly();
                 try {
                     if (!started.waitFor(5, TimeUnit.SECONDS)) throw new IOException("Windows supervisor termination unconfirmed");
                 } catch (IOException cleanup) { throw new SandboxCleanupException("Windows startup cleanup unconfirmed", cleanup); }
@@ -113,10 +111,12 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
         return builder;
     }
 
-    private void stop(Path stage) throws IOException {
-        var process = builder(List.of(supervisor.toString(), "--stop", stage.toString())).start();
+    private void stop(Path stage, Process runner) throws IOException {
+        var process = builder(List.of(supervisor.toString(), "--stop", stage.toString(), Long.toString(runner.pid()))).start();
         try {
-            if (!process.waitFor(7, TimeUnit.SECONDS) || process.exitValue() != 0) throw new IOException("Windows job termination unconfirmed");
+            if (!process.waitFor(12, TimeUnit.SECONDS)) throw new IOException("Windows job termination timed out");
+            if (process.exitValue() != 0) throw new IOException("Windows job termination unconfirmed (stop exit "
+                    + process.exitValue() + ")");
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt(); throw new IOException("Windows job termination interrupted", interrupted);
         } finally { process.destroyForcibly(); }

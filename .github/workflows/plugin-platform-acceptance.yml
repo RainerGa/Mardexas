@@ -16,13 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          submodules: false
-          fetch-depth: 1
+          submodules: recursive
+          fetch-depth: 0
       - uses: actions/setup-java@v6.2.0
         with:
           distribution: temurin
           java-version: '25'
-
+          cache: maven
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
@@ -33,29 +33,23 @@ jobs:
           Get-CimInstance Win32_ComputerSystem | Select-Object NumberOfLogicalProcessors
           Get-Process java, javaw -ErrorAction SilentlyContinue | Select-Object Id, WorkingSet64
       # One fork also covers machines whose effective container memory budget is unknown.
-      - name: Trace the isolated fixed JVM-loader diagnostic
+      - name: Check isolation and signed plugins
         shell: pwsh
         timeout-minutes: 8
         run: |
-          $stage = Join-Path $env:RUNNER_TEMP "runner-$(New-Guid)"
-          New-Item -ItemType Directory $stage | Out-Null
-          Copy-Item $env:JAVA_HOME "$stage\jre" -Recurse
-          ./plugin-runtime/build-sandbox-windows.ps1 -OutputDirectory "$env:RUNNER_TEMP\native"
-          Copy-Item "$env:RUNNER_TEMP\native\mardexas-sandbox.dll" "$stage\guard.dll"
-          $etl = "$env:RUNNER_TEMP\loader.etl"
-          logman query providers | Select-String 'Loader|Kernel-File|Sxs'
-          @('Microsoft-Windows-Kernel-Registry 0xffffffffffffffff 5', 'Microsoft-Windows-Kernel-Process 0x40 5', 'Microsoft-Windows-User-Loader 0xffffffffffffffff 5') | Set-Content providers.txt -Encoding ascii
-          logman start MardexasTrace -ets -o $etl -pf providers.txt -bs 1024 -nb 32 128
-          if ($LASTEXITCODE) { throw 'ETW failed' }
-          & "$env:RUNNER_TEMP\native\mardexas-sandbox.exe" --run $stage $PID 1 example.Test 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\result.log"
-          $result = $LASTEXITCODE
-          logman stop MardexasTrace -ets
-          $child = Get-Content "$env:RUNNER_TEMP\result.log" | Select-String 'Sandbox Java pid (\d+)' | Select-Object -First 1
-          if ($child) {
-            $id = [int]$child.Matches[0].Groups[1].Value
-            Write-Host "Child $id"
-            Get-WinEvent -Path $etl -Oldest -FilterXPath "*[System[Execution[@ProcessID=$id]]]" | ForEach-Object {
-              "$($_.ProviderName) $($_.Id) $(($_.Properties | ForEach-Object Value) -join ' ')"
-            } | Select-Object -Last 320
-          }
-          Write-Host "Probe exit $result"
+          mvn -B -ntp -pl plugin-runtime -am '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' '-Dtest=PlatformSandboxTest,PluginCompatibilityTest,PluginV2*SandboxTest' '-Dsurefire.failIfNoSpecifiedTests=false' test
+          exit $LASTEXITCODE
+      - name: Save platform evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: windows-plugin-platform-acceptance
+          path: |
+            plugin-sdk/target/surefire-reports/
+            plugin-runtime/target/surefire-reports/
+            plugin-runtime/target/spotbugsXml.xml
+            editor/target/surefire-reports/
+            editor/target/spotbugsXml.xml
+            editor/target/plugin-platform-performance/
+            integration-demos/target/surefire-reports/
+          if-no-files-found: warn

@@ -41,18 +41,37 @@ static BOOL probe_package_access(HANDLE token, const wchar_t *sid, BOOL *allowed
     return checked;
 }
 
+/* The JDK's embedded assembly manifest needs Windows SideBySide registry reads.
+ * Obtain the named Windows capability from the OS in both supervisor and guard. */
+static PSID registry_read_sid(void) {
+    PSID *groups = NULL, *capabilities = NULL, sid = NULL;
+    DWORD groupCount = 0, count = 0;
+    if (!DeriveCapabilitySidsFromName(L"registryRead", &groups, &groupCount, &capabilities, &count)) return NULL;
+    for (DWORD i = 0; i < groupCount; i++) LocalFree(groups[i]);
+    LocalFree(groups);
+    if (count == 1) sid = capabilities[0];
+    else for (DWORD i = 0; i < count; i++) LocalFree(capabilities[i]);
+    LocalFree(capabilities);
+    return sid;
+}
+
 static BOOL sandbox_token(HANDLE process, PSID expectedSid) {
     HANDLE token = NULL, impersonation = NULL;
     DWORD size = 0, app = 0;
     BOOL valid = FALSE, packageAllowed = FALSE, allPackagesAllowed = FALSE;
     TOKEN_APPCONTAINER_INFORMATION *container = NULL;
     TOKEN_GROUPS *groups = NULL;
+    PSID registryRead = NULL;
     LPWSTR sid = NULL;
     if (!OpenProcessToken(process, TOKEN_QUERY | TOKEN_DUPLICATE, &token)) return FALSE;
     if (!GetTokenInformation(token, TokenIsAppContainer, &app, sizeof(app), &size) || app != 1) goto done;
     container = (TOKEN_APPCONTAINER_INFORMATION *)token_information(token, TokenAppContainerSid);
     groups = (TOKEN_GROUPS *)token_information(token, TokenCapabilities);
-    if (groups == NULL || groups->GroupCount != 0 || container == NULL || container->TokenAppContainer == NULL
+    registryRead = registry_read_sid();
+    if (groups == NULL || groups->GroupCount != 1 || registryRead == NULL
+        || !EqualSid(groups->Groups[0].Sid, registryRead)
+        || !(groups->Groups[0].Attributes & SE_GROUP_ENABLED)
+        || container == NULL || container->TokenAppContainer == NULL
         || !IsValidSid(container->TokenAppContainer)
         || (expectedSid != NULL && !EqualSid(container->TokenAppContainer, expectedSid))) goto done;
     /* Check effective LPAC access even on Windows versions that reject the LPAC token query. */
@@ -61,6 +80,7 @@ static BOOL sandbox_token(HANDLE process, PSID expectedSid) {
         && probe_package_access(impersonation, sid, &packageAllowed) && packageAllowed
         && probe_package_access(impersonation, L"AC", &allPackagesAllowed) && !allPackagesAllowed;
 done:
+    LocalFree(registryRead);
     if (sid != NULL) LocalFree(sid);
     if (impersonation != NULL) CloseHandle(impersonation);
     if (groups != NULL) HeapFree(GetProcessHeap(), 0, groups);

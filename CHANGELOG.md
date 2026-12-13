@@ -6,6 +6,13 @@ in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-13
+
+- Update RichTextArea to 3.8-RG to reduce edit allocations in large documents and open the page view progressively.
+- Compact the text edit buffer while preserving undo and redo.
+
+See the [1.3.1 release notes](releases/1.3.1.md) for the plugin and editor changes included in this release.
+
 ## [1.3.0] - 2026-12-13
 
 - Added Plugin API v2 for structured editing, diagnostics, file formats and tool views.

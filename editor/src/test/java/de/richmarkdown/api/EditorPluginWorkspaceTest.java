@@ -51,6 +51,19 @@ class EditorPluginWorkspaceTest {
             value.setWorkspace(window, Map.of("project", root)); return value;
         });
         try {
+            if (!secureDirectoryStreamsAvailable(root)) {
+                for (var operation : List.of(PluginWorkspace.Operation.READ_FILE,
+                        PluginWorkspace.Operation.WRITE_FILE, PluginWorkspace.Operation.OPEN_FILE)) {
+                    String content = operation == PluginWorkspace.Operation.WRITE_FILE ? "T0s=" : "";
+                    var denied = assertThrows(ExecutionException.class, () -> session.workspace(
+                            request(session, operation, "project", "note.md", content))
+                            .toCompletableFuture().get(5, TimeUnit.SECONDS));
+                    assertInstanceOf(java.io.IOException.class, denied.getCause());
+                    assertEquals("Secure directory traversal unavailable", denied.getCause().getMessage());
+                }
+                assertEquals("![literal](https://example.invalid/image)\nText 😀", Files.readString(root.resolve("note.md")));
+                return;
+            }
             var read = session.workspace(request(session, PluginWorkspace.Operation.READ_FILE, "project", "note.md", "")).toCompletableFuture().get(5, TimeUnit.SECONDS);
             assertEquals(Files.readString(root.resolve("note.md")), new String(Base64.getDecoder().decode(read.content()), java.nio.charset.StandardCharsets.UTF_8));
             session.workspace(request(session, PluginWorkspace.Operation.WRITE_FILE, "project", "result", "T0s=")).toCompletableFuture().get(5, TimeUnit.SECONDS);
@@ -128,6 +141,15 @@ class EditorPluginWorkspaceTest {
         Path root = Files.createDirectory(temporary.resolve("root"));
         Path outside = temporary.resolve("outside"); Files.writeString(outside, "private");
         Files.writeString(root.resolve("inside"), "allowed");
+        if (!secureDirectoryStreamsAvailable(root)) {
+            var read = assertThrows(java.io.IOException.class, () -> PluginWorkspaceFiles.read(root, "inside", 0, 64));
+            var write = assertThrows(java.io.IOException.class, () ->
+                    PluginWorkspaceFiles.write(root, "inside", new byte[]{42}, this, () -> { }));
+            assertEquals("Secure directory traversal unavailable", read.getMessage());
+            assertEquals(read.getMessage(), write.getMessage());
+            assertEquals("allowed", Files.readString(root.resolve("inside")));
+            return;
+        }
         assertEquals("allowed", new String(PluginWorkspaceFiles.read(root, "inside", 0, 64), java.nio.charset.StandardCharsets.UTF_8));
         Files.createSymbolicLink(root.resolve("link"), outside);
         Files.createSymbolicLink(root.resolve("directory"), temporary);
@@ -142,5 +164,11 @@ class EditorPluginWorkspaceTest {
         assertEquals("allowed", Files.readString(root.resolve("inside")));
         try (var files = Files.list(root)) { assertFalse(files.anyMatch(path -> path.getFileName().toString().startsWith(".plugin-"))); }
         assertThrows(IllegalArgumentException.class, () -> PluginWorkspaceFiles.read(root, "../outside", 0, 64));
+    }
+
+    private static boolean secureDirectoryStreamsAvailable(Path path) throws java.io.IOException {
+        try (var stream = Files.newDirectoryStream(path.toAbsolutePath().getRoot())) {
+            return stream instanceof java.nio.file.SecureDirectoryStream<?>;
+        }
     }
 }

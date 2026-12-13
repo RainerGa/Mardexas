@@ -22,14 +22,14 @@ mvn verify
 mvn -pl integration-demos -am install
 ```
 
-Application/library artifact: `de.richmarkdown:RichMarkDownEditor:1.3.0`.
+Application/library artifact: `de.richmarkdown:RichMarkDownEditor:1.3.1`.
 Use the **thin** JAR as a dependency, rather than an executable FAT JAR:
 
 ```xml
 <dependency>
   <groupId>de.richmarkdown</groupId>
   <artifactId>RichMarkDownEditor</artifactId>
-  <version>1.3.0</version>
+  <version>1.3.1</version>
 </dependency>
 ```
 
@@ -48,7 +48,7 @@ with `--enable-native-access=javafx.graphics`. Compile and run with matching
 JavaFX native libraries for the host architecture.
 
 `bash packaging/build-library.sh` creates
-`dist/Mardexas-1.3.0-library.zip`, containing the five custom artifacts (editor, text area, emoji, plugin SDK and
+`dist/Mardexas-1.3.1-library.zip`, containing the five custom artifacts (editor, text area, emoji, plugin SDK and
 plugin runtime) and their
 POMs in `repository/`, generated `javadoc/`, this reference, the complete command
 catalog, third-party notices and the executable demo project. Point a Maven

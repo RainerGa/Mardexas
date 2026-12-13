@@ -1,6 +1,6 @@
 """Distribution checks must use shipped classes and fail on incomplete or hung runners."""
 import importlib.util
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import tempfile
 import unittest
@@ -21,12 +21,13 @@ class PluginDistributionCheckTest(unittest.TestCase):
             child.returncode = 0
             child.communicate.return_value = ('PLUGIN_INSTALLATION_OK\nPLUGIN_INSTALLATION_V2_OK\n', None)
             with patch.object(probe.Path, 'home', return_value=root):
-                probe.verify(Path('/app/opt/mardexas/lib/runtime/bin/java'), Path('javac'),
+                probe.verify(PurePosixPath('/app/opt/mardexas/lib/runtime/bin/java'), Path('javac'),
                              runner_dir=root, flatpak_app='io.github.rainerga.Mardexas')
             command = launch.call_args.args[0]
             self.assertEqual(['flatpak', '--user', 'run', '--command=/app/opt/mardexas/lib/runtime/bin/java',
                               'io.github.rainerga.Mardexas'], command[:5])
-            self.assertTrue(Path(command[-1]).is_relative_to(root / '.var/app/io.github.rainerga.Mardexas/cache'))
+            expected_cache = (root / '.var/app/io.github.rainerga.Mardexas/cache').resolve(strict=True)
+            self.assertEqual(expected_cache, Path(command[-1]).parent.parent)
             self.assertFalse(any(value.startswith(('--filesystem=', '--talk-name=')) for value in command))
 
     def test_incomplete_or_ambiguous_distribution_never_launches_java(self):

@@ -51,7 +51,7 @@ Run the SDK packager using Java's module path (replace `GSON_JAR` with the Gson
 contains only the plugin; SDK and runtime libraries are supplied by the runner.
 
 ```sh
-java --module-path "plugin-sdk/target/plugin-sdk-1.3.0.jar:$GSON_JAR" \
+java --module-path "plugin-sdk/target/plugin-sdk-1.3.1.jar:$GSON_JAR" \
   --module de.richmarkdown.plugins/de.richmarkdown.plugins.PluginPackager \
   plugin-examples/literal-tools/manifest.json \
   plugin-examples/literal-tools/target/literal-tools-1.0.0.jar \

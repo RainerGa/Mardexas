@@ -3,11 +3,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
-@unittest.skipUnless(shutil.which('bash'), 'Bash is required')
+@unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('bash'), 'Linux Bash is required')
 class LinuxReleaseSetupTest(unittest.TestCase):
     def test_refuses_non_ci_or_incomplete_ci_environment_before_sudo(self):
         script = Path(__file__).with_name('setup-linux-release-ci.sh')

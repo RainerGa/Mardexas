@@ -141,8 +141,8 @@ class PluginCompatibilityTest {
         compile(plugin, baseline, List.of(entryPoint));
         // Only this class goes into the package. Old SDK stubs must never shadow the real API.
         try (var files = Files.walk(plugin)) {
-            assertEquals(List.of("compatibility/LegacyPlugin.class"), files.filter(Files::isRegularFile)
-                    .map(p -> plugin.relativize(p).toString()).toList());
+            assertEquals(List.of(Path.of("compatibility", "LegacyPlugin.class")), files.filter(Files::isRegularFile)
+                    .map(plugin::relativize).toList());
         }
         var bytes = new ByteArrayOutputStream();
         try (var output = new JarOutputStream(bytes)) {

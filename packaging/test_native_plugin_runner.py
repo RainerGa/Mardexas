@@ -51,7 +51,7 @@ class NativePluginRunnerTest(unittest.TestCase):
             original = legal / 'java.base/LICENSE'
             original.write_bytes(b'Original runtime license\n')
             alias = legal / 'java.xml/LICENSE'
-            alias.symlink_to('../java.base/LICENSE')
+            alias.symlink_to(Path('..') / 'java.base' / 'LICENSE')
             builder.materialize_legal_notices(runtime)
             self.assertFalse(alias.is_symlink())
             self.assertEqual(original.read_bytes(), alias.read_bytes())

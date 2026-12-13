@@ -40,7 +40,7 @@ import javafx.util.Duration;
  * Erst nach erfolgreicher Initialisierung wird das Hauptfenster erstellt und
  * angezeigt.
  *
- * @see EditorWindow
+ * @see de.richmarkdown.ui.EditorWindow
  * @see I18n
  */
 public class RichMarkDownEditorApp extends Application {

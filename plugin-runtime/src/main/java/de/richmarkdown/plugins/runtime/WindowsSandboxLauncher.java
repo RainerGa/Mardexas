@@ -53,7 +53,11 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
             Process process = builder(arguments).start(); started = process;
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (!Files.isRegularFile(stage.resolve("ready"), LinkOption.NOFOLLOW_LINKS)) {
-                if (!process.isAlive() || System.nanoTime() >= deadline) throw new IOException("Windows sandbox startup unconfirmed");
+                if (!process.isAlive()) {
+                    throw new IOException("Windows sandbox startup unconfirmed (supervisor exit 0x"
+                            + Integer.toUnsignedString(process.exitValue(), 16) + ")");
+                }
+                if (System.nanoTime() >= deadline) throw new IOException("Windows sandbox startup timed out");
                 try { Thread.sleep(10); }
                 catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt(); throw new IOException("Windows sandbox startup interrupted", interrupted);

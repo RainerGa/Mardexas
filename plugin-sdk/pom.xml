@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>de.richmarkdown</groupId><artifactId>plugin-sdk</artifactId><version>1.3.0</version>
+  <groupId>de.richmarkdown</groupId><artifactId>plugin-sdk</artifactId><version>1.3.1</version>
   <name>Mardexas Java Plugin SDK</name>
   <licenses><license><name>GPL-3.0-or-later</name><url>https://www.gnu.org/licenses/gpl-3.0.html</url></license></licenses>
   <properties><maven.compiler.release>25</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><mardexas.build.directory>${project.basedir}/target</mardexas.build.directory></properties>

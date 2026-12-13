@@ -195,7 +195,12 @@ static int probe_jvm(const wchar_t *stage) {
     wchar_t file[32768];
     const wchar_t *modules[] = {L"vcruntime140.dll", L"vcruntime140_1.dll", L"msvcp140.dll",
         L"version.dll", L"winmm.dll", L"psapi.dll", L"dbghelp.dll", L"advapi32.dll",
-        L"ws2_32.dll", L"ucrtbase.dll", L"user32.dll", L"powrprof.dll", L"umpdc.dll"};
+        L"ws2_32.dll", L"ucrtbase.dll", L"user32.dll", L"powrprof.dll", L"umpdc.dll",
+        L"api-ms-win-crt-string-l1-1-0.dll", L"api-ms-win-crt-stdio-l1-1-0.dll",
+        L"api-ms-win-crt-math-l1-1-0.dll", L"api-ms-win-crt-runtime-l1-1-0.dll",
+        L"api-ms-win-crt-utility-l1-1-0.dll", L"api-ms-win-crt-convert-l1-1-0.dll",
+        L"api-ms-win-crt-environment-l1-1-0.dll", L"api-ms-win-crt-filesystem-l1-1-0.dll",
+        L"api-ms-win-crt-heap-l1-1-0.dll", L"api-ms-win-crt-time-l1-1-0.dll"};
     for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); ++i) {
         HMODULE module = LoadLibraryW(modules[i]);
         fwprintf(stderr, L"Sandbox DLL %ls win32=%lu\n", modules[i], module ? 0UL : GetLastError());
@@ -215,6 +220,15 @@ static int probe_jvm(const wchar_t *stage) {
     if (unresolved) FreeLibrary(unresolved);
     HMODULE jvm = LoadLibraryW(file);
     fwprintf(stderr, L"Sandbox JVM image win32=%lu\n", jvm ? 0UL : GetLastError());
+    if (!jvm) {
+        jvm = LoadLibraryExW(file, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+        fwprintf(stderr, L"Sandbox JVM altered search win32=%lu\n", jvm ? 0UL : GetLastError());
+    }
+    if (!jvm) {
+        jvm = LoadLibraryExW(file, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR
+            | LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR);
+        fwprintf(stderr, L"Sandbox JVM default search win32=%lu\n", jvm ? 0UL : GetLastError());
+    }
     return jvm ? 0 : 1;
 }
 

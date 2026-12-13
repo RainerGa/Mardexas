@@ -33,13 +33,32 @@ jobs:
           Get-CimInstance Win32_ComputerSystem | Select-Object NumberOfLogicalProcessors
           Get-Process java, javaw -ErrorAction SilentlyContinue | Select-Object Id, WorkingSet64
       # One fork also covers machines whose effective container memory budget is unknown.
-      - name: Compile native guards and test actual isolated plugins
+      - name: Compile native guards and trace the isolated JVM loader
         shell: pwsh
-        run: >-
-          mvn -B -ntp -pl integration-demos -am '-Pfork-tests,fatjar'
-          '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true'
-          '-Dtest=PlatformSandboxTest'
-          '-Dsurefire.failIfNoSpecifiedTests=false' install
+        timeout-minutes: 8
+        run: |
+          $traceDir = Join-Path $env:RUNNER_TEMP 'mardexas-loader-trace'
+          New-Item -ItemType Directory -Path $traceDir | Out-Null
+          Invoke-WebRequest 'https://download.sysinternals.com/files/ProcessMonitor.zip' -OutFile "$traceDir/procmon.zip"
+          Expand-Archive "$traceDir/procmon.zip" -DestinationPath $traceDir
+          $procmon = Join-Path $traceDir 'Procmon64.exe'
+          $signature = Get-AuthenticodeSignature $procmon
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') {
+            throw 'Microsoft signature validation failed'
+          }
+          Start-Process $procmon "-AcceptEula -Quiet -Minimized -BackingFile `"$traceDir/capture.pml`""
+          Start-Process $procmon '-WaitForIdle' -Wait
+          try {
+            mvn -B -ntp -pl plugin-runtime -am '-Pfork-tests' '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' '-Dtest=PlatformSandboxTest' '-Dsurefire.failIfNoSpecifiedTests=false' test
+            $testExit = $LASTEXITCODE
+          } finally {
+            Start-Process $procmon '-Terminate -Quiet' -Wait
+          }
+          Start-Process $procmon "-OpenLog `"$traceDir/capture.pml`" -SaveAs `"$traceDir/capture.csv`" -Quiet" -Wait
+          Import-Csv "$traceDir/capture.csv" |
+            Where-Object { $_.'Process Name' -eq 'mardexas-probe.exe' -and $_.Result -eq 'ACCESS DENIED' } |
+            Group-Object Operation, Path | Select-Object -First 35 Count, Name | Format-Table -AutoSize
+          exit $testExit
       - name: Probe FAT-JAR installation
         shell: pwsh
         run: |

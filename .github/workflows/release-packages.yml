@@ -182,7 +182,7 @@ jobs:
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
         run: |
-          python3 packaging/source-archive.py "dist/Mardexas-${APP_VERSION}-source.tar.gz"
+          python3 packaging/source-archive.py --tracked-only "dist/Mardexas-${APP_VERSION}-source.tar.gz"
 
       - name: Upload Linux and source release assets
         uses: actions/upload-artifact@v7.0.2

@@ -303,6 +303,14 @@ class SourceArchiveTest(unittest.TestCase):
                 self.assertEqual(b'actual compiled source', archive.extractfile('Mardexas/tracked.txt').read())
                 self.assertFalse(any('/.git/' in name for name in names))
 
+            self.git(child, 'add', 'library.java')
+            (child / 'generated.txt').write_text('build output')
+            destination = Path(temporary) / 'release-source.tar.gz'
+            self.assertEqual(3, source.create_archive(root, destination, tracked_only=True))
+            with tarfile.open(destination) as archive:
+                self.assertEqual({'Mardexas/.gitignore', 'Mardexas/tracked.txt', 'Mardexas/fork/library.java'},
+                                 set(archive.getnames()))
+
     def test_missing_submodule_and_empty_source_fail(self):
         source = load('source-archive')
         with tempfile.TemporaryDirectory() as temporary:

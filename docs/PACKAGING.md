@@ -172,6 +172,8 @@ sources, recursively including initialized submodules. It includes local
 changes used for compilation and excludes Git internals, ignored targets
 and build outputs. Missing submodules fail. Do not use `git archive HEAD`
 for a dirty local release: that would omit the very changes being shipped.
+GitHub releases use `--tracked-only` for the main repository and its
+submodules so generated files cannot enter the public source archive.
 
 ## Maintainer's later GitHub run
 

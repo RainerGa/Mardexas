@@ -27,7 +27,8 @@
 
 **Mardexas (RichMarkDownEditor)** ist ein Desktop-Markdown-Editor für Autoren, Wissenschaftler, Entwickler und Notizschreiber, die die Schlichtheit und Portabilität von Standard-Markdown schätzen, aber einen echten visuellen Schreibfluss bevorzugen, ohne Markdown-Syntax (`#`, `**`, `*`, `|---|`) manuell eingeben zu müssen.
 
-Im Gegensatz zu hybriden Vorschau-Editoren oder ressourcenhungrigen Electron-Browser-Apps basiert Mardexas nativ auf **JavaFX 25**:
+Mardexas ist eine native Desktop-Anwendung auf Basis von **JavaFX 25**.
+
 - **Echtes WYSIWYG-Schreiben:** Überschriften, Fett, Kursiv, Durchgestrichen, Unterstrichen, Zitate, Links und Tabellen werden direkt während des Schreibens live formatiert.
 - **Sauberes Standard-Markdown:** Dokumente werden als echtes, portables UTF-8 CommonMark und GitHub Flavored Markdown (GFM) gespeichert – perfekt kompatibel mit Git, VS Code, Dokumenten-Pipelines und statischen Website-Generatoren.
 - **100% Offline & Datenschutzfreundlich:** Keine Telemetrie, keine Zwangs-Cloud, keine Benutzerkonten.
@@ -38,7 +39,13 @@ Im Gegensatz zu hybriden Vorschau-Editoren oder ressourcenhungrigen Electron-Bro
 
 ---
 
-Mardexas 1.3.0 führt die Plugin-API v2 ein. Texteingabe, Formatierung und das Öffnen zusätzlicher Editorfenster reagieren schneller. [Release-Hinweise](releases/1.3.0.md) · [Plugin-Leitfaden](docs/PLUGINS.md)
+## Plugin-Unterstützung in Mardexas 1.3.0
+
+Mit der Plugin-API v2 können Entwickler den Editor um eigene Befehle und Dokumentwerkzeuge wie Diagnosen erweitern. **Für Mardexas 1.3.0 sind noch keine Plugins öffentlich verfügbar.** Die Veröffentlichung der ersten Plugins ist als nächster Schritt geplant.
+
+Mit Version 1.3.0 reagiert Mardexas beim Schreiben, Formatieren und Öffnen weiterer Editorfenster schneller.
+
+[Plugin-Leitfaden](docs/PLUGINS.md) · [Release-Hinweise](releases/1.3.0.md)
 
 ## Download & Installation
 

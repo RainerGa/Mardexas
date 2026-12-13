@@ -195,7 +195,7 @@ static int probe_jvm(const wchar_t *stage) {
     wchar_t file[32768];
     const wchar_t *modules[] = {L"vcruntime140.dll", L"vcruntime140_1.dll", L"msvcp140.dll",
         L"version.dll", L"winmm.dll", L"psapi.dll", L"dbghelp.dll", L"advapi32.dll",
-        L"ws2_32.dll", L"ucrtbase.dll"};
+        L"ws2_32.dll", L"ucrtbase.dll", L"user32.dll", L"powrprof.dll", L"umpdc.dll"};
     for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); ++i) {
         HMODULE module = LoadLibraryW(modules[i]);
         fwprintf(stderr, L"Sandbox DLL %ls win32=%lu\n", modules[i], module ? 0UL : GetLastError());

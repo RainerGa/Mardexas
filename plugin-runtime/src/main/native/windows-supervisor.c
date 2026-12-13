@@ -99,6 +99,12 @@ static BOOL configure_job(HANDLE job) {
         && SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof(ui)) && sandbox_job(job);
 }
 
+static BOOL remove_profile(const wchar_t *moniker) {
+    HRESULT status = DeleteAppContainerProfile(moniker);
+    return SUCCEEDED(status) || status == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
+        || status == HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+}
+
 static BOOL drain_job(HANDLE job) {
     if (!TerminateJobObject(job, 1)) return FALSE;
     for (unsigned int i = 0; i < 500; i++) {
@@ -192,8 +198,12 @@ int wmain(int argc, wchar_t **argv) {
     if (!job_name(argv[2], name, 128)) return 2;
     if (argc == 3 && wcscmp(argv[1], L"--stop") == 0) {
         HANDLE job = OpenJobObjectW(JOB_OBJECT_TERMINATE | JOB_OBJECT_QUERY, FALSE, name);
-        if (job == NULL) return GetLastError() == ERROR_FILE_NOT_FOUND ? 0 : 3;
-        BOOL stopped = drain_job(job); CloseHandle(job); return stopped ? 0 : 3;
+        if (job == NULL) {
+            return GetLastError() == ERROR_FILE_NOT_FOUND && remove_profile(name + 6) ? 0 : 3;
+        }
+        BOOL stopped = drain_job(job);
+        CloseHandle(job);
+        return stopped && remove_profile(name + 6) ? 0 : 3;
     }
     if (argc != 6 || wcscmp(argv[1], L"--run") != 0) return 2;
     wchar_t *end = NULL;
@@ -212,6 +222,7 @@ int wmain(int argc, wchar_t **argv) {
     PROCESS_INFORMATION process = {0};
     PSECURITY_DESCRIPTOR jobSecurity = NULL, treeSecurity = NULL;
     PSID sid = NULL;
+    BOOL profileCreated = FALSE;
     STARTUPINFOEXW startup = {0}; startup.StartupInfo.cb = sizeof(startup);
     SIZE_T size = 0;
     if (parent == NULL || !descriptor(NULL, &jobSecurity)) goto done;
@@ -220,13 +231,24 @@ int wmain(int argc, wchar_t **argv) {
     job = CreateJobObjectW(&security, name);
     if (job == NULL || GetLastError() == ERROR_ALREADY_EXISTS || !configure_job(job)) goto done;
     startupStage = 3;
-    /* A fresh profileless LPAC has no persistent writable profile or loopback exemptions. */
-    if (FAILED(DeriveAppContainerSidFromAppContainerName(name + 6, &sid)) || !descriptor(sid, &treeSecurity)) goto done;
+    /* Windows requires a registered per-user profile. Each invocation gets its own SID. */
+    HRESULT profileStatus = CreateAppContainerProfile(name + 6, L"Mardexas plugin", L"Temporary plugin sandbox", NULL, 0, &sid);
+    if (FAILED(profileStatus)) { SetLastError(HRESULT_CODE(profileStatus)); goto done; }
+    profileCreated = TRUE;
+    if (!descriptor(sid, &treeSecurity)) goto done;
     PACL acl = NULL; BOOL present = FALSE, defaulted = FALSE;
     if (!GetSecurityDescriptorDacl(treeSecurity, &present, &acl, &defaulted) || !present || acl == NULL) goto done;
     startupStage = 4;
     unsigned int files = 0;
-    if (!protect_tree(argv[2], acl, 0, &files)) goto done;
+    LPWSTR sidText = NULL;
+    if (!ConvertSidToStringSidW(sid, &sidText)) goto done;
+    LPWSTR profileDirectory = NULL;
+    HRESULT folderStatus = GetAppContainerFolderPath(sidText, &profileDirectory);
+    LocalFree(sidText);
+    if (FAILED(folderStatus)) { SetLastError(HRESULT_CODE(folderStatus)); goto done; }
+    BOOL protectedProfile = protect_tree(profileDirectory, acl, 0, &files);
+    CoTaskMemFree(profileDirectory);
+    if (!protectedProfile || !protect_tree(argv[2], acl, 0, &files)) goto done;
     startupStage = 5;
     InitializeProcThreadAttributeList(NULL, 3, 0, &size);
     startup.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
@@ -261,6 +283,8 @@ int wmain(int argc, wchar_t **argv) {
     DWORD rootLength = GetEnvironmentVariableW(L"SystemRoot", environment + 11, 32740);
     if (rootLength == 0 || rootLength > 32739) goto done;
     memcpy(environment, L"SystemRoot=", 11 * sizeof(wchar_t)); environment[11 + rootLength + 1] = 0;
+    startupStage = 13;
+    if (GetFileAttributesW(java) == INVALID_FILE_ATTRIBUTES) goto done;
     startupStage = 8;
     if (!CreateProcessW(java, command, NULL, NULL, TRUE,
             EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
@@ -296,6 +320,7 @@ done:
     }
     if (job != NULL) { if (!drain_job(job)) result = 3; CloseHandle(job); }
     if (startup.lpAttributeList != NULL) { DeleteProcThreadAttributeList(startup.lpAttributeList); HeapFree(GetProcessHeap(), 0, startup.lpAttributeList); }
+    if (profileCreated && !remove_profile(name + 6)) result = 3;
     if (sid != NULL) FreeSid(sid);
     if (jobSecurity != NULL) LocalFree(jobSecurity);
     if (treeSecurity != NULL) LocalFree(treeSecurity);

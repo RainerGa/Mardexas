@@ -16,13 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          submodules: recursive
-          fetch-depth: 0
+          submodules: false
+          fetch-depth: 1
       - uses: actions/setup-java@v6.2.0
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
@@ -43,7 +43,9 @@ jobs:
           ./plugin-runtime/build-sandbox-windows.ps1 -OutputDirectory "$env:RUNNER_TEMP\native"
           $etl = "$env:RUNNER_TEMP\loader.etl"
           logman query providers | Select-String 'Loader|Kernel-File|Sxs'
-          logman start MardexasTrace -ets -o $etl -p "Microsoft-Windows-Kernel-File" 0x1FF0 5 -p "Microsoft-Windows-Kernel-Process" 0x40 5 -p "Microsoft-Windows-User-Loader" 0xffffffffffffffff 5 -bs 1024 -nb 32 128 -mode Circular -max 256
+          @('Microsoft-Windows-Kernel-File 0x1FF0 5', 'Microsoft-Windows-Kernel-Process 0x40 5', 'Microsoft-Windows-User-Loader 0xffffffffffffffff 5') | Set-Content providers.txt -Encoding ascii
+          logman start MardexasTrace -ets -o $etl -pf providers.txt -bs 1024 -nb 32 128
+          if ($LASTEXITCODE) { throw 'ETW failed' }
           & "$env:RUNNER_TEMP\native\mardexas-sandbox.exe" --run $stage $PID 1 example.Test 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\result.log"
           $result = $LASTEXITCODE
           logman stop MardexasTrace -ets

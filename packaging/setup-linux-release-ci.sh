@@ -12,9 +12,10 @@ sudo apt-get install --yes build-essential libz-dev libgtk-3-0t64 xvfb xauth \
 # Ubuntu mediates unprivileged user namespaces with AppArmor. Load the
 # distribution's Bubblewrap-specific profile and retain the runtime preflight.
 profile=/etc/apparmor.d/bwrap-userns-restrict
-if [[ -f "$profile" ]]; then
-  sudo apparmor_parser -r "$profile"
+if [[ ! -f "$profile" ]]; then
+  profile=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
 fi
+sudo apparmor_parser -r "$profile"
 
 runner_uid="$(id -u)"
 sudo systemctl start "user@${runner_uid}.service"

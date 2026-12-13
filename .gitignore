@@ -7,6 +7,7 @@
 *.patch
 test.md
 /dist/
+/.flatpak-builder/
 
 # Machine-local Maven cache and working notes
 /.m2repo/

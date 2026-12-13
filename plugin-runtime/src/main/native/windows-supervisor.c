@@ -191,7 +191,38 @@ static int read_policy(const wchar_t *path) {
     return 0;
 }
 
+static int probe_jvm(const wchar_t *stage) {
+    wchar_t file[32768];
+    const wchar_t *modules[] = {L"jre\\bin\\server\\jvm.dll", L"jre\\bin\\verify.dll", L"jre\\bin\\zip.dll", L"jre\\bin\\jli.dll", L"jre\\bin\\instrument.dll", L"jre\\bin\\java.dll", L"guard.dll"};
+    for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); ++i) {
+        if (swprintf(file, 32768, L"%ls\\%ls", stage, modules[i]) <= 0) return 2;
+        HMODULE image = LoadLibraryExW(file, NULL, LOAD_LIBRARY_AS_DATAFILE);
+        if (image) {
+            for (int id = 1; id <= 3; id++) {
+                HRSRC res = FindResourceW(image, MAKEINTRESOURCEW(id), RT_MANIFEST);
+                if (res) {
+                    const char *data = LockResource(LoadResource(image, res));
+                    fprintf(stderr, "Manifest %d %.*s\n", id, (int)SizeofResource(image, res), data);
+                    ACTCTXW context = {0};
+                    context.cbSize = sizeof(context);
+                    context.lpSource = file;
+                    context.dwFlags = ACTCTX_FLAG_RESOURCE_NAME_VALID;
+                    context.lpResourceName = MAKEINTRESOURCEW(id);
+                    HANDLE activation = CreateActCtxW(&context);
+                    fprintf(stderr, "Activation status %lu\n", activation == INVALID_HANDLE_VALUE ? GetLastError() : 0UL);
+                    if (activation != INVALID_HANDLE_VALUE) ReleaseActCtx(activation);
+                }
+            }
+            FreeLibrary(image);
+        }
+        HMODULE module = LoadLibraryW(file);
+        fwprintf(stderr, L"Sandbox DLL %ls win32=%lu\n", modules[i], module ? 0UL : GetLastError());
+    }
+    return 0;
+}
+
 int wmain(int argc, wchar_t **argv) {
+    if (argc == 3 && wcscmp(argv[1], L"--probe-jvm") == 0) return probe_jvm(argv[2]);
     if (argc != 3 && argc != 6) return 2;
     if (argc == 3 && wcscmp(argv[1], L"--policy") == 0) return read_policy(argv[2]);
     wchar_t name[128];
@@ -246,6 +277,11 @@ int wmain(int argc, wchar_t **argv) {
     HRESULT folderStatus = GetAppContainerFolderPath(sidText, &profileDirectory);
     LocalFree(sidText);
     if (FAILED(folderStatus)) { SetLastError(HRESULT_CODE(folderStatus)); goto done; }
+    wchar_t probePath[32768], supervisorPath[32768];
+    DWORD pathLength = GetModuleFileNameW(NULL, supervisorPath, 32768);
+    if (pathLength == 0 || pathLength >= 32768
+        || swprintf(probePath, 32768, L"%ls\\jre\\bin\\mardexas-probe.exe", argv[2]) <= 0
+        || !CopyFileW(supervisorPath, probePath, TRUE)) goto done;
     BOOL protectedProfile = protect_tree(profileDirectory, acl, 0, &files);
     if (!protectedProfile || !protect_tree(argv[2], acl, 0, &files)) goto done;
     startupStage = 5;
@@ -285,9 +321,12 @@ int wmain(int argc, wchar_t **argv) {
        Redirect per-user and scratch paths to this run's protected directories. */
     wchar_t environment[32768];
     int environmentLength = swprintf(environment, 32768,
-        L"LOCALAPPDATA=%ls%lcSystemRoot=%ls%lcTEMP=%ls%lcTMP=%ls%lcUSERPROFILE=%ls%lc",
-        profileDirectory, L'\0', systemRoot, L'\0', argv[2], L'\0', argv[2], L'\0', profileDirectory, L'\0');
+        L"LOCALAPPDATA=%ls%lcPATH=%ls\\jre\\bin%lcSystemRoot=%ls%lcTEMP=%ls%lcTMP=%ls%lcUSERPROFILE=%ls%lc",
+        profileDirectory, L'\0', argv[2], L'\0', systemRoot, L'\0',
+        argv[2], L'\0', argv[2], L'\0', profileDirectory, L'\0');
     if (environmentLength <= 0) goto done;
+    if (swprintf(java, 32768, L"%ls", probePath) <= 0
+        || swprintf(command, 32768, L"\"%ls\" --probe-jvm \"%ls\"", probePath, argv[2]) <= 0) goto done;
     startupStage = 13;
     if (GetFileAttributesW(java) == INVALID_FILE_ATTRIBUTES) goto done;
     startupStage = 8;
@@ -313,7 +352,7 @@ int wmain(int argc, wchar_t **argv) {
     ULONGLONG deadline = GetTickCount64() + 300000;
     for (;;) {
         DWORD wait = WaitForMultipleObjects(2, waits, FALSE, 100);
-        if (wait == WAIT_OBJECT_0 + 1) { DWORD code = 3; if (GetExitCodeProcess(process.hProcess, &code)) result = (int)code; break; }
+        if (wait == WAIT_OBJECT_0 + 1) { DWORD code = 3; if (GetExitCodeProcess(process.hProcess, &code)) result = (int)code; if (code != 0) fprintf(stderr, "Sandbox Java exit 0x%08lx\n", code); break; }
         if (wait != WAIT_TIMEOUT || GetTickCount64() >= deadline || !threads_within_budget(process.dwProcessId)) break;
     }
 done:

@@ -41,9 +41,10 @@ jobs:
           New-Item -ItemType Directory $stage | Out-Null
           Copy-Item $env:JAVA_HOME "$stage\jre" -Recurse
           ./plugin-runtime/build-sandbox-windows.ps1 -OutputDirectory "$env:RUNNER_TEMP\native"
+          Copy-Item "$env:RUNNER_TEMP\native\mardexas-sandbox.dll" "$stage\guard.dll"
           $etl = "$env:RUNNER_TEMP\loader.etl"
           logman query providers | Select-String 'Loader|Kernel-File|Sxs'
-          @('Microsoft-Windows-Kernel-File 0x1FF0 5', 'Microsoft-Windows-Kernel-Process 0x40 5', 'Microsoft-Windows-User-Loader 0xffffffffffffffff 5') | Set-Content providers.txt -Encoding ascii
+          @('Microsoft-Windows-Kernel-Registry 0xffffffffffffffff 5', 'Microsoft-Windows-Kernel-Process 0x40 5', 'Microsoft-Windows-User-Loader 0xffffffffffffffff 5') | Set-Content providers.txt -Encoding ascii
           logman start MardexasTrace -ets -o $etl -pf providers.txt -bs 1024 -nb 32 128
           if ($LASTEXITCODE) { throw 'ETW failed' }
           & "$env:RUNNER_TEMP\native\mardexas-sandbox.exe" --run $stage $PID 1 example.Test 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\result.log"

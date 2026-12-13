@@ -76,7 +76,8 @@ the exact single capability and the job limits. No writable temporary directory 
 Only three standard pipe handles are inherited by the child. The job handle
 remains with the supervisor. Broker death, supervisor exit, timeout and normal
 closure terminate the job. A separate stop invocation confirms zero active job
-processes before Java releases the sandbox slot and removes the private snapshot.
+processes, waits for the supervisor to exit and removes any remaining profile.
+Only then does Java release the sandbox slot and remove the private snapshot.
 Unconfirmed cleanup is an error, not permission to reuse a live slot.
 
 Desktop trust is read from `%ProgramFiles%\Mardexas\plugins\policy.json`.
@@ -94,17 +95,18 @@ apply to the demo tests. On Windows, use JDK 25 and installed Visual Studio C++
 tools:
 
 ```powershell
-mvn -B -ntp -pl integration-demos -am -Pfork-tests -Dtest.forkCount=1 -Dmardexas.sandbox.tests=true '-Dtest=*Plugin*Test,*Sandbox*Test,ChecklistPluginV2Test,IntegrationDemoTest' -Dsurefire.failIfNoSpecifiedTests=false verify
+mvn -B -ntp -pl integration-demos -am '-Pfork-tests,fatjar' '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' install
 ```
 
 `PlatformSandboxTest` exercises the installed v1/v2 runner; its Windows cases also
 check private host-file denial, denied loopback access to a listening host socket,
-thread-exhaustion termination/cleanup and rejection of user-owned policy files.
+temporary profile creation and cleanup after thread exhaustion
+and rejection of user-owned policy files.
 The v2 tools/services and legacy binary migration tests use the same OS selector.
 The checklist reference exercises actual UI actions in the selected sandbox.
 Linux-specific namespace/cgroup exhaustion tests remain Linux-specific.
 The [platform acceptance workflow](../.github/workflows/plugin-platform-acceptance.yml)
-runs on pushes to `feature/java-plugin-api` / `feature/plugin-enhancement-v2-publication` and can also be started manually. It
+runs on pushes to `main` / `feature/java-plugin-api` / `feature/plugin-enhancement-v2-publication` and can also be started manually. It
 collects these Windows integration results and the FAT-JAR probe. A configured
 workflow is not an executed acceptance result.
 
@@ -213,9 +215,10 @@ Ein beschreibbares temporäres Verzeichnis wird nicht freigegeben.
 
 Nur die drei Standard-Pipehandles gehen an das Kind; der Jobhandle bleibt beim
 Supervisor. Brokerende, Supervisorende, Timeout und reguläres Schließen beenden
-den Job. Ein gesonderter Stopp bestätigt null aktive Jobprozesse, bevor der Broker
-den Sandboxplatz freigibt und die private Kopie entfernt. Unbestätigte Bereinigung
-ist ein Fehler.
+den Job. Ein gesonderter Stoppprozess bestätigt null aktive Jobprozesse, wartet
+auf das Ende des Supervisors und entfernt ein eventuell verbliebenes Profil.
+Erst danach gibt der Broker den Sandboxplatz frei und entfernt die private Kopie.
+Eine unbestätigte Bereinigung ist ein Fehler.
 
 Die Desktop-Policy liegt unter `%ProgramFiles%\Mardexas\plugins\policy.json`.
 Der native Leser verweigert Reparse-Points, nichtkanonische/entfernte Pfade,
@@ -231,7 +234,8 @@ JDK 25; Ressourcen vorher prüfen und keine weiteren Maven-/Validierungsläufe
 parallel starten. Die bestehenden GUI-Speicher-/CPU-/Cachegrenzen bleiben gültig.
 `PlatformSandboxTest` prüft den installierten v1-/v2-Runner und unter Windows
 zusätzlich Hostdatei-/Loopbacksperre gegen einen lauschenden Hostsocket,
-Threadüberlast mit Beendigung/Bereinigung und Ablehnung benutzereigener Policies.
+Anlage und Bereinigung des temporären Profils bei Threadüberlast
+und Ablehnung benutzereigener Policies.
 Die v2-Werkzeug-/Dienst-, Binärmigrations- und Referenzdemotests verwenden ebenfalls
 die Plattformauswahl. Linux-spezifische Erschöpfungsprüfungen bleiben Linux vorbehalten.
 
@@ -255,7 +259,7 @@ Korrekturen und Nachtests dokumentieren. Eigene Tests oder automatische Analysen
 ersetzen diesen Nachweis nicht; ohne ihn ist die AP-6-Releaseabnahme offen.
 
 Der [Plattform-Abnahme-Workflow](../.github/workflows/plugin-platform-acceptance.yml)
-startet bei Pushes auf `feature/java-plugin-api` / `feature/plugin-enhancement-v2-publication` sowie auf manuellen Aufruf und
+startet bei Pushes auf `main` / `feature/java-plugin-api` / `feature/plugin-enhancement-v2-publication` sowie auf manuellen Aufruf und
 sammelt Windows-Integrationsprüfungen und die FAT-JAR-Probe. Ein vorbereiteter
 Workflow ist noch kein Abnahmenachweis. Die Native-Probe unterstützt zusätzlich
 `--installation` für einen tatsächlichen kleinen Native-Broker neben einem

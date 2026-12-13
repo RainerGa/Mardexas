@@ -29,7 +29,12 @@ public final class PluginRunner {
     public static void main(String[] args) throws Exception {
         if (args.length != 1) throw new SecurityException("Sandbox entry point required");
         boolean windows = System.getProperty("os.name").startsWith("Windows");
-        Path stage = windows ? Path.of(System.getProperty("mardexas.runner.stage")).toRealPath() : Path.of("/plugin");
+        // The supervisor sets the protected stage as the working directory. Resolving
+        // real paths here would require access to private ancestor directories.
+        Path stage = windows ? Path.of("").toAbsolutePath().normalize() : Path.of("/plugin");
+        if (windows && !stage.equals(Path.of(System.getProperty("mardexas.runner.stage")))) {
+            throw new SecurityException("Unexpected Windows runner directory");
+        }
         if (!windows) verifyLimits();
         System.load(windows ? stage.resolve("guard.dll").toString() : "/runner/libmardexas-sandbox.so");
         var input = new FileInputStream(FileDescriptor.in);

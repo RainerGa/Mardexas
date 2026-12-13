@@ -620,6 +620,8 @@ public final class EditorPlugins implements AutoCloseable {
     @Override public void close() {
         EditorPane.checkThread();
         if (closed) return;
+        // Built-in previews can be opened even after the last provider was disabled.
+        closeRenderPreviews();
         for (String id : List.copyOf(bindings.keySet())) disable(id);
         closed = true; exportAssets = java.util.Map.of();
         for (Runnable remover : detach.reversed()) remover.run();

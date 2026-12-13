@@ -489,7 +489,8 @@ images or embedded blocks additionally requires their mutation grants. With no
 handling provider it returns `false` and leaves the document as it is.
 `showPreview()` displays an attributed read-only host editor, with at most four
 preview windows per registration group. Document changes, revocation and disposal
-close these copies. `print()` requires a window embedding and sends the rendered
+close these copies. Closing the registration also closes built-in previews
+opened after the last provider was disabled. `print()` requires a window embedding and sends the rendered
 copy through the normal host printer dialog. Completion means admission to that
 host flow, not a completed print job. Printing does not replace the editor
 content, and the plugin cannot initiate the print service itself.
@@ -1150,7 +1151,9 @@ vorhandener Bilder oder eingebetteter Blöcke benötigt zusätzlich deren
 Änderungsrechte. Ohne verarbeitenden Provider liefert die Methode `false` und
 belässt das Dokument. `showPreview()` zeigt einen zugeordneten schreibgeschützten
 Host-Editor, höchstens vier Vorschaufenster je Registrierungsgruppe.
-Dokumentänderung, Widerruf und Freigabe schließen diese Kopien. `print()` benötigt
+Dokumentänderung, Widerruf und Freigabe schließen diese Kopien. Das Schließen
+der Registrierung erfasst auch eingebaute Vorschauen, die nach der Deaktivierung
+des letzten Providers geöffnet wurden. `print()` benötigt
 eine Fenstereinbettung und führt die Druckkopie durch den normalen Host-Druckdialog.
 Der Abschluss bestätigt die Übergabe an diesen Ablauf, keinen abgeschlossenen
 Druckauftrag. Drucken ersetzt den Editorinhalt nicht; das Plugin selbst kann den

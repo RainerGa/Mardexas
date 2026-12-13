@@ -35,7 +35,7 @@ jobs:
           cache: maven
       - name: Verify application and packaging tests
         run: |
-          mvn --batch-mode --no-transfer-progress -Pfork-tests verify
+          mvn --batch-mode --no-transfer-progress -Pfork-tests -Dtest.forkCount=1 verify
           python3 -B -m unittest discover -s packaging -p 'test_*.py'
       - name: Retain test and coverage evidence
         if: always()
@@ -486,7 +486,8 @@ jobs:
           draft: false
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           body_path: ${{ steps.release.outputs.notes }}
-          generate_release_notes: ${{ inputs.release_tag == '' }}
+          name: Mardexas ${{ inputs.release_tag || github.ref_name }}
+          generate_release_notes: false
           overwrite_files: true
           files: dist/*
           fail_on_unmatched_files: true

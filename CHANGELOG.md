@@ -6,6 +6,21 @@ in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-13
+
+- Added Plugin API v2 for structured editing, diagnostics, file formats and tool views.
+- Reduced layout work during typing, formatting and when opening additional editor windows.
+- Updated the bundled RichTextArea dependency to 3.7-RG.
+
+See the [1.3.0 release notes](releases/1.3.0.md) for platform evidence and downloads.
+
+## [1.2.0] - 2026-11-29
+
+- Added host-controlled command visibility, formatted Markdown append and asynchronous copy export.
+- Improved Native Image integration, icon theming and relative image export.
+
+See the [1.2.0 release notes](releases/1.2.0.md) for details.
+
 ## [1.1.0] - 2026-11-12
 
 ### Added

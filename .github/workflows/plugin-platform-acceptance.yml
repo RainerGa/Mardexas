@@ -2,7 +2,7 @@ name: Plugin platform acceptance
 
 on:
   push:
-    branches: [ feature/java-plugin-api, feature/plugin-enhancement-v2-publication ]
+    branches: [ main, feature/java-plugin-api, feature/plugin-enhancement-v2-publication ]
   workflow_dispatch:
 
 permissions:
@@ -36,10 +36,10 @@ jobs:
       - name: Compile native guards and test actual isolated plugins
         shell: pwsh
         run: >-
-          mvn -B -ntp -pl integration-demos -am -Pfork-tests,fatjar
-          -Dtest.forkCount=1 -Dmardexas.sandbox.tests=true
+          mvn -B -ntp -pl integration-demos -am '-Pfork-tests,fatjar'
+          '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true'
           '-Dtest=*Plugin*Test,*Sandbox*Test,ChecklistPluginV2Test,IntegrationDemoTest'
-          -Dsurefire.failIfNoSpecifiedTests=false install
+          '-Dsurefire.failIfNoSpecifiedTests=false' install
       - name: Probe FAT-JAR installation
         shell: pwsh
         run: |
@@ -52,7 +52,7 @@ jobs:
         env:
           PLUGIN_BASELINE: f7bf75a0a72517fe98de5be6ecc27b18ed88b294
         run: |
-          mvn -B -ntp -f editor/pom.xml dependency:build-classpath -Dmdep.outputFile=target/benchmark-classpath.txt -Dmdep.includeScope=test
+          mvn -B -ntp -f editor/pom.xml dependency:build-classpath '-Dmdep.outputFile=target/benchmark-classpath.txt' '-Dmdep.includeScope=test'
           if ($LASTEXITCODE -ne 0) { throw 'Benchmark classpath preparation failed' }
           python scripts/prepare-plugin-baseline.py --revision $env:PLUGIN_BASELINE --javac "$env:JAVA_HOME/bin/javac.exe" --classpath-file editor/target/benchmark-classpath.txt --output "$env:RUNNER_TEMP/plugin-reference"
           if ($LASTEXITCODE -ne 0) { throw 'Benchmark reference compilation failed' }

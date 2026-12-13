@@ -10,7 +10,7 @@ Sie ersetzen keine JMH-Mikrobenchmarks für einzelne CPU-Instruktionen.
 Aus dem Repository-Hauptverzeichnis mit JDK 25:
 
 ```bash
-export JAVA_HOME=/home/rainer/.sdkman/candidates/java/25.0.2-graalce
+export JAVA_HOME=/path/to/graalvm-jdk-25
 export PATH="$JAVA_HOME/bin:$PATH"
 mvn -o --batch-mode --no-transfer-progress -pl editor -am \
   -Dmardexas.build.directory=target/performance-check -Pperformance test

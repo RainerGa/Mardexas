@@ -90,7 +90,7 @@ Markdown, preview and print data. New rendering grants require a signed
 `"minimumApiRevision": 3`; old plugin implementations inherit empty/declined
 defaults. This does not
 assert compatibility with historical released SDKs, Visual Studio extensions or arbitrary Java libraries. Java 25 remains the
-minimum compilation and runner version. Artifact version `1.2.0`, plugin `version`
+minimum compilation and runner version. Artifact version `1.3.0`, plugin `version`
 and the API identifiers are independent.
 
 ### Admission and evolution
@@ -186,7 +186,7 @@ Vorschau- und Druckdaten. Neue Render-Rechte benötigen die signierte
 ablehnende Standardmethoden. Daraus folgt keine Kompatibilitätszusage
 für historische veröffentlichte SDKs, Visual-Studio-Erweiterungen oder beliebige
 Java-Bibliotheken. Java 25 bleibt die Mindestversion für Kompilierung und Runner.
-Artefaktversion `1.2.0`, Plugin-`version` und API-Kennungen sind unabhängig.
+Artefaktversion `1.3.0`, Plugin-`version` und API-Kennungen sind unabhängig.
 
 ### Zulassung und Weiterentwicklung
 

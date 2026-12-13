@@ -15,7 +15,7 @@ When a command changes the selection several times, viewport rows draw the
 final selection after the command completes.
 
 Build the pinned submodule with the editor. Its viewport API belongs to the
-`3.7-RG-SNAPSHOT` development build. Install the reactor dependencies locally
+`3.7-RG` release. Install the reactor dependencies locally
 before resolving the standalone editor classpath.
 
 The text-area buffer indexes cumulative unit boundaries for range lookups. List
@@ -125,7 +125,7 @@ den gewählten Bereich. Ändert ein Befehl die Auswahl mehrfach, zeichnen die
 sichtbaren Zeilen nach dem Befehl die endgültige Auswahl.
 
 Das im Repository festgelegte Untermodul muss zusammen mit dem Editor gebaut
-werden. Die neue API gehört zum Entwicklungsstand `3.7-RG-SNAPSHOT`. Vor der
+werden. Die neue API gehört zum Release `3.7-RG`. Vor der
 separaten Ermittlung des Editor-Klassenpfads installiert Maven die Abhängigkeiten
 aus dem gemeinsamen Build lokal.
 

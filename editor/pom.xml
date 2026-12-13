@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>de.richmarkdown</groupId>
   <artifactId>RichMarkDownEditor</artifactId>
-  <version>1.2.0</version>
+  <version>1.3.0</version>
   <name>RichMarkDownEditor</name>
   <description>Word-ähnlicher WYSIWYG-Markdown-Editor auf Basis von rich-text-area</description>
   <licenses>
@@ -23,7 +23,7 @@
     <javafx.version>25.0.4</javafx.version>
     <!-- start.sh supplies a private local cache for each application launch. -->
     <mardexas.javafx.cachedir>${user.home}/.openjfx/cache/${javafx.version}/${os.arch}</mardexas.javafx.cachedir>
-    <richtextarea.version>3.7-RG-SNAPSHOT</richtextarea.version>
+    <richtextarea.version>3.7-RG</richtextarea.version>
     <junit.version>5.11.3</junit.version>
     <testfx.version>4.0.19-gluon</testfx.version>
     <monocle.version>21.0.2</monocle.version>
@@ -48,7 +48,7 @@
   </repositories>
 
   <dependencies>
-    <dependency><groupId>de.richmarkdown</groupId><artifactId>plugin-runtime</artifactId><version>1.2.0</version></dependency>
+    <dependency><groupId>de.richmarkdown</groupId><artifactId>plugin-runtime</artifactId><version>1.3.0</version></dependency>
     <!-- JavaFX 25.0.4 (offline in ~/.m2; fxml wird nicht benötigt) -->
     <dependency>
       <groupId>org.openjfx</groupId>

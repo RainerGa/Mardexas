@@ -51,7 +51,7 @@ jobs:
 
       # The effective runner/container memory budget is not established here.
       - name: Tests ausführen
-        run: mvn --batch-mode --no-transfer-progress -Pfork-tests -Dtest.forkCount=1 clean verify
+        run: mvn --batch-mode --no-transfer-progress -Pfork-tests '-Dtest.forkCount=1' clean verify
 
       - name: Embedded library metadata prüfen
         shell: bash

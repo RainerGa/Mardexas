@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Markdown visuell schreiben, ohne Formatierungszeichen von Hand eintippen zu müssen.</strong><br>
-  <em>Ein schneller, nativer Desktop-Editor für Linux, Windows und macOS, der saubere UTF-8 CommonMark- & GFM-Dateien speichert.</em>
+  <em>Ein schneller, nativer Desktop-Editor für Linux und Windows, der saubere UTF-8 CommonMark- & GFM-Dateien speichert.</em>
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-GPL--3.0-blue.svg" alt="Lizenz: GPL-3.0"></a>
   <a href="https://adoptium.net/"><img src="https://img.shields.io/badge/Java-25-orange.svg" alt="Java 25"></a>
   <a href="https://openjfx.io/"><img src="https://img.shields.io/badge/JavaFX-25.0.4-royalblue.svg" alt="JavaFX 25.0.4"></a>
-  <a href="#download--installation"><img src="https://img.shields.io/badge/Plattformen-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg" alt="Plattformen"></a>
+  <a href="#download--installation"><img src="https://img.shields.io/badge/Plattformen-Linux%20%7C%20Windows-lightgrey.svg" alt="Plattformen"></a>
   <a href="README.md"><img src="https://img.shields.io/badge/README-English-blue" alt="README English"></a>
 </p>
 
@@ -38,6 +38,8 @@ Im Gegensatz zu hybriden Vorschau-Editoren oder ressourcenhungrigen Electron-Bro
 
 ---
 
+Mardexas 1.3.0 führt die Plugin-API v2 ein. Texteingabe, Formatierung und das Öffnen zusätzlicher Editorfenster reagieren schneller. [Release-Hinweise](releases/1.3.0.md) · [Plugin-Leitfaden](docs/PLUGINS.md)
+
 ## Download & Installation
 
 Die vorgefertigten Release-Pakete enthalten eine optimierte Java-Laufzeitumgebung — **Sie müssen kein Java installieren**:
@@ -49,7 +51,6 @@ Die vorgefertigten Release-Pakete enthalten eine optimierte Java-Laufzeitumgebun
 | **Linux (x86-64)** | **GraalVM Native Binary** | Entpacken und `./Mardexas` direkt starten (sofortiger Start) |
 | **Windows (x86-64)** | **MSI Installer** (`.msi`) | Doppelklick auf die Installationsdatei |
 | **Windows (x86-64)** | **Portables ZIP** (`.zip`) | Archiv entpacken und `Mardexas\bin\Mardexas.exe` starten |
-| **macOS** | **Portable App** (`.zip`) | Entpacken und `Mardexas.app` in den Programme-Ordner ziehen |
 
 👉 **[Aktuelle Release-Pakete auf GitHub herunterladen](https://github.com/RainerGa/Mardexas/releases)**
 

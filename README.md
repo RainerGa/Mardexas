@@ -38,6 +38,8 @@ Unlike hybrid preview editors or heavy web-based Electron applications, Mardexas
 
 ---
 
+Mardexas 1.3.0 introduces Plugin API v2 and improves responsiveness when typing, formatting and opening additional editor windows. [Release notes](releases/1.3.0.md) · [Plugin guide](docs/PLUGINS.md)
+
 ## Download & Installation
 
 Ready-to-run release packages bundle an optimized runtime image — **you do not need to install Java**:

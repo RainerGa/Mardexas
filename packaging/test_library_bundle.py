@@ -28,8 +28,8 @@ class LibraryBundleTest(unittest.TestCase):
                 ('editor', 'de.richmarkdown', 'RichMarkDownEditor', '1.0.0'),
                 ('rich-text-area/rta', 'com.gluonhq', 'rich-text-area', '3.0-RG'),
                 ('emoji-noto', 'de.richmarkdown', 'emoji-noto', '1.1.0-mardexas-1'),
-                ('plugin-sdk', 'de.richmarkdown', 'plugin-sdk', '1.2.0'),
-                ('plugin-runtime', 'de.richmarkdown', 'plugin-runtime', '1.2.0')):
+                ('plugin-sdk', 'de.richmarkdown', 'plugin-sdk', '1.3.0'),
+                ('plugin-runtime', 'de.richmarkdown', 'plugin-runtime', '1.3.0')):
             target = root / directory / 'target'
             target.mkdir(parents=True)
             (target.parent / 'pom.xml').write_text(f'<project><groupId>{group}</groupId><artifactId>{artifact}</artifactId><version>{version}</version></project>')
@@ -101,8 +101,8 @@ class LibraryBundleTest(unittest.TestCase):
             (root / 'integration-demos/target/mardexas-integration-demos-1.0.0.jar').write_bytes(b'demo')
             inputs = root / 'editor/target/library-input'
             inputs.mkdir()
-            dependencies = {'plugin-sdk-1.2.0.jar', 'plugin-runtime-1.2.0.jar', 'gson-2.14.0.jar',
-                            'rich-text-area-3.7-RG-SNAPSHOT.jar', 'emoji-noto-1.1.0-mardexas-1.jar'}
+            dependencies = {'plugin-sdk-1.3.0.jar', 'plugin-runtime-1.3.0.jar', 'gson-2.14.0.jar',
+                            'rich-text-area-3.7-RG.jar', 'emoji-noto-1.1.0-mardexas-1.jar'}
             for name in dependencies | {'javafx-controls-25.0.4-linux.jar'}:
                 (inputs / name).write_bytes(name.encode())
             metadata = root / 'packaging/native-image/linux/reachability-metadata.json'

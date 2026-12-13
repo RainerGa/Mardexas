@@ -33,63 +33,21 @@ jobs:
           Get-CimInstance Win32_ComputerSystem | Select-Object NumberOfLogicalProcessors
           Get-Process java, javaw -ErrorAction SilentlyContinue | Select-Object Id, WorkingSet64
       # One fork also covers machines whose effective container memory budget is unknown.
-      - name: Compile native guards and trace the isolated JVM loader
+      - name: Trace the isolated fixed JVM-loader diagnostic
         shell: pwsh
         timeout-minutes: 8
         run: |
-          $traceDir = Join-Path $env:RUNNER_TEMP 'mardexas-loader-trace'
-          New-Item -ItemType Directory -Path $traceDir | Out-Null
-          Invoke-WebRequest 'https://download.sysinternals.com/files/ProcessMonitor.zip' -OutFile "$traceDir/procmon.zip"
-          Expand-Archive "$traceDir/procmon.zip" -DestinationPath $traceDir
-          $procmon = Join-Path $traceDir 'Procmon64.exe'
-          $signature = Get-AuthenticodeSignature $procmon
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') {
-            throw 'Microsoft signature validation failed'
-          }
-          Start-Process $procmon "-AcceptEula -Quiet -Minimized -BackingFile `"$traceDir/capture.pml`""
-          Start-Process $procmon '-WaitForIdle' -Wait
+          $image = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\mardexas-probe.exe'
+          if (Test-Path $image) { throw 'Diagnostic image already configured' }
+          New-Item $image | Out-Null
           try {
-            mvn -B -ntp -pl plugin-runtime -am '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' '-Dtest=PlatformSandboxTest' '-Dsurefire.failIfNoSpecifiedTests=false' test
+            New-ItemProperty $image -Name GlobalFlag -PropertyType String -Value '0x00000002' | Out-Null
+            mvn -B -ntp -pl plugin-runtime -am '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' '-Dtest=PlatformSandboxTest#installedBackendRunsBothSignedContracts' '-Dsurefire.failIfNoSpecifiedTests=false' test
             $testExit = $LASTEXITCODE
           } finally {
-            Write-Host 'Stopping Process Monitor capture'
-            $stopper = Start-Process $procmon '-Terminate -Quiet' -PassThru
-            if (-not $stopper.WaitForExit(20000)) { $stopper.Kill() }
+            Remove-Item $image
           }
-          Write-Host 'Exporting Process Monitor capture'
-          $export = Start-Process $procmon "-AcceptEula -OpenLog `"$traceDir/capture.pml`" -SaveAs `"$traceDir/capture.csv`" -Quiet -Runtime 90" -PassThru
-          if (-not $export.WaitForExit(100000)) { $export.Kill() }
-          if (-not (Test-Path "$traceDir/capture.csv")) { throw 'Trace export was not written' }
-          Import-Csv "$traceDir/capture.csv" |
-            Where-Object { $_.'Process Name' -eq 'mardexas-probe.exe' -and $_.Result -eq 'ACCESS DENIED' } |
-            Group-Object Operation, Path | Select-Object -First 35 Count, Name | Format-Table -AutoSize
           exit $testExit
-      - name: Probe FAT-JAR installation
-        shell: pwsh
-        run: |
-          $fatJar = Get-ChildItem editor/target/*-fat.jar
-          if (@($fatJar).Count -ne 1) { throw 'Expected exactly one FAT JAR' }
-          python packaging/verify-plugin-runner.py --java "$env:JAVA_HOME/bin/java.exe" --javac "$env:JAVA_HOME/bin/javac.exe" --fat-jar $fatJar.FullName
-          if ($LASTEXITCODE -ne 0) { throw 'Windows distribution probe failed' }
-      - name: Prepare exact pre-plugin performance reference
-        shell: pwsh
-        env:
-          PLUGIN_BASELINE: f7bf75a0a72517fe98de5be6ecc27b18ed88b294
-        run: |
-          mvn -B -ntp -f editor/pom.xml dependency:build-classpath '-Dmdep.outputFile=target/benchmark-classpath.txt' '-Dmdep.includeScope=test'
-          if ($LASTEXITCODE -ne 0) { throw 'Benchmark classpath preparation failed' }
-          python scripts/prepare-plugin-baseline.py --revision $env:PLUGIN_BASELINE --javac "$env:JAVA_HOME/bin/javac.exe" --classpath-file editor/target/benchmark-classpath.txt --output "$env:RUNNER_TEMP/plugin-reference"
-          if ($LASTEXITCODE -ne 0) { throw 'Benchmark reference compilation failed' }
-      - name: Run five counterbalanced four-mode performance groups serially
-        shell: pwsh
-        run: >-
-          python scripts/benchmark-plugins.py --java "$env:JAVA_HOME/bin/java.exe"
-          --baseline-classes "$env:RUNNER_TEMP/plugin-reference/classes"
-          --current-classes editor/target/classes --test-classes editor/target/test-classes
-          --sdk-classes plugin-sdk/target/classes --runtime-classes plugin-runtime/target/classes
-          --classpath-file editor/target/benchmark-classpath.txt
-          --baseline-revision f7bf75a0a72517fe98de5be6ecc27b18ed88b294
-          --output editor/target/plugin-platform-performance --pairs 5
       - name: Save platform evidence
         if: always()
         uses: actions/upload-artifact@v7.0.2

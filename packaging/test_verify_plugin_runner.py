@@ -1,6 +1,6 @@
 """Distribution checks must use shipped classes and fail on incomplete or hung runners."""
 import importlib.util
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import tempfile
 import unittest
@@ -21,7 +21,7 @@ class PluginDistributionCheckTest(unittest.TestCase):
             child.returncode = 0
             child.communicate.return_value = ('PLUGIN_INSTALLATION_OK\nPLUGIN_INSTALLATION_V2_OK\n', None)
             with patch.object(probe.Path, 'home', return_value=root):
-                probe.verify(Path('/app/opt/mardexas/lib/runtime/bin/java'), Path('javac'),
+                probe.verify(PurePosixPath('/app/opt/mardexas/lib/runtime/bin/java'), Path('javac'),
                              runner_dir=root, flatpak_app='io.github.rainerga.Mardexas')
             command = launch.call_args.args[0]
             self.assertEqual(['flatpak', '--user', 'run', '--command=/app/opt/mardexas/lib/runtime/bin/java',

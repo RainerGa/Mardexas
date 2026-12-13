@@ -1218,13 +1218,22 @@ public class MarkdownEditor {
         T value = nextValue.apply(current);
         Selection selection = control.getSelection();
         if (selection.isDefined() && viewModel() != null) {
-            var styles = viewModel().getTextBuffer().getDecorationModelList(selection.getStart(), selection.getEnd())
-                    .stream().filter(run -> run.getLength() > 0 && run.getDecoration() instanceof TextDecoration)
-                    .map(run -> (TextDecoration) run.getDecoration()).toList();
-            if (!styles.isEmpty()) {
-                T first = nextValue.apply(styles.get(0));
-                value = styles.stream().allMatch(style -> Objects.equals(first, nextValue.apply(style)))
-                        ? first : nextValue.apply(TextDecoration.builder().presets().build());
+            var buffer = viewModel().getTextBuffer();
+            var runs = selection.getStart() == 0 && selection.getEnd() == buffer.getTextLength()
+                    && buffer == snapshotBuffer && snapshot != null && snapshotRevision >= 0
+                    && snapshotRevision == buffer.getRevision() && snapshotLength == buffer.getTextLength()
+                    ? snapshot.getDecorations()
+                    : buffer.getDecorationModelList(selection.getStart(), selection.getEnd());
+            boolean found = false;
+            for (var run : runs) {
+                if (run.getLength() <= 0 || !(run.getDecoration() instanceof TextDecoration style)) continue;
+                T next = nextValue.apply(style);
+                if (found && !Objects.equals(value, next)) {
+                    value = nextValue.apply(TextDecoration.builder().presets().build());
+                    break;
+                }
+                found = true;
+                value = next;
             }
         }
         // A partial decoration is merged with each selected fragment by the buffer.

@@ -136,14 +136,14 @@ public final class EditingCommands {
         apply(result, result.getCaretPosition(), Selection.UNDEFINED);
     }
     private int exportedCaret() {
-        return model().getTextBuffer().getText(0, Math.max(0, editor.getInternalCaretPosition())).length();
+        return model().getTextBuffer().getExportedPosition(Math.max(0, editor.getInternalCaretPosition()));
     }
     private record Context(int caret, Selection selection) { }
     private Context context() {
         var selected = model().getSelection();
         var buffer = model().getTextBuffer();
         return new Context(exportedCaret(), selected.isDefined()
-                ? new Selection(buffer.getText(0, selected.getStart()).length(), buffer.getText(0, selected.getEnd()).length())
+                ? new Selection(buffer.getExportedPosition(selected.getStart()), buffer.getExportedPosition(selected.getEnd()))
                 : Selection.UNDEFINED);
     }
     private static Selection mappedSelection(Selection selection, java.util.function.IntUnaryOperator map) {
@@ -301,6 +301,8 @@ public final class EditingCommands {
             boolean ordinary = containedSelection(context, paragraph) && EditingContext.ordinaryParagraph(source, paragraph);
             boolean words = EditingContext.containsText(source, range);
             boolean reorder = EditingContext.reorderLines(source, range);
+            String clipboardText = Clipboard.getSystemClipboard().getString();
+            boolean paste = clipboardText != null && !clipboardText.isEmpty();
             for (int index = 0; index < menu.getItems().size(); index++) {
                 var item = menu.getItems().get(index);
                 if (item instanceof SeparatorMenuItem) continue;
@@ -313,7 +315,7 @@ public final class EditingCommands {
                     case 8 -> ordinary && !source.getText().isEmpty();
                     case 9 -> range.start() < range.end();
                     case 13 -> range.start() < range.end() && !EditingContext.hasTable(source, wholeParagraphs(source, range));
-                    case 15, 16, 17 -> Clipboard.getSystemClipboard().hasString() && !Clipboard.getSystemClipboard().getString().isEmpty();
+                    case 15, 16, 17 -> paste;
                     default -> range.start() < range.end();
                 };
                 item.setDisable(!available || index != 9 && !editable);

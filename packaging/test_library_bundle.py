@@ -102,7 +102,7 @@ class LibraryBundleTest(unittest.TestCase):
             inputs = root / 'editor/target/library-input'
             inputs.mkdir()
             dependencies = {'plugin-sdk-1.2.0.jar', 'plugin-runtime-1.2.0.jar', 'gson-2.14.0.jar',
-                            'rich-text-area-3.6-RG.jar', 'emoji-noto-1.1.0-mardexas-1.jar'}
+                            'rich-text-area-3.7-RG-SNAPSHOT.jar', 'emoji-noto-1.1.0-mardexas-1.jar'}
             for name in dependencies | {'javafx-controls-25.0.4-linux.jar'}:
                 (inputs / name).write_bytes(name.encode())
             metadata = root / 'packaging/native-image/linux/reachability-metadata.json'

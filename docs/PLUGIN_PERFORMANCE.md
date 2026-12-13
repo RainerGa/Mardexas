@@ -2,6 +2,22 @@
 
 ## English
 
+`EditorWindow` opts into `RichTextArea.enableViewportLayout()` for its scrollable
+editor. Ordinary text rows reuse their JavaFX text nodes. Tables, links, images,
+background highlights and presentation overlays use the full rendering path.
+Reading or observing the total height enables whole-document measurement again.
+Explicit paragraph measurements for page layout remain available. Edit commands
+use indexed offsets to map the caret and selection to exported UTF-16 positions
+and read the clipboard once per menu refresh.
+Formatting a full selection reuses the document's style runs when the buffer
+and revision match. Partial selections still use the selected buffer range.
+When a command changes the selection several times, viewport rows draw the
+final selection after the command completes.
+
+Build the pinned submodule with the editor. Its viewport API belongs to the
+`3.7-RG-SNAPSHOT` development build. Install the reactor dependencies locally
+before resolving the standalone editor classpath.
+
 The text-area buffer indexes cumulative unit boundaries for range lookups. List
 mutations, including iterator and sublist changes, invalidate the affected suffix.
 Custom unit implementations and units wrapping mutable emoji metadata retain
@@ -17,9 +33,8 @@ paragraphs again on each keystroke. The reference and candidate use the same
 text-area dependency; this optimization does not change the acceptance limits.
 
 Paragraph list changes publish all updated coordinates together, avoiding an
-individual list/focus notification for every shifted paragraph. Format command
-state reads decorations only within the selected native range, without exporting
-the document text. Both optimizations preserve ordinary edit and undo behavior.
+individual list/focus notification for every shifted paragraph. Editing and
+undo retain their usual behavior.
 
 Literal input rules index their final UTF-16 unit. Keystrokes that cannot complete
 any trigger pass directly to the built-in handler without reading document text.
@@ -50,7 +65,7 @@ Compile main and test sources, prepare a dependency classpath and choose an exac
 Git commit from before the plugin implementation as the reference:
 
 ```sh
-mvn -pl editor -am -DskipTests package
+mvn -pl editor -am -Pfork-tests -DskipTests -Djacoco.skip=true install
 mvn -f editor/pom.xml dependency:build-classpath \
   -Dmdep.outputFile=target/benchmark-classpath.txt -Dmdep.includeScope=test
 python3 scripts/prepare-plugin-baseline.py \
@@ -96,6 +111,24 @@ replace security review, packaging tests or interactive testing on target system
 
 ## Deutsch
 
+`EditorWindow` aktiviert `RichTextArea.enableViewportLayout()` für die scrollbare
+Editoransicht. Einfache Textzeilen verwenden ihre JavaFX-Textknoten erneut.
+Bei Tabellen, Links, Bildern, farbigen Hintergründen und Einblendungen bleibt
+der vollständige Zeichenpfad aktiv. Wer die Gesamthöhe abfragt oder beobachtet,
+aktiviert damit wieder die Messung des gesamten Dokuments. Das Seitenlayout
+kann weiterhin einzelne Absätze messen. Bearbeitungsbefehle ermitteln die
+exportierten UTF-16-Positionen von Cursor und Auswahl über einen Index und
+lesen die Zwischenablage einmal pro Menüaktualisierung.
+Bei einer vollständigen Auswahl nutzt die Formatierung die vorhandenen Stildaten,
+wenn Puffer und Revision übereinstimmen. Bei einer Teilauswahl liest sie weiter
+den gewählten Bereich. Ändert ein Befehl die Auswahl mehrfach, zeichnen die
+sichtbaren Zeilen nach dem Befehl die endgültige Auswahl.
+
+Das im Repository festgelegte Untermodul muss zusammen mit dem Editor gebaut
+werden. Die neue API gehört zum Entwicklungsstand `3.7-RG-SNAPSHOT`. Vor der
+separaten Ermittlung des Editor-Klassenpfads installiert Maven die Abhängigkeiten
+aus dem gemeinsamen Build lokal.
+
 Der Textfeldpuffer indiziert die kumulierten Einheitengrenzen für Bereichssuchen.
 Listenänderungen, auch über Iteratoren und Unterlisten, invalidieren den betroffenen
 Indexabschnitt. Benutzerdefinierte Einheiten und Einheiten mit veränderlichen
@@ -111,10 +144,9 @@ müssen dadurch nicht bei jedem Tastendruck neu vermessen werden. Referenz und
 Kandidat verwenden dieselbe Textkontroll-Abhängigkeit; die Abnahmegrenzen
 bleiben unverändert.
 
-Änderungen der Absatzliste veröffentlichen alle aktualisierten Koordinaten
-zusammen, statt für jeden verschobenen Absatz einzelne Listen-/Fokusmeldungen
-auszulösen. Formatierungsbefehle lesen Stile nur im ausgewählten nativen Bereich,
-ohne den Dokumenttext zu exportieren. Bearbeitung und Undo behalten ihre Semantik.
+Die Absatzliste meldet alle aktualisierten Koordinaten gemeinsam. Damit entfallen
+einzelne Listen- und Fokusmeldungen für jeden verschobenen Absatz. Bearbeitung
+und Rückgängig-Funktion behalten ihr gewohntes Verhalten.
 
 Literale Eingaberegeln indizieren ihre letzte UTF-16-Einheit. Eingaben, die keinen
 Trigger vervollständigen können, gehen ohne Lesen des Dokumenttexts direkt an den

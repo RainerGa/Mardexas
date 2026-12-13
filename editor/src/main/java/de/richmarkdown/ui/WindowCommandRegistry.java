@@ -150,10 +150,12 @@ public final class WindowCommandRegistry implements AutoCloseable {
                 || !(window.getEditorControl().getSkin() instanceof com.gluonhq.richtextarea.RichTextAreaSkin skin)) return null;
         var buffer = skin.getViewModel().getTextBuffer();
         if (selection.getStart() == selection.getEnd()) return List.of();
-        // Read only the selected native range. Exporting text and all document styles
-        // is unnecessary when the command needs just the selected decorations.
-        return buffer.getDecorationModelList(selection.getStart(), selection.getEnd()).stream()
-                .filter(run -> run.getLength() > 0).toList();
+        // Context menus have already captured the revision. Reuse its runs for
+        // select-all and keep partial selections in native buffer coordinates.
+        var runs = selection.getStart() == 0 && selection.getEnd() == buffer.getTextLength()
+                ? window.getEditor().getDocumentSnapshot().getDecorations()
+                : buffer.getDecorationModelList(selection.getStart(), selection.getEnd());
+        return runs.stream().filter(run -> run.getLength() > 0).toList();
     }
     private boolean formatSelected(String id, List<com.gluonhq.richtextarea.model.DecorationModel> selectionStyles) {
         if (selectionStyles != null) return !selectionStyles.isEmpty() && selectionStyles.stream()

@@ -133,6 +133,7 @@ public class EditorWindow extends Stage {
     protected EditorWindow(WorkspaceWindow host, boolean followApplicationMode) {
         this.workspace = host;
         this.editor = new MarkdownEditor();
+        editor.getControl().enableViewportLayout();
         this.toolBar = new FormatToolBar(editor);
         toolBar.setNewDocumentHandler(this::newDocument);
         toolBar.setOpenFileHandler(this::showOpenDialog);

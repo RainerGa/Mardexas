@@ -32,7 +32,7 @@ public final class ComponentCredits {
     private static final List<Component> COMPONENTS = List.of(
         new Component("application", Group.APPLICATION, "Mardexas", "1.2.0", "Rainer Garbotz",
             "GPL-3.0-or-later", "https://github.com/RainerGa/Mardexas", GPL),
-        new Component("rich-text-area", Group.RUNTIME, "RichTextArea fork", "3.6-RG",
+        new Component("rich-text-area", Group.RUNTIME, "RichTextArea fork", "3.7-RG-SNAPSHOT",
             "Gluon / Rainer Garbotz", "GPL-3.0",
             "https://github.com/RainerGa/rich-text-area", GPL),
         new Component("emoji", Group.RUNTIME, "Mardexas Noto Emoji (Gluon fork)", "1.1.0-mardexas-1", "Gluon / Rainer Garbotz",

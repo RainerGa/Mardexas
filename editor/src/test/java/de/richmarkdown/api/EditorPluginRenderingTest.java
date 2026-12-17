@@ -164,6 +164,29 @@ class EditorPluginRenderingTest {
         }
     }
 
+    @Test void closingRegistrationDisposesFallbackPreviewWithoutProviders() throws Exception {
+        try (var host = new Host()) {
+            var fallback = FxTestUtil.callAndWait(() -> {
+                host.plugins.disable("example.render");
+                return host.plugins.rendering();
+            });
+            await(FxTestUtil.callAndWait(fallback::showPreview));
+            GuiTestSupport.pulses();
+            FxTestUtil.runAndWait(() -> {
+                var preview = javafx.stage.Window.getWindows().stream()
+                        .filter(window -> window instanceof Stage stage && stage.getOwner() == host.window
+                                && stage.isShowing() && stage.getScene().getRoot() instanceof javafx.scene.control.DialogPane)
+                        .findFirst().orElseThrow();
+                var control = (com.gluonhq.richtextarea.RichTextArea) preview.getScene().lookup(".rich-text-area");
+                assertNotNull(control);
+                host.plugins.close();
+                assertFalse(preview.isShowing());
+                assertNull(control.getSkin());
+                assertTrue(host.window.isShowing());
+            });
+        }
+    }
+
     @Test void printUsesTheHostDialogPathWithoutReplacingTheDocument() throws Exception {
         try (var host = new Host()) {
             var original = FxTestUtil.callAndWait(host.editor::getDocumentSnapshot);

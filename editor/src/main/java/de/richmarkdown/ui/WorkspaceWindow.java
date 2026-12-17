@@ -112,6 +112,25 @@ public final class WorkspaceWindow extends Stage {
         return document;
     }
 
+    /** Opens the exact bytes already read through a consented, descriptor-relative workspace root. */
+    public void openProjectMarkdown(File file, com.gluonhq.richtextarea.model.Document source,
+            String fingerprint, int position) {
+        Path path = file.toPath().toAbsolutePath().normalize();
+        for (EditorWindow existing : openDocuments()) {
+            File current = existing.openingFile() != null ? existing.openingFile() : existing.getCurrentFile();
+            if (current != null && current.toPath().toAbsolutePath().normalize().equals(path)) {
+                focusDocument(existing);
+                if (!existing.getEditor().isModified() && existing.openingFile() == null) {
+                    existing.getEditor().revealProjectPosition(position, source.getText());
+                }
+                return;
+            }
+        }
+        EditorWindow target = newDocument();
+        target.getEditor().openProjectSnapshot(file, source, fingerprint);
+        target.getEditor().revealProjectPosition(position, source.getText());
+    }
+
     /** Ordered snapshot for explicitly consented host integrations. FX thread only. */
     public java.util.List<EditorWindow> openDocuments() {
         if (!javafx.application.Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");

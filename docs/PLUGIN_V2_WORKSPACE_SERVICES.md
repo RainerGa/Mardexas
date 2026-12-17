@@ -40,6 +40,16 @@ Replacement writes replace the directory entry rather than modifying a hardlink'
 external target. Concurrent modification of file contents by other applications
 is not a revisioned transaction.
 
+Revision 3 adds `LIST_MARKDOWN` and `OPEN_PROJECT_MARKDOWN`. The first uses
+`workspace.files.read` and lists relative paths for up to 256 regular
+`.md`/`.markdown` files in a consented root. It skips hidden entries and symlinks,
+and reports whether it reached a search bound via `eof`. The second also needs
+`workspace.tabs`. It loads at most 256 KiB of strict UTF-8 through the same
+descriptor-relative checks, parses Markdown and opens the file in a normal
+workspace tab. The request offset is a one-based Markdown source line. A tab with
+unsaved edits keeps its current buffer and caret.
+
+
 `executeHostCommand(HostCommand)` routes through `WindowCommandRegistry` after
 origin, permission, active-tab, editability and enabled-state checks. Arguments
 must currently be empty. `HostCommand.ALLOWLIST` is the authoritative stable-ID
@@ -181,6 +191,17 @@ ohne `SecureDirectoryStream` bleiben Dateioperationen gesperrt. Keine Verzeichni
 mit Geheimnissen freigeben. Bereits darin vorhandene reguläre Hardlinks gehören
 zum Lesezugriff; Ersetzung ändert deren Verzeichniseintrag statt des externen Ziels.
 Parallele Inhaltsänderungen anderer Anwendungen sind keine revisionierte Transaktion.
+
+Revision 3 ergänzt `LIST_MARKDOWN` und `OPEN_PROJECT_MARKDOWN`. Mit
+`workspace.files.read` liefert die Liste relative Pfade zu höchstens 256
+regulären `.md`-/`.markdown`-Dateien unter einem freigegebenen Ordner.
+Versteckte Einträge und Symlinks werden übersprungen. `eof` gibt an, ob
+die Suche vollständig war. Das Öffnen braucht zusätzlich `workspace.tabs`.
+Der Host liest höchstens 256 KiB gültiges UTF-8 über dieselben Verzeichnis-
+deskriptoren und öffnet die Datei als Markdown im normalen Tab. Der Request
+verwendet die ab eins gezählte Quellzeile. Ein bereits geänderter Tab behält
+seinen Inhalt und die Cursorposition.
+
 
 `executeHostCommand(HostCommand)` verwendet die `WindowCommandRegistry` nach
 Prüfung von Ursprung, Recht, aktivem Tab, Editierbarkeit und Aktivierungszustand.

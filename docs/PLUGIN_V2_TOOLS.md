@@ -10,6 +10,17 @@ Document reads additionally require `document.read`; mutations require
 exported UTF-16 units. Object boundaries are indivisible. No plugin classes or
 JavaFX nodes enter the editor process.
 
+
+If the package requires an unsupported API version or revision, the plugin
+manager displays both requirements and rejects the installation. Use a
+compatible editor build with the original signed package.
+
+Revision 3 adds `DocumentStructure.Paragraph.codeBlock()` and
+`DocumentEventV2.baseRevision()`. The latter identifies the document state
+before the ordered deltas. A consumer that missed that state must refresh its
+index. Both SDK types retain their previous constructor. A host-confirmed v2 UI
+action can read the caret of its originating document with `document.caret.read`.
+
 ### Presentation and UI
 
 - `editor.overlays`: `replaceOverlays(EditorOverlays)` updates a named ephemeral
@@ -129,6 +140,18 @@ Host-Einwilligung. Lesen benötigt zusätzlich `document.read`, Schreiben
 `document.edit`, Schreibzugriff und die aktuelle Revision. Positionen zählen
 exportierte UTF-16-Einheiten; Objekte bleiben atomar. Plugin-Klassen und
 JavaFX-Nodes gelangen nicht in den Editorprozess.
+
+
+Verlangt ein Paket eine nicht unterstützte API-Version oder Revision, zeigt
+der Plugin-Manager beide Anforderungen an und lehnt die Installation ab.
+Starte eine kompatible Editorversion mit dem unveränderten signierten Paket.
+
+Revision 3 ergänzt `DocumentStructure.Paragraph.codeBlock()` und
+`DocumentEventV2.baseRevision()`. Die Basisrevision bezeichnet den Zustand
+vor den geordneten Änderungen. Wenn dem Plugin dieser Stand fehlt, muss es
+seinen Index aktualisieren. Beide SDK-Typen behalten ihre bisherigen
+Konstruktoren. Eine vom Host ausgelöste v2-UI-Aktion darf mit
+`document.caret.read` den Cursor ihres Ursprungsdokuments lesen.
 
 ### Darstellung und UI
 

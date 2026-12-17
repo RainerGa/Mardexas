@@ -1047,14 +1047,16 @@ public final class PluginRegistry implements AutoCloseable {
             long id = ++requests;
             long budget = argument instanceof de.richmarkdown.plugins.EditorHooks.Request request
                     ? hookTimeouts.getOrDefault(request.documentId(), 1000).longValue()
-                    : method.equals("widget.action") || method.equals("ui.event") ? 2000L : deadline.toMillis();
+                    : method.equals("widget.action") ? 2000L
+                    : method.equals("ui.event") && !manifest.permissions().contains("workspace.files.read") ? 2000L
+                    : deadline.toMillis();
             budget = Math.min(budget, deadline.toMillis());
             operationExpires = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budget);
             var timeout = watchdog.schedule(() -> stop(PluginAudit.Kind.TIMED_OUT), budget, TimeUnit.MILLISECONDS);
             operationTimeout = timeout;
             try {
                 writeFrame(PluginWire.request(id, method, argument));
-                int calls = 0; int resourceBytes = 0; int outputBytes = 0; int sourceBytes = 0;
+                int calls = 0; int pageReads = 0; int resourceBytes = 0; int outputBytes = 0; int sourceBytes = 0;
                 while (!stopped.get()) {
                     var frame = readFrame();
                     if (frame == null) throw new IOException("Plugin exited");
@@ -1078,12 +1080,25 @@ public final class PluginRegistry implements AutoCloseable {
                         return message.get("result");
                     }
                     PluginWire.fields(message, "id", "method", "argument");
-                    if (++calls > (operationStream ? 1280 : operationResources == null ? 64 : 640) || receivedId != ++serviceRequests) throw new IOException("Service request limit or sequence violation");
+                    String serviceMethod = PluginWire.string(message.get("method"));
+                    boolean pagedRead = manifest.apiVersion() == 2 && switch (serviceMethod) {
+                        case "document.readRange", "document.structure" ->
+                                argument instanceof de.richmarkdown.plugins.DocumentEventV2 || argument instanceof PluginCommand;
+                        case "workspace.request" -> {
+                            if (!(argument instanceof de.richmarkdown.plugins.UiEvent)) yield false;
+                            var request = PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.PluginWorkspace.Request.class);
+                            yield request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.LIST_MARKDOWN
+                                    || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.READ_FILE;
+                        }
+                        default -> false;
+                    };
+                    if ((pagedRead ? ++pageReads > 768 : ++calls > (operationStream ? 1280 : operationResources == null ? 64 : 640))
+                            || receivedId != ++serviceRequests) throw new IOException("Service request limit or sequence violation");
                     JsonObject response;
                     try {
-                        if ("document.readCaret".equals(PluginWire.string(message.get("method")))
-                                && !(argument instanceof PluginCommand)) {
-                            throw new SecurityException("Caret reads require an active document command");
+                        if ("document.readCaret".equals(serviceMethod) && !(argument instanceof PluginCommand)
+                                && !(manifest.apiVersion() == 2 && argument instanceof de.richmarkdown.plugins.UiEvent)) {
+                            throw new SecurityException("Caret reads require an active document command or UI action");
                         }
                         if (operationSource != null && PluginWire.string(message.get("method")).equals("document.source")) {
                             var read = PluginSourceWire.read(message.get("argument"));
@@ -1197,7 +1212,8 @@ public final class PluginRegistry implements AutoCloseable {
                 case "workspace.request" -> {
                     if (manifest.apiVersion() != 2 || !(context instanceof de.richmarkdown.plugins.PluginWorkspace workspace)) throw new SecurityException("V2 workspace required");
                     var request = PluginV2Wire.read(argument, de.richmarkdown.plugins.PluginWorkspace.Request.class);
-                    if (!documentIds.contains(request.documentId()) || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_FILE
+                    if (!documentIds.contains(request.documentId()) || (request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_FILE
+                            || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_PROJECT_MARKDOWN)
                             && !manifest.permissions().contains("workspace.files.read")) throw new SecurityException("Workspace denied");
                     yield workspace.workspace(request).toCompletableFuture().get(deadline.toMillis(), TimeUnit.MILLISECONDS);
                 }

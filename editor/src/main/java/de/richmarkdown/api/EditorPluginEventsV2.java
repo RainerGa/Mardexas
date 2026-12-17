@@ -23,12 +23,16 @@ final class EditorPluginEventsV2 implements AutoCloseable {
     private com.gluonhq.richtextarea.viewmodel.RichTextAreaViewModel model;
     private final ChangeListener<TextBuffer> bufferChanged = (obs, old, current) -> attachBuffer(current);
     private int publishedLength;
+    private long publishedRevision = -1;
     private boolean overflow;
     private final Consumer<TextBuffer.Event> changed = this::changed;
     private final ChangeListener<Number> caret = (obs, old, value) -> schedule(DocumentEventV2.Kind.CARET_MOVED);
     private final ChangeListener<Selection> selection = (obs, old, value) -> schedule(DocumentEventV2.Kind.SELECTION_CHANGED);
     private final ChangeListener<javafx.scene.control.Skin<?>> skin = (obs, old, value) -> attach();
-    private final Runnable facade = this::attach;
+    private final Runnable facade = () -> {
+        attach();
+        schedule(DocumentEventV2.Kind.CHANGED);
+    };
     EditorPluginEventsV2(MarkdownEditor editor, EditorPluginSession session, Consumer<DocumentEventV2> sink) {
         this.editor = editor; this.session = session; this.sink = sink;
         throttle.setOnFinished(event -> flush());
@@ -44,13 +48,25 @@ final class EditorPluginEventsV2 implements AutoCloseable {
     private void attachBuffer(TextBuffer current) {
         if (current == buffer) return;
         if (buffer != null) buffer.removeChangeListener(changed);
-        buffer = current; if (buffer != null) buffer.addChangeListener(changed);
+        buffer = current;
+        if (buffer != null) buffer.addChangeListener(changed);
+        if (publishedRevision >= 0) {
+            overflow = true;
+            deltas.clear();
+            schedule(DocumentEventV2.Kind.CHANGED);
+        }
     }
     private void changed(TextBuffer.Event event) {
         if (deltas.size() == 256) { overflow = true; deltas.clear(); }
         if (!overflow) {
             if (event instanceof TextBuffer.InsertEvent insert) deltas.add(new DocumentEventV2.TextDelta(insert.getExportedPosition(), 0, insert.getExportedLength()));
             else if (event instanceof TextBuffer.DeleteEvent delete) deltas.add(new DocumentEventV2.TextDelta(delete.getExportedPosition(), delete.getExportedLength(), 0));
+            else if (event instanceof TextBuffer.DecorateEvent decorate
+                    && !(decorate.getDecoration() instanceof com.gluonhq.richtextarea.model.ImageDecoration)) {
+                int start = buffer.getExportedPosition(decorate.getStart());
+                int length = buffer.getExportedPosition(decorate.getEnd()) - start;
+                deltas.add(new DocumentEventV2.TextDelta(start, length, length));
+            }
         }
         schedule(DocumentEventV2.Kind.CHANGED);
     }
@@ -66,17 +82,17 @@ final class EditorPluginEventsV2 implements AutoCloseable {
     DocumentEventV2 capture(DocumentEventV2.Kind kind) {
         if (kind != DocumentEventV2.Kind.CHANGED && pending.contains(DocumentEventV2.Kind.CHANGED)) flush();
         var state = session.eventSnapshotV2();
-        int internal = Math.max(0, editor.getControl().getCaretPosition());
-        int position = buffer == null ? internal : buffer.getExportedPosition(internal); var selected = editor.getControl().getSelection();
+        int position = Math.max(0, editor.getControl().getCaretPosition());
+        var selected = editor.getControl().getSelection();
         int start = position, end = position;
         if (buffer != null && selected != null && selected.isDefined()) {
             start = buffer.getExportedPosition(selected.getStart()); end = buffer.getExportedPosition(selected.getEnd());
         }
         var changes = kind == DocumentEventV2.Kind.CHANGED ? overflow
                 ? List.of(new DocumentEventV2.TextDelta(0, publishedLength, state.text().length())) : List.copyOf(deltas) : List.<DocumentEventV2.TextDelta>of();
-        var event = new DocumentEventV2(state.documentId(), state.revision(), kind, changes, position, start, end);
+        var event = new DocumentEventV2(state.documentId(), state.revision(), kind, changes, position, start, end, publishedRevision);
         if (kind == DocumentEventV2.Kind.CHANGED || kind == DocumentEventV2.Kind.OPENED) {
-            deltas.clear(); overflow = false; publishedLength = state.text().length();
+            deltas.clear(); overflow = false; publishedLength = state.text().length(); publishedRevision = state.revision();
         }
         return event;
     }

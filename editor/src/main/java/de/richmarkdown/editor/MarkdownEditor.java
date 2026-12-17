@@ -1132,6 +1132,30 @@ public class MarkdownEditor {
         });
     }
 
+    /** Associates an already parsed, securely loaded source with its normal save path. */
+    public void openProjectSnapshot(File file, com.gluonhq.richtextarea.model.Document source, String fingerprint) {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        cancelPendingIo();
+        viewModel().openImmediately(source);
+        currentFile = file;
+        diskFingerprint = fingerprint;
+        markSaved();
+        notifyLifecycle(Lifecycle.OPENED);
+    }
+
+    /** Source positions are only used when the rendered text still matches the loaded file. */
+    public void revealProjectPosition(int position, String expected) {
+        if (!getDocumentSnapshot().getText().equals(expected) || position < 0 || position > expected.length()) return;
+        var model = viewModel();
+        int internal = model.getTextBuffer().getInternalPosition(position);
+        if (internal >= 0) {
+            model.clearSelection();
+            model.setCaretPosition(internal);
+            revealPosition(internal);
+            control.requestFocus();
+        }
+    }
+
     private record LoadedDocument(com.gluonhq.richtextarea.model.Document document, String fingerprint) { }
 
     /** Invalidates pending load/save callbacks when a host disposes or replaces the document. */

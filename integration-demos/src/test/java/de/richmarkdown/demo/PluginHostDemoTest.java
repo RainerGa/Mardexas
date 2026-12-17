@@ -340,34 +340,41 @@ class PluginHostDemoTest {
         Files.write(archive, PluginPackager.sign(manifest, Files.readAllBytes(jar), keys.getPrivate()));
         var store = new PluginStore(temporary.resolve("tasks-store"));
         store.install(archive, policy);
+        var root = Files.createDirectories(temporary.resolve("project/team"));
+        Path project = Files.writeString(root.resolve("plan.md"), "# Projekt\n\n- [ ] Projektaufgabe @2026-12-17 #wichtig\n");
         try (var registry = new PluginRegistry(store, policy,
                 SandboxLaunchers.fromInstallation(temporary.resolve("tasks-runtime")), event -> { },
                 Duration.ofSeconds(10))) {
-            var stage = FxTestUtil.callAndWait(Stage::new);
-            var editor = FxTestUtil.callAndWait(de.richmarkdown.editor.MarkdownEditor::new);
-            var host = FxTestUtil.callAndWait(() -> new EditorPlugins(editor, registry, metadata.permissions()));
+            var stage = FxTestUtil.callAndWait(() -> new de.richmarkdown.ui.WorkspaceWindow(
+                    new de.richmarkdown.io.WorkspaceSession(temporary.resolve("workspace.properties"))));
+            var window = FxTestUtil.callAndWait(stage::newDocument);
+            var editor = window.getEditor();
+            var host = FxTestUtil.callAndWait(() -> EditorPlugins.forWindow(window, registry, metadata.permissions()));
             try {
                 FxTestUtil.runAndWait(() -> {
-                    var layout = new javafx.scene.layout.BorderPane(editor.getControl());
-                    layout.setRight(host.getSidePanel());
-                    stage.setScene(new javafx.scene.Scene(layout, 800, 600));
+                    host.setWorkspaceRoots(Map.of("workspace", root.getParent()));
                     stage.show();
                     editor.setMarkdown("😀 Einleitung\n\n- [ ] **Erste Aufgabe**\n- [x] Zweite Aufgabe");
                 });
                 GuiTestSupport.pulses();
                 var handle = await(FxTestUtil.callAndWait(() -> host.enable(metadata.id())));
-                FxTestUtil.runAndWait(() -> fire(host, "Aufgaben finden"));
-                until(() -> !handle.isBusy() && host.getSidePanel().lookup(".list-view") != null);
+                until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-search") != null);
                 FxTestUtil.runAndWait(() -> {
-                    var rows = (javafx.scene.control.ListView<?>) host.getSidePanel().lookup(".list-view");
-                    assertEquals(2, rows.getItems().size());
-                    rows.getSelectionModel().selectFirst();
-                    rows.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
-                            "", "", javafx.scene.input.KeyCode.ENTER, false, false, false, false));
+                    var jump = (javafx.scene.control.Button) host.getSidePanel().lookupAll(".button").stream()
+                            .filter(node -> node.getId() != null && node.getId().startsWith("plugin-ui-jump"))
+                            .findFirst().orElseThrow();
+                    jump.fire();
                 });
-                until(() -> editor.getControl().getCaretPosition()
-                        == editor.getDocumentSnapshot().getText().indexOf("[ ]") + 3);
-                FxTestUtil.runAndWait(() -> fire(host, "Aufgabe in Cursorzeile umschalten"));
+                until(() -> !handle.isBusy() && editor.getControl().getCaretPosition() > 0);
+                until(() -> editor.getControl().lookupAll(".rme-plugin-widget").stream()
+                        .anyMatch(node -> node instanceof javafx.scene.control.CheckBox check && !check.isSelected()));
+                FxTestUtil.runAndWait(() -> {
+                    var check = editor.getControl().lookupAll(".rme-plugin-widget").stream()
+                            .filter(javafx.scene.control.CheckBox.class::isInstance)
+                            .map(javafx.scene.control.CheckBox.class::cast).filter(node -> !node.isSelected())
+                            .findFirst().orElseThrow();
+                    check.fire();
+                });
                 until(() -> !handle.isBusy() && editor.getDocumentSnapshot().getText().contains("[x] Erste Aufgabe"));
                 FxTestUtil.runAndWait(() -> {
                     var writer = new de.richmarkdown.markdown.MarkdownWriter();
@@ -376,8 +383,38 @@ class PluginHostDemoTest {
                     assertTrue(skin.getViewModel().undoImmediately());
                     assertTrue(writer.write(editor.getDocumentSnapshot()).contains("- [ ] **Erste Aufgabe**"));
                 });
+                until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-new") != null);
+                FxTestUtil.runAndWait(() -> {
+                    var model = ((com.gluonhq.richtextarea.RichTextAreaSkin) editor.getControl().getSkin()).getViewModel();
+                    model.setCaretPosition(0);
+                    editor.getControl().requestFocus();
+                });
+                FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-new")).fire());
+                until(() -> !handle.isBusy() && editor.getDocumentSnapshot().getText().startsWith("[ ] "));
+                var openMarker = java.util.regex.Pattern.compile("(?:^|\\n)\\[ \\] ");
+                long openBeforeEnter = FxTestUtil.callAndWait(() ->
+                        openMarker.matcher(editor.getDocumentSnapshot().getText()).results().count());
+                FxTestUtil.runAndWait(() -> {
+                    var model = ((com.gluonhq.richtextarea.RichTextAreaSkin) editor.getControl().getSkin()).getViewModel();
+                    model.setCaretPosition(model.getTextBuffer().getInternalPosition(editor.getDocumentSnapshot().getText().indexOf('\n')));
+                    editor.getControl().fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
+                            "", "", javafx.scene.input.KeyCode.ENTER, false, false, false, false));
+                });
+                until(() -> !handle.isBusy()
+                        && openMarker.matcher(editor.getDocumentSnapshot().getText()).results().count() == openBeforeEnter + 1);
+                FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-project")).fire());
+                until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-open0") != null);
+                FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-open0")).fire());
+                until(() -> !handle.isBusy() && stage.activeDocument() != window
+                        && project.toFile().equals(stage.activeDocument().getCurrentFile()));
+                FxTestUtil.runAndWait(() -> {
+                    var target = stage.activeDocument().getEditor();
+                    assertTrue(target.getDocumentSnapshot().getText().contains("[ ] Projektaufgabe"));
+                    assertFalse(target.isModified());
+                    assertEquals(target.getDocumentSnapshot().getText().indexOf("[ ] Projektaufgabe"), target.getInternalCaretPosition());
+                });
             } finally {
-                FxTestUtil.runAndWait(() -> { host.close(); stage.hide(); });
+                FxTestUtil.runAndWait(() -> { host.close(); stage.dispose(); stage.hide(); });
             }
         }
     }

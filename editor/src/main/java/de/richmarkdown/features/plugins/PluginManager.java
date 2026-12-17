@@ -3,6 +3,7 @@ package de.richmarkdown.features.plugins;
 
 import de.richmarkdown.api.EditorPlugins;
 import de.richmarkdown.i18n.I18n;
+import de.richmarkdown.plugins.PluginPackages;
 import de.richmarkdown.plugins.PluginPolicy;
 import de.richmarkdown.plugins.runtime.*;
 import de.richmarkdown.settings.ApplicationSettings;
@@ -119,7 +120,7 @@ public final class PluginManager implements AutoCloseable {
                     if (closed) { registry.closeAsync(); return; }
                     if (plugins == null) {
                         plugins = EditorPlugins.forWindow(window, registry, loaded.permissions());
-                        plugins.setErrorHandler(failure -> status.setText(I18n.text("plugins.failed")));
+                        plugins.setErrorHandler(this::showFailure);
                     }
                     status.setText(I18n.text("plugins.ready"));
                     setBusy(false);
@@ -179,11 +180,20 @@ public final class PluginManager implements AutoCloseable {
         try {
             action.get().whenComplete((value, failure) -> Platform.runLater(() -> {
                 if (!closed) {
-                    status.setText(I18n.text(failure == null ? "plugins.ready" : "plugins.failed"));
+                    if (failure == null) status.setText(I18n.text("plugins.ready"));
+                    else showFailure(failure);
                     setBusy(false); refreshList();
                 }
             }));
-        } catch (RuntimeException failure) { status.setText(I18n.text("plugins.failed")); setBusy(false); }
+        } catch (RuntimeException failure) { showFailure(failure); setBusy(false); }
+    }
+
+    private void showFailure(Throwable failure) {
+        if (failure instanceof java.util.concurrent.CompletionException) failure = failure.getCause();
+        if (failure instanceof PluginPackages.UnsupportedApiException api) {
+            status.setText(java.text.MessageFormat.format(I18n.text("plugins.unsupportedApi"),
+                    Integer.toString(api.version()), Integer.toString(api.revision())));
+        } else status.setText(I18n.text("plugins.failed"));
     }
 
     private void refreshList() {

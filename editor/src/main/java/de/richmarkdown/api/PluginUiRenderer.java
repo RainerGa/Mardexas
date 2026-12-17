@@ -42,7 +42,12 @@ final class PluginUiRenderer implements AutoCloseable {
     private void changed(String id) { pending = id; validityChanged.run(); throttle.playFromStart(); }
     Node render(UiNode node) {
         Node result = switch (node.kind()) {
-            case VBOX -> new VBox(8, node.children().stream().map(this::render).toArray(Node[]::new));
+            case VBOX -> {
+                var column = new VBox(8, node.children().stream().map(this::render).toArray(Node[]::new));
+                column.getChildren().stream().filter(ScrollPane.class::isInstance)
+                        .forEach(child -> VBox.setVgrow(child, Priority.ALWAYS));
+                yield column;
+            }
             case HBOX -> new HBox(8, node.children().stream().map(this::render).toArray(Node[]::new));
             case GRID -> {
                 var grid = new GridPane(); grid.setHgap(8); grid.setVgap(8);
@@ -53,7 +58,7 @@ final class PluginUiRenderer implements AutoCloseable {
             case TABS -> {
                 var tabs = new TabPane(); for (var child : node.children()) { var tab = new Tab(child.label(), render(child)); tab.setClosable(false); tabs.getTabs().add(tab); } yield tabs;
             }
-            case LABEL, BADGE -> new Label(node.label());
+            case LABEL, BADGE -> { var label = new Label(node.label()); label.setWrapText(true); yield label; }
             case PROGRESS -> new ProgressBar(Double.parseDouble(node.value()));
             case SEPARATOR -> new Separator();
             case CODE_PREVIEW -> { var text = new TextArea(node.value()); text.setEditable(false); text.setWrapText(false); text.setPrefRowCount(6); yield text; }
@@ -65,8 +70,13 @@ final class PluginUiRenderer implements AutoCloseable {
                 input.textProperty().addListener((obs, old, value) -> changed(node.id())); yield input;
             }
             case CHECK_BOX -> {
-                var check = new CheckBox(node.label()); check.setSelected(Boolean.parseBoolean(node.value()));
-                inputs.put(node.id(), () -> Boolean.toString(check.isSelected())); check.setOnAction(action -> changed(node.id())); yield check;
+                var check = new CheckBox(node.label()); check.setWrapText(true); check.setSelected(Boolean.parseBoolean(node.value()));
+                inputs.put(node.id(), () -> Boolean.toString(check.isSelected()));
+                check.setOnAction(action -> {
+                    validityChanged.run();
+                    if (!closed && valid()) events.accept(node.id(), values());
+                });
+                yield check;
             }
             case COMBO_BOX -> {
                 var combo = new ComboBox<String>(javafx.collections.FXCollections.observableArrayList(node.options())); combo.setValue(node.value());
@@ -78,7 +88,7 @@ final class PluginUiRenderer implements AutoCloseable {
                 var spinner = new Spinner<Integer>(node.min(), node.max(), Integer.parseInt(node.value()));
                 inputs.put(node.id(), () -> spinner.getValue().toString()); spinner.valueProperty().addListener((obs, old, value) -> changed(node.id())); yield spinner;
             }
-            case BUTTON -> { var button = new Button(node.label()); button.setOnAction(action -> { if (!closed && valid()) emit(node.id(), values()); }); yield button; }
+            case BUTTON -> { var button = new Button(node.label()); button.setWrapText(true); button.setOnAction(action -> { if (!closed && valid()) emit(node.id(), values()); }); yield button; }
             case LIST_VIEW -> {
                 var list = new ListView<String>(javafx.collections.FXCollections.observableArrayList(node.options())); list.setPrefHeight(180);
                 list.getSelectionModel().selectedItemProperty().addListener((obs, old, value) -> {
@@ -118,8 +128,47 @@ final class PluginUiRenderer implements AutoCloseable {
         var row = table.getSelectionModel().getSelectedItem();
         if (!closed && row != null) emit(id, Map.of("row", row.id()));
     }
-    Node tool(UiView view) {
-        var content = new VBox(8, new Label(view.title()), render(view.root())); content.setPadding(new Insets(8)); return content;
+    VBox tool(UiView view) {
+        var body = render(view.root());
+        var heading = new Label(view.title());
+        heading.getStyleClass().add("rme-plugin-tool-title");
+        var content = new VBox(8, heading, body);
+        VBox.setVgrow(body, Priority.ALWAYS);
+        content.setPadding(new Insets(8));
+        return content;
+    }
+
+    record ViewState(String focus, int anchor, int caret, Map<String, Double> scroll) {
+        static ViewState capture(Node root) {
+            var owner = root.getScene() == null ? null : root.getScene().getFocusOwner();
+            String focus = null;
+            int anchor = 0, caret = 0;
+            for (var node = owner; node != null; node = node.getParent()) {
+                if (node != root) continue;
+                if (owner.getId() != null && owner.getId().startsWith("plugin-ui-")) focus = owner.getId();
+                if (owner instanceof TextInputControl input) {
+                    anchor = input.getAnchor();
+                    caret = input.getCaretPosition();
+                }
+                break;
+            }
+            var scroll = new HashMap<String, Double>();
+            root.lookupAll(".scroll-pane").forEach(node -> {
+                if (node instanceof ScrollPane pane && pane.getId() != null) scroll.put(pane.getId(), pane.getVvalue());
+            });
+            return new ViewState(focus, anchor, caret, scroll);
+        }
+
+        void restore(Node root) {
+            scroll.forEach((id, position) -> {
+                if (root.lookup("#" + id) instanceof ScrollPane pane) pane.setVvalue(position);
+            });
+            if (focus == null) return;
+            var target = root.lookup("#" + focus);
+            if (target == null || target.isDisabled()) return;
+            target.requestFocus();
+            if (target instanceof TextInputControl input) input.selectRange(anchor, caret);
+        }
     }
     @Override public void close() { closed = true; pending = null; throttle.stop(); throttle.setOnFinished(null); inputs.clear(); validators.clear(); validityChanged = () -> { }; }
 }

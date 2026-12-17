@@ -6,7 +6,7 @@ import java.util.concurrent.*;
 
 /** Window-scoped, explicitly consented workspace services. All paths are relative to host-owned roots. */
 public interface PluginWorkspace {
-    enum Operation { LIST, READ_DOCUMENT, FOCUS, NEW_TAB, OPEN_FILE, READ_FILE, WRITE_FILE }
+    enum Operation { LIST, READ_DOCUMENT, FOCUS, NEW_TAB, OPEN_FILE, READ_FILE, WRITE_FILE, LIST_MARKDOWN, OPEN_PROJECT_MARKDOWN }
     /** Origin identifies the consented registration, target a returned document or a configured root alias. */
     record Request(String documentId, Operation operation, String target, String path, String content, int offset) {
         public Request {
@@ -17,6 +17,17 @@ public interface PluginWorkspace {
                 case LIST -> { if (!target.isEmpty() || !path.isEmpty() || !content.isEmpty() || offset != 0) throw new IllegalArgumentException("List arguments"); }
                 case READ_DOCUMENT, FOCUS -> { V2Checks.id(target); if (!path.isEmpty() || !content.isEmpty() || operation == Operation.FOCUS && offset != 0) throw new IllegalArgumentException("Document arguments"); }
                 case NEW_TAB -> { if (!target.isEmpty() || !path.isEmpty() || offset != 0) throw new IllegalArgumentException("New tab arguments"); }
+                case LIST_MARKDOWN -> {
+                    V2Checks.id(target);
+                    if (!path.isEmpty() || !content.isEmpty() || offset != 0) throw new IllegalArgumentException("List arguments");
+                }
+                case OPEN_PROJECT_MARKDOWN -> {
+                    V2Checks.id(target); relativePath(path);
+                    String lower = path.toLowerCase(Locale.ROOT);
+                    if (offset < 1 || !content.isEmpty() || !(lower.endsWith(".md") || lower.endsWith(".markdown"))) {
+                        throw new IllegalArgumentException("Markdown file and line required");
+                    }
+                }
                 case OPEN_FILE, READ_FILE, WRITE_FILE -> {
                     V2Checks.id(target); relativePath(path);
                     if (operation != Operation.WRITE_FILE && !content.isEmpty() || operation != Operation.READ_FILE && offset != 0) throw new IllegalArgumentException("File arguments");
@@ -30,8 +41,8 @@ public interface PluginWorkspace {
         public String requiredPermission() {
             return switch (operation) {
                 case LIST, READ_DOCUMENT -> "workspace.documents";
-                case FOCUS, NEW_TAB, OPEN_FILE -> "workspace.tabs";
-                case READ_FILE -> "workspace.files.read";
+                case FOCUS, NEW_TAB, OPEN_FILE, OPEN_PROJECT_MARKDOWN -> "workspace.tabs";
+                case READ_FILE, LIST_MARKDOWN -> "workspace.files.read";
                 case WRITE_FILE -> "workspace.files.write";
             };
         }

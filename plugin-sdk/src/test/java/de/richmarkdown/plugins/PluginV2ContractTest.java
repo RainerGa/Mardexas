@@ -52,6 +52,16 @@ class PluginV2ContractTest {
         assertThrows(IOException.class, () -> parse(METADATA.replace("\"apiVersion\":2", "\"apiVersion\":2,\"minimumApiRevision\":" + (PluginApi.V2_REVISION + 1) + "")));
     }
 
+    @Test void acceptsTaskContractAndReportsUnsupportedRevision() throws IOException {
+        String metadata = METADATA.replace("\"apiVersion\":2", "\"apiVersion\":2,\"minimumApiRevision\":3");
+        assertEquals(2, parse(metadata).manifest().apiVersion());
+        int future = PluginApi.V2_REVISION + 1;
+        var failure = assertThrows(PluginPackages.UnsupportedApiException.class,
+                () -> parse(metadata.replace("\"minimumApiRevision\":3", "\"minimumApiRevision\":" + future)));
+        assertEquals(2, failure.version());
+        assertEquals(future, failure.revision());
+    }
+
     @Test void optionalPermissionsNeedBothPolicyAndHostConsent() throws Exception {
         var metadata = parse(METADATA);
         var key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic();

@@ -42,21 +42,24 @@ final class EditorInputHooks implements AutoCloseable {
     private static java.util.regex.Pattern compile(EditorHooks.Pattern pattern) {
         return java.util.regex.Pattern.compile(pattern.regex() ? pattern.value() : java.util.regex.Pattern.quote(pattern.value()));
     }
-    private String prefix(RichTextAreaSkin skin) {
+    private String prefix(RichTextAreaSkin skin, boolean context) {
         int caret = skin.getViewModel().getCaretPosition();
         if (caret < 0) return "";
         var buffer = skin.getViewModel().getTextBuffer();
-        int begin = Math.max(0, caret - 256);
+        var paragraph = skin.getViewModel().getParagraphWithCaret();
+        int begin = context && paragraph.isPresent() ? Math.min(caret, paragraph.get().getStart()) : Math.max(0, caret - 256);
+        int end = Math.min(caret, begin + 256);
         // Atomic objects cannot expand this bounded look-behind into arbitrarily large URLs.
         var value = new StringBuilder(256);
         buffer.walkFragments((unit, decoration) -> {
             if (unit instanceof TextUnit) value.append(unit.getText()); else value.append('\ufffc');
-        }, begin, caret);
-        int newline = value.lastIndexOf("\n"); fullLine = begin == 0 || newline >= 0;
+        }, begin, end);
+        int newline = value.lastIndexOf("\n");
+        fullLine = paragraph.isPresent() && begin == paragraph.get().getStart() || begin == 0 || newline >= 0;
         return newline < 0 ? value.toString() : value.substring(newline + 1);
     }
     private boolean context(RichTextAreaSkin skin) {
-        String prefix = prefix(skin);
+        String prefix = prefix(skin, true);
         for (int i = 0; i < contextPatterns.size(); i++) {
             var pattern = registration.contexts().get(i);
             var matcher = contextPatterns.get(i).matcher(prefix);
@@ -87,7 +90,7 @@ final class EditorInputHooks implements AutoCloseable {
         if (closed || event.isConsumed() || !control.isEditable() || event.isControlDown() || event.isMetaDown() || event.getCharacter().isEmpty()
                 || event.getCharacter().codePoints().anyMatch(Character::isISOControl) || !(control.getSkin() instanceof RichTextAreaSkin skin)) return;
         var selected = control.getSelection(); if (selected != null && selected.isDefined() && selected.getStart() != selected.getEnd()) return;
-        String prefix = prefix(skin), candidate = prefix + event.getCharacter();
+        String prefix = prefix(skin, false), candidate = prefix + event.getCharacter();
         for (int i = 0; i < patterns.size(); i++) {
             var rule = registration.rules().get(i); var matcher = patterns.get(i).matcher(candidate); int start = -1;
             while (matcher.find()) if (matcher.end() == candidate.length() && (!rule.pattern().lineStartOnly() || fullLine && matcher.start() == 0)) { start = matcher.start(); break; }

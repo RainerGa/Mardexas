@@ -641,17 +641,30 @@ public final class EditorPlugins implements AutoCloseable {
         int slots = view.status().size() + binding.tools.values().stream().filter(tool -> !tool.view.id().equals(view.id())).mapToInt(tool -> tool.view.status().size()).sum();
         int commands = view.commands().size() + binding.tools.values().stream().filter(tool -> !tool.view.id().equals(view.id())).mapToInt(tool -> tool.view.commands().size()).sum();
         if (slots > 2 || commands > 32) throw new IllegalArgumentException("Contribution budget exceeded");
-        var old = binding.tools.remove(view.id()); if (old != null) old.close();
+        var old = binding.tools.remove(view.id());
+        var state = old == null ? null : PluginUiRenderer.ViewState.capture(old.node);
+        var dock = view.dock() == de.richmarkdown.plugins.UiView.Dock.RIGHT ? sidePanel : bottomPanel;
+        int previousPosition = old == null ? -1 : dock.getChildren().indexOf(old.node);
+        if (old != null) old.close();
         var tool = new Tool(); tool.view = view;
         try {
             java.util.function.BiConsumer<String,Map<String,String>> dispatch = (controlId, values) -> {
-                if (closed || binding.handle.isStopped() || bindings.get(pluginId) != binding) return;
+                if (closed || binding.handle.isStopped() || bindings.get(pluginId) != binding
+                        || binding.tools.get(view.id()) != tool) return;
                 binding.handle.uiEvent(new de.richmarkdown.plugins.UiEvent(view.documentId(), view.id(), controlId, "action", values))
                         .whenComplete((value, failure) -> { if (failure != null) Platform.runLater(() -> errorHandler.accept(failure)); });
             };
             var renderer = new PluginUiRenderer(dispatch); tool.removers.add(renderer::close);
-            var node = renderer.tool(view); var dock = view.dock() == de.richmarkdown.plugins.UiView.Dock.RIGHT ? sidePanel : bottomPanel;
-            dock.getChildren().add(node); tool.removers.add(() -> dock.getChildren().remove(node));
+            var node = renderer.tool(view);
+            tool.node = node;
+            if (dock == sidePanel) {
+                node.setMinWidth(245);
+                node.setPrefWidth(320);
+                node.setMaxWidth(420);
+                javafx.scene.layout.VBox.setVgrow(node, javafx.scene.layout.Priority.ALWAYS);
+            }
+            dock.getChildren().add(previousPosition < 0 ? dock.getChildren().size() : previousPosition, node);
+            tool.removers.add(() -> dock.getChildren().remove(node));
             var radios = new HashMap<String,ToggleGroup>();
             for (var command : view.commands()) {
                 String id = "plugin." + pluginId + "/ui/" + view.id() + "/" + command.id();
@@ -719,6 +732,7 @@ public final class EditorPlugins implements AutoCloseable {
                 statusItems.getChildren().add(button); tool.removers.add(() -> statusItems.getChildren().remove(button));
             }
             binding.tools.put(view.id(), tool); refreshToolVisibility();
+            if (state != null) state.restore(node);
         } catch (RuntimeException invalid) { tool.close(); refreshToolVisibility(); throw invalid; }
     }
     private static javafx.scene.Node icon(String id) {
@@ -731,6 +745,7 @@ public final class EditorPlugins implements AutoCloseable {
     }
     private static final class Tool implements AutoCloseable {
         de.richmarkdown.plugins.UiView view;
+        javafx.scene.Node node;
         final List<Runnable> removers = new ArrayList<>();
         @Override public void close() { for (var remove : removers.reversed()) remove.run(); removers.clear(); }
     }

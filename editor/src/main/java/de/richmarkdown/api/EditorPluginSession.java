@@ -23,7 +23,7 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
             runnable -> { var thread = new Thread(runnable, "plugin-edit-preparation"); thread.setDaemon(true); return thread; });
     static { PREPARATION.allowCoreThreadTimeOut(true); }
     private de.richmarkdown.ui.EditorWindow workspaceWindow;
-    private java.util.Map<String,java.nio.file.Path> workspaceRoots = java.util.Map.of();
+    private volatile java.util.Map<String,java.nio.file.Path> workspaceRoots = java.util.Map.of();
     private final java.util.Map<de.richmarkdown.ui.EditorWindow,String> workspaceIds = new java.util.IdentityHashMap<>();
     synchronized void setWorkspace(de.richmarkdown.ui.EditorWindow window, java.util.Map<String,java.nio.file.Path> roots) {
         requireFx(); workspaceWindow = window; workspaceRoots = roots;
@@ -41,12 +41,16 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
     @Override public CompletionStage<de.richmarkdown.plugins.PluginWorkspace.Result> workspace(de.richmarkdown.plugins.PluginWorkspace.Request request) {
         if (request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.READ_FILE
                 || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.WRITE_FILE
+                || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_PROJECT_MARKDOWN
+                || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.LIST_MARKDOWN
                 || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_FILE) {
             try {
                 final java.util.Map<String,java.nio.file.Path> roots;
                 synchronized (this) {
                     authorize(request.documentId(), request.requiredPermission());
-                    if (request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_FILE) authorize(request.documentId(), "workspace.files.read");
+                    if (request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_FILE
+                            || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_PROJECT_MARKDOWN)
+                        authorize(request.documentId(), "workspace.files.read");
                     roots = workspaceRoots;
                     if (!roots.containsKey(request.target())) throw new SecurityException("Root denied");
                 }
@@ -56,10 +60,31 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
                         if (roots != workspaceRoots) throw new SecurityException("Workspace roots revoked");
                     };
                     try {
+                        if (request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.LIST_MARKDOWN) {
+                            var listing = PluginWorkspaceFiles.markdownFiles(roots.get(request.target()), check);
+                            synchronized (this) { check.run(); }
+                            return workspaceResult(request.target(), String.join("\n", listing.paths()), 0, listing.complete());
+                        }
                         if (request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.WRITE_FILE) {
                             byte[] bytes = java.util.Base64.getDecoder().decode(request.content());
                             PluginWorkspaceFiles.write(roots.get(request.target()), request.path(), bytes, this, check);
                             return workspaceResult("", "", bytes.length, true);
+                        }
+                        if (request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_PROJECT_MARKDOWN) {
+                            var root = roots.get(request.target());
+                            byte[] bytes = PluginWorkspaceFiles.read(root, request.path(), 0, 262145);
+                            if (bytes.length > 262144) throw new IllegalArgumentException("Open file budget");
+                            var installed = ProjectMarkdown.prepare(root.resolve(request.path()), bytes, request.offset());
+                            return onFx(() -> {
+                                check.run();
+                                authorize(request.documentId(), "workspace.files.read");
+                                workspaceWindows();
+                                var workspace = workspaceWindow.getWorkspace();
+                                if (workspace == null) throw new UnsupportedOperationException("Tab host unavailable");
+                                workspace.openProjectMarkdown(installed.file(), installed.document(),
+                                        installed.fingerprint(), installed.position());
+                                return workspaceResult("", "", 0, true);
+                            }).toCompletableFuture().join();
                         }
                         int limit = request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_FILE ? 262145 : 65536;
                         byte[] bytes = PluginWorkspaceFiles.read(roots.get(request.target()), request.path(), request.offset(), limit);
@@ -677,6 +702,58 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
     @Override
     public CompletionStage<Long> applyEdit(DocumentEdit edit) {
         Objects.requireNonNull(edit);
+        if (edit.changes().size() == 1) {
+            var change = edit.changes().getFirst();
+            if (change.end() - change.start() == 1 && isTaskState(change.text())) {
+                return onFx(() -> replaceTaskState(edit, change))
+                        .thenCompose(result -> result >= 0 ? CompletableFuture.completedFuture(result) : applyTextTransaction(edit));
+            }
+        }
+        return applyTextTransaction(edit);
+    }
+
+    private static boolean isTaskState(String value) {
+        return value.equals(" ") || value.equals("x") || value.equals("X");
+    }
+
+    /**
+     * Replace only the marker. In particular, keep the styles on each side and
+     * avoid rebuilding the text buffer, the undo history and the paragraph list.
+     */
+    private long replaceTaskState(DocumentEdit edit, de.richmarkdown.plugins.TextEdit change) {
+        authorize(edit.documentId(), "document.edit");
+        var current = snapshot();
+        edit.validateAgainst(current);
+        var text = current.text();
+        int at = change.start();
+        if (at == 0 || change.end() >= text.length() || text.charAt(at - 1) != '['
+                || text.charAt(change.end()) != ']' || !isTaskState(text.substring(at, at + 1))
+                || !(editor.getControl().getSkin() instanceof com.gluonhq.richtextarea.RichTextAreaSkin skin)) return -1;
+        var style = PluginDocumentStructure.decorationAt(observed, at);
+        if (!(style.getDecoration() instanceof com.gluonhq.richtextarea.model.TextDecoration)) return -1;
+
+        var model = skin.getViewModel();
+        var buffer = model.getTextBuffer();
+        int start = buffer.getInternalPosition(at);
+        if (start < 0 || buffer.getInternalPosition(at + 1) != start + 1
+                || buffer.getExportedPosition(start) != at
+                || buffer.getExportedPosition(start + 1) != at + 1) return -1;
+        boolean[] ordinary = {false};
+        buffer.walkFragments((unit, decoration) -> ordinary[0] = unit instanceof com.gluonhq.richtextarea.model.TextUnit,
+                start, start + 1);
+        if (!ordinary[0]) return -1;
+        int caret = buffer.getExportedPosition(Math.max(0, model.getCaretPosition()));
+        var selection = model.getSelection();
+        var exportedSelection = selection.isDefined() ? new com.gluonhq.richtextarea.Selection(
+                buffer.getExportedPosition(selection.getStart()), buffer.getExportedPosition(selection.getEnd()))
+                : com.gluonhq.richtextarea.Selection.UNDEFINED;
+        var run = new com.gluonhq.richtextarea.model.DecorationModel(0, 1, style.getDecoration(),
+                style.getParagraphDecoration());
+        editor.replaceRange(at, at + 1, new Document(change.text(), java.util.List.of(run), caret), exportedSelection);
+        return snapshot().revision();
+    }
+
+    private CompletionStage<Long> applyTextTransaction(DocumentEdit edit) {
         return prepareTransaction(edit.documentId(), "document.edit", snapshot -> {
             edit.validateAgainst(snapshot);
             long length = snapshot.text().length();
@@ -816,8 +893,6 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
     private CompletionStage<de.richmarkdown.plugins.EditorHooks.Result> invokeHook(String kind, String text) {
         if (hookHandler == null || revoked.get()) return CompletableFuture.failedFuture(new IllegalStateException("Hook unavailable"));
         var current = snapshot(); int position = Math.max(0, editor.getControl().getCaretPosition());
-        if (editor.getControl().getSkin() instanceof com.gluonhq.richtextarea.RichTextAreaSkin skin)
-            position = skin.getViewModel().getTextBuffer().getExportedPosition(position);
         return hookHandler.apply(new de.richmarkdown.plugins.EditorHooks.Request(documentId, current.revision(), "host", kind, position, text));
     }
     private CompletionStage<String> beforeAction(MarkdownEditor.ActionRequest action) {
@@ -1053,7 +1128,16 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
         int position = 0;
         for (var change : edit.changes()) {
             if (position < change.start()) parts.add(DocumentEdits.slice(original, position, change.start()));
-            parts.add(new Document(change.text()));
+            if (change.start() == change.end() && (change.text().equals("[ ] ") || change.text().equals("\n[ ] "))) {
+                int context = change.text().startsWith("\n") && change.start() == original.getText().length()
+                        ? Math.max(0, change.start() - 1) : change.start();
+                var paragraph = PluginDocumentStructure.decorationAt(original, context).getParagraphDecoration();
+                var normal = com.gluonhq.richtextarea.model.TextDecoration.builder().presets().build();
+                var run = new com.gluonhq.richtextarea.model.DecorationModel(0, change.text().length(), normal, paragraph);
+                parts.add(new Document(change.text(), java.util.List.of(run), 0));
+            } else {
+                parts.add(new Document(change.text()));
+            }
             position = change.end();
         }
         if (position < original.getText().length()) parts.add(DocumentEdits.slice(original, position, original.getText().length()));

@@ -24,6 +24,25 @@ public final class PluginPackages {
 
     private PluginPackages() { }
 
+    /** Parsed API identifiers outside the contracts supported by this host. */
+    public static final class UnsupportedApiException extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final int version;
+        private final int revision;
+
+        private UnsupportedApiException(int version, int revision) {
+            super("Unsupported API contract");
+            this.version = version;
+            this.revision = revision;
+        }
+
+        /** Major API version requested by the package. */
+        public int version() { return version; }
+
+        /** Minimum revision requested by the package. */
+        public int revision() { return revision; }
+    }
+
     /** Verified in-memory package. Accessors return copies to preserve the signature boundary. */
     public record Verified(PluginManifest manifest, byte[] jar) {
         /** Copies the verified executable bytes. */
@@ -131,7 +150,7 @@ public final class PluginPackages {
             reader.endObject();
             if (!seen.containsAll(Set.of("id", "version", "apiVersion", "publisher", "entryPoint", "permissions"))
                     || reader.peek() != JsonToken.END_DOCUMENT) throw new IOException("Incomplete manifest");
-            if (!PluginApi.supports(apiVersion, minimumApiRevision)) throw new IOException("Unsupported API contract");
+            if (!PluginApi.supports(apiVersion, minimumApiRevision)) throw new UnsupportedApiException(apiVersion, minimumApiRevision);
             if (apiVersion == 1 && seen.contains("optionalPermissions")) throw new IOException("Optional permissions require API v2");
             // v2 revision 1 inherits all v1 revision 10 services.
             int serviceRevision = apiVersion == 2 ? PluginApi.REVISION : minimumApiRevision;

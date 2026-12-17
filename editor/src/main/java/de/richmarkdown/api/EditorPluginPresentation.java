@@ -77,7 +77,7 @@ final class EditorPluginPresentation implements AutoCloseable {
             button.setOnAction(action -> clicked(contribution, widget, button, widget.selected()));
         }
         node.setId("plugin-widget-" + widget.id()); node.getStyleClass().add("rme-plugin-widget");
-        node.setAccessibleText(widget.label()); node.setDisable(!widget.enabled());
+        node.setAccessibleText(widget.label().isEmpty() ? widget.tooltip() : widget.label()); node.setDisable(!widget.enabled());
         if (!widget.tooltip().isEmpty()) node.setTooltip(new Tooltip(widget.tooltip()));
         return node;
     }

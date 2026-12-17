@@ -10,6 +10,8 @@
   <meta name="robots" content="index, follow">
   
   <link rel="canonical" href="https://rainerga.github.io/Mardexas/">
+  <link rel="alternate" hreflang="en" href="https://rainerga.github.io/Mardexas/">
+  <link rel="alternate" hreflang="de" href="https://rainerga.github.io/Mardexas/de/">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="sitemap" type="application/xml" title="Sitemap" href="sitemap.xml">
 
@@ -60,450 +62,7 @@
   }
   </script>
 
-  <style>
-    :root {
-      --primary: #2563eb;
-      --primary-hover: #1d4ed8;
-      --primary-subtle: #eff6ff;
-      --bg: #ffffff;
-      --surface: #f8fafc;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --text-muted: #64748b;
-      --card-bg: #ffffff;
-      --card-border: #e2e8f0;
-      --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-      --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-      --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-      --code-bg: #f1f5f9;
-      --badge-bg: #dbeafe;
-      --badge-text: #1e40af;
-      --radius: 12px;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --primary: #3b82f6;
-        --primary-hover: #60a5fa;
-        --primary-subtle: #1e293b;
-        --bg: #0b0f19;
-        --surface: #111827;
-        --border: #1f2937;
-        --text: #f9fafb;
-        --text-muted: #9ca3af;
-        --card-bg: #131c2e;
-        --card-border: #1f2a3d;
-        --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.5);
-        --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.5);
-        --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.5);
-        --code-bg: #1e293b;
-        --badge-bg: #1e3a8a;
-        --badge-text: #bfdbfe;
-      }
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-    body {
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      line-height: 1.6;
-      color: var(--text);
-      background-color: var(--bg);
-      -webkit-font-smoothing: antialiased;
-    }
-
-    a { color: var(--primary); text-decoration: none; transition: color 0.15s ease; }
-    a:hover { color: var(--primary-hover); text-decoration: underline; }
-
-    /* Header & Navigation */
-    header {
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      backdrop-filter: blur(12px);
-      background-color: rgba(255, 255, 255, 0.85);
-      border-bottom: 1px solid var(--border);
-    }
-    @media (prefers-color-scheme: dark) {
-      header { background-color: rgba(11, 15, 25, 0.85); }
-    }
-
-    .nav-container {
-      max-width: 1140px;
-      margin: 0 auto;
-      padding: 0.875rem 1.5rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      font-weight: 700;
-      font-size: 1.25rem;
-      color: var(--text);
-      text-decoration: none;
-    }
-    .brand img { width: 34px; height: 34px; border-radius: 8px; }
-    .brand span.tag {
-      font-size: 0.75rem;
-      font-weight: 600;
-      padding: 0.15rem 0.5rem;
-      border-radius: 9999px;
-      background: var(--badge-bg);
-      color: var(--badge-text);
-      margin-left: 0.25rem;
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 1.5rem;
-      list-style: none;
-    }
-    .nav-links a {
-      color: var(--text-muted);
-      font-weight: 500;
-      font-size: 0.95rem;
-      text-decoration: none;
-    }
-    .nav-links a:hover { color: var(--text); }
-    .nav-btn {
-      padding: 0.45rem 1rem;
-      border-radius: 8px;
-      font-weight: 600;
-      font-size: 0.9rem;
-      background: var(--primary);
-      color: #ffffff !important;
-      text-decoration: none !important;
-      transition: background 0.15s ease;
-    }
-    .nav-btn:hover { background: var(--primary-hover); }
-
-    /* Container */
-    .container {
-      max-width: 1140px;
-      margin: 0 auto;
-      padding: 0 1.5rem;
-    }
-
-    /* Hero Section */
-    .hero {
-      padding: 5rem 0 3.5rem;
-      text-align: center;
-    }
-    .hero-badge-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.35rem 0.85rem;
-      background: var(--badge-bg);
-      color: var(--badge-text);
-      font-size: 0.85rem;
-      font-weight: 600;
-      border-radius: 9999px;
-      margin-bottom: 1.5rem;
-    }
-    .hero h1 {
-      font-size: clamp(2.25rem, 5vw, 3.75rem);
-      font-weight: 800;
-      line-height: 1.15;
-      letter-spacing: -0.025em;
-      margin-bottom: 1.25rem;
-      max-width: 900px;
-      margin-inline: auto;
-    }
-    .hero h1 span.gradient {
-      background: linear-gradient(135deg, #2563eb, #7c3aed);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    .hero p.lead {
-      font-size: clamp(1.1rem, 2.5vw, 1.35rem);
-      color: var(--text-muted);
-      max-width: 780px;
-      margin: 0 auto 2.25rem;
-      font-weight: 400;
-    }
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 1rem;
-      margin-bottom: 3rem;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.6rem;
-      padding: 0.85rem 1.6rem;
-      border-radius: 10px;
-      font-size: 1.05rem;
-      font-weight: 600;
-      cursor: pointer;
-      text-decoration: none !important;
-      transition: all 0.2s ease;
-    }
-    .btn-primary {
-      background: var(--primary);
-      color: #ffffff;
-      box-shadow: 0 4px 14px 0 rgba(37, 99, 235, 0.35);
-    }
-    .btn-primary:hover {
-      background: var(--primary-hover);
-      transform: translateY(-1px);
-      box-shadow: 0 6px 20px 0 rgba(37, 99, 235, 0.45);
-    }
-    .btn-secondary {
-      background: var(--surface);
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-    .btn-secondary:hover {
-      background: var(--card-bg);
-      border-color: var(--text-muted);
-      transform: translateY(-1px);
-    }
-
-    /* Screenshot Showcase */
-    .showcase {
-      margin-bottom: 5rem;
-      text-align: center;
-    }
-    .showcase-window {
-      border: 1px solid var(--card-border);
-      border-radius: var(--radius);
-      overflow: hidden;
-      box-shadow: var(--shadow-lg);
-      background: var(--surface);
-    }
-    .showcase-bar {
-      height: 36px;
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      padding: 0 1rem;
-      gap: 0.5rem;
-    }
-    .dot { width: 10px; height: 10px; border-radius: 50%; }
-    .dot-red { background: #ef4444; }
-    .dot-yellow { background: #f59e0b; }
-    .dot-green { background: #10b981; }
-    .showcase-title {
-      flex: 1;
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      text-align: center;
-      font-weight: 500;
-    }
-    .showcase img {
-      width: 100%;
-      height: auto;
-      display: block;
-    }
-
-    /* Section Headers */
-    .section-header {
-      text-align: center;
-      max-width: 720px;
-      margin: 0 auto 3.5rem;
-    }
-    .section-header .tag {
-      font-size: 0.85rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--primary);
-      margin-bottom: 0.5rem;
-      display: block;
-    }
-    .section-header h2 {
-      font-size: 2.25rem;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      margin-bottom: 1rem;
-    }
-    .section-header p {
-      color: var(--text-muted);
-      font-size: 1.15rem;
-    }
-
-    /* Features Grid */
-    .features-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 1.75rem;
-      margin-bottom: 6rem;
-    }
-    .feature-card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: var(--radius);
-      padding: 2rem;
-      box-shadow: var(--shadow-sm);
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
-    }
-    .feature-card:hover {
-      transform: translateY(-3px);
-      box-shadow: var(--shadow-md);
-      border-color: var(--primary);
-    }
-    .feature-icon {
-      font-size: 2rem;
-      margin-bottom: 1rem;
-      display: inline-block;
-    }
-    .feature-card h3 {
-      font-size: 1.25rem;
-      font-weight: 700;
-      margin-bottom: 0.6rem;
-    }
-    .feature-card p {
-      color: var(--text-muted);
-      font-size: 0.95rem;
-      line-height: 1.6;
-    }
-
-    /* Downloads Section */
-    .downloads-section {
-      margin-bottom: 6rem;
-    }
-    .os-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 1.75rem;
-      margin-bottom: 2.5rem;
-    }
-    .os-card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: var(--radius);
-      padding: 2rem;
-      display: flex;
-      flex-direction: column;
-      box-shadow: var(--shadow-sm);
-    }
-    .os-header {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      margin-bottom: 1rem;
-    }
-    .os-icon { font-size: 2rem; }
-    .os-header h3 { font-size: 1.35rem; font-weight: 700; }
-    .os-card p {
-      color: var(--text-muted);
-      font-size: 0.9rem;
-      margin-bottom: 1.5rem;
-      flex-grow: 1;
-    }
-    .package-list {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-    .package-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0.6rem 0.85rem;
-      background: var(--surface);
-      border-radius: 8px;
-      font-size: 0.85rem;
-    }
-    .package-item span.title { font-weight: 600; }
-    .package-item a {
-      font-weight: 600;
-      color: var(--primary);
-    }
-
-    /* Terminal / Code snippet */
-    pre {
-      background: var(--code-bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 1rem 1.25rem;
-      overflow-x: auto;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.875rem;
-      margin: 1rem 0;
-      line-height: 1.5;
-    }
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      background: var(--code-bg);
-      padding: 0.15rem 0.35rem;
-      border-radius: 4px;
-      font-size: 0.875em;
-    }
-    pre code { background: none; padding: 0; }
-
-    /* FAQ */
-    .faq-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
-      gap: 1.5rem;
-      margin-bottom: 6rem;
-    }
-    .faq-item {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: var(--radius);
-      padding: 1.75rem;
-    }
-    .faq-item h4 {
-      font-size: 1.1rem;
-      font-weight: 700;
-      margin-bottom: 0.6rem;
-    }
-    .faq-item p {
-      color: var(--text-muted);
-      font-size: 0.95rem;
-      line-height: 1.6;
-    }
-
-    /* Footer */
-    footer {
-      border-top: 1px solid var(--border);
-      background: var(--surface);
-      padding: 3rem 0 2rem;
-      color: var(--text-muted);
-      font-size: 0.9rem;
-    }
-    .footer-content {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 2rem;
-      margin-bottom: 2rem;
-    }
-    .footer-col h4 {
-      color: var(--text);
-      font-weight: 700;
-      margin-bottom: 0.85rem;
-      font-size: 1rem;
-    }
-    .footer-links {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-    .footer-bottom {
-      border-top: 1px solid var(--border);
-      padding-top: 1.5rem;
-      text-align: center;
-      font-size: 0.85rem;
-    }
-
-    @media (max-width: 768px) {
-      .nav-links { display: none; }
-      .hero { padding: 3rem 0 2rem; }
-      .faq-grid { grid-template-columns: 1fr; }
-    }
-  </style>
+  <link rel="stylesheet" href="site.css">
 </head>
 <body>
 
@@ -521,7 +80,7 @@
         <li><a href="#faq">FAQ</a></li>
         <li><a href="https://github.com/RainerGa/Mardexas" target="_blank" rel="noopener">GitHub</a></li>
       </ul>
-      <a href="#downloads" class="nav-btn">Download Free</a>
+      <a class="nav-language" href="de/" hreflang="de" lang="de">Deutsch</a>
     </div>
   </header>
 
@@ -534,8 +93,8 @@
         <span>No Cloud Lock-in</span>
       </div>
       <h1>
-        Write Markdown Visually.<br>
-        <span class="gradient">Without the Syntax Clutter.</span>
+        Mardexas<br>
+        <span class="gradient">Visual Markdown editor for Windows and Linux</span>
       </h1>
       <p class="lead">
         <strong>Mardexas (RichMarkDownEditor)</strong> is a fast, native desktop Markdown editor with a true rich-text WYSIWYG interface. Edit headings, bold text, links, lists, and tables visually — save clean, portable UTF-8 CommonMark & GFM files.
@@ -560,7 +119,7 @@
             <span class="dot dot-green"></span>
             <span class="showcase-title">Mardexas — Visual Rich Markdown Editor</span>
           </div>
-          <img src="screenshot.png" alt="Mardexas WYSIWYG Markdown Editor screenshot" width="1280" height="720" fetchpriority="high">
+          <img src="screenshot.png" alt="Mardexas WYSIWYG Markdown Editor screenshot" width="1682" height="1051" fetchpriority="high">
         </div>
       </div>
     </section>
@@ -654,7 +213,7 @@
           <span class="dot dot-green"></span>
           <span class="showcase-title">Mardexas — Interactive Table Support</span>
         </div>
-        <img src="screenshot_tables.png" alt="Mardexas table editing screenshot" width="1280" height="720" loading="lazy">
+        <img src="screenshot_tables.png" alt="Mardexas table editing screenshot" width="1683" height="1049" loading="lazy">
       </div>
     </section>
 
@@ -663,7 +222,7 @@
       <div class="section-header">
         <span class="tag">Get Started</span>
         <h2>Download Mardexas</h2>
-        <p>All release packages include a bundled runtime — no Java installation required.</p>
+        <p>Windows installers, portable packages and Flatpak include a runtime. FAT JARs require Java 25.</p>
       </div>
 
       <div class="os-grid">
@@ -677,15 +236,15 @@
           <ul class="package-list">
             <li class="package-item">
               <span class="title">Flatpak Package</span>
-              <a href="https://github.com/RainerGa/Mardexas/releases" target="_blank" rel="noopener">.flatpak</a>
+              <a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-linux-x86_64.flatpak">.flatpak</a>
             </li>
             <li class="package-item">
               <span class="title">Portable Archive</span>
-              <a href="https://github.com/RainerGa/Mardexas/releases" target="_blank" rel="noopener">.tar.gz</a>
+              <a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-linux-x86_64-portable.tar.gz">.tar.gz</a>
             </li>
             <li class="package-item">
               <span class="title">GraalVM Native Binary</span>
-              <a href="https://github.com/RainerGa/Mardexas/releases" target="_blank" rel="noopener">Native x86_64</a>
+              <a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-linux-x86_64-native.tar.gz">Native x86_64</a>
             </li>
           </ul>
         </div>
@@ -700,11 +259,11 @@
           <ul class="package-list">
             <li class="package-item">
               <span class="title">MSI Installer</span>
-              <a href="https://github.com/RainerGa/Mardexas/releases" target="_blank" rel="noopener">.msi installer</a>
+              <a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-windows-x86_64.msi">.msi installer</a>
             </li>
             <li class="package-item">
               <span class="title">Portable Package</span>
-              <a href="https://github.com/RainerGa/Mardexas/releases" target="_blank" rel="noopener">.zip portable</a>
+              <a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-windows-x86_64-portable.zip">.zip portable</a>
             </li>
           </ul>
         </div>
@@ -713,8 +272,8 @@
       </div>
 
       <div style="text-align: center; margin-bottom: 2rem;">
-        <a href="https://github.com/RainerGa/Mardexas/releases" target="_blank" rel="noopener" class="btn btn-primary" style="font-size: 1.15rem; padding: 1rem 2rem;">
-          View All Downloads & Releases on GitHub
+        <a href="https://github.com/RainerGa/Mardexas/releases/latest" target="_blank" rel="noopener" class="btn btn-primary" style="font-size: 1.15rem; padding: 1rem 2rem;">
+          All downloads and checksums on GitHub
         </a>
       </div>
 
@@ -809,8 +368,7 @@ editor.open(new File("README.md"));</code></pre>
         <div class="footer-col">
           <h4>Community</h4>
           <ul class="footer-links">
-            <li><a href="https://github.com/RainerGa/Mardexas/issues" target="_blank" rel="noopener">Report an Issue</a></li>
-            <li><a href="https://github.com/RainerGa/Mardexas/discussions" target="_blank" rel="noopener">Discussions</a></li>
+            <li><a href="https://github.com/RainerGa/Mardexas/issues" target="_blank" rel="noopener">Report a bug or suggest a feature</a></li>
             <li><a href="https://github.com/RainerGa/Mardexas/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a></li>
           </ul>
         </div>

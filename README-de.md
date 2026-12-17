@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rainerga.github.io/Mardexas/"><img src="https://img.shields.io/badge/Website-rainerga.github.io%2FMardexas-blue.svg" alt="Projekt-Website"></a>
+  <a href="https://rainerga.github.io/Mardexas/de/"><img src="https://img.shields.io/badge/Website-rainerga.github.io%2FMardexas-blue.svg" alt="Projekt-Website"></a>
   <a href="https://github.com/RainerGa/Mardexas/releases"><img src="https://img.shields.io/github/v/release/RainerGa/Mardexas?include_prereleases&color=success" alt="Neuestes Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-GPL--3.0-blue.svg" alt="Lizenz: GPL-3.0"></a>
   <a href="https://adoptium.net/"><img src="https://img.shields.io/badge/Java-25-orange.svg" alt="Java 25"></a>

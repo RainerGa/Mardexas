@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mardexas – Visueller Markdown-Editor für Windows und Linux</title>
+  <meta name="description" content="Mit Mardexas bearbeitest du Texte und Tabellen visuell und speicherst sie als gewöhnliche Markdown-Dateien. Kostenlos, quelloffen und offline für Windows und Linux.">
+  <link rel="canonical" href="https://rainerga.github.io/Mardexas/de/">
+  <link rel="alternate" hreflang="en" href="https://rainerga.github.io/Mardexas/">
+  <link rel="alternate" hreflang="de" href="https://rainerga.github.io/Mardexas/de/">
+  <link rel="sitemap" type="application/xml" href="../sitemap.xml">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="stylesheet" href="../site.css">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rainerga.github.io/Mardexas/de/">
+  <meta property="og:title" content="Mardexas – Visueller Markdown-Editor">
+  <meta property="og:description" content="Texte und Tabellen visuell bearbeiten und als Markdown speichern. Kostenlos und offline für Windows und Linux.">
+  <meta property="og:image" content="https://rainerga.github.io/Mardexas/screenshot_tables.png">
+</head>
+<body>
+  <header>
+    <nav class="nav-container" aria-label="Hauptnavigation">
+      <a class="brand" href="./">
+        <img src="../favicon.svg" alt="" width="34" height="34">
+        <span>Mardexas</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="#features">Funktionen</a></li>
+        <li><a href="#plugins">Plugins</a></li>
+        <li><a href="#downloads">Downloads</a></li>
+      </ul>
+      <a class="nav-language" href="../" hreflang="en" lang="en">English</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>Mardexas – Markdown visuell bearbeiten auf Windows und Linux</h1>
+      <p class="lead">Bearbeite Überschriften, Listen und Tabellen wie in einer Textverarbeitung. Mardexas speichert deine Dokumente als gewöhnliche Markdown-Dateien. Der Editor ist kostenlos, quelloffen und funktioniert offline.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#downloads">Mardexas herunterladen</a>
+        <a class="btn btn-secondary" href="https://github.com/RainerGa/Mardexas/blob/main/README-de.md">Projekt auf GitHub</a>
+      </div>
+    </section>
+
+    <section class="showcase" aria-labelledby="tables">
+      <div class="section-header">
+        <h2 id="tables">Tabellen direkt im Editor bearbeiten</h2>
+        <p>Wähle eine Zelle, ändere ihren Inhalt und speichere das Dokument. GitHub und andere GFM-Editoren können die gespeicherten Tabellen ebenfalls darstellen.</p>
+      </div>
+      <figure class="showcase-window">
+        <img src="../screenshot_tables.png" alt="Mardexas mit einer visuell formatierten Markdown-Tabelle" width="1683" height="1049">
+        <figcaption>Tabellenansicht im Mardexas-Editor</figcaption>
+      </figure>
+    </section>
+
+    <section class="feature-card" id="features">
+      <h2>So sieht eine Tabelle in der Markdown-Datei aus</h2>
+      <p>Dieser Ausschnitt zeigt die Tabelle aus dem Bildschirmfoto als <code>.md</code>-Datei. Du kannst eine solche Datei auch in einem Texteditor öffnen oder mit Git versionieren.</p>
+      <pre><code>| Feature | Supported | Notes |
+| --- | --- | --- |
+| Bold | Yes | Via toolbar or **text** |
+| Italic | Yes | Via toolbar or *text* |</code></pre>
+    </section>
+
+    <section id="plugins" class="downloads-section">
+      <div class="section-header">
+        <h2>Plugins für Mardexas 1.3.1</h2>
+        <p>Mit der Plugin-API v2 können Entwickler den Editor um eigene Befehle und Dokumentwerkzeuge wie Diagnosen erweitern.</p>
+        <p>Für Version 1.3.1 sind noch keine öffentlichen Plugins verfügbar. Die Veröffentlichung der ersten Plugins ist als nächster Schritt geplant.</p>
+        <p><a href="https://github.com/RainerGa/Mardexas/blob/main/docs/PLUGINS.md">Plugin-Leitfaden</a> · <a href="https://github.com/RainerGa/Mardexas/blob/main/releases/1.3.1.md">Versionshinweise</a></p>
+      </div>
+    </section>
+
+    <section id="downloads" class="downloads-section">
+      <div class="section-header">
+        <h2>Mardexas herunterladen</h2>
+        <p>Die Installer, portablen Pakete und Flatpak enthalten eine Laufzeit. Für FAT-JARs brauchst du Java 25.</p>
+      </div>
+      <div class="os-grid">
+        <div class="os-card">
+          <h3>Linux x86_64</h3>
+          <ul class="package-list">
+            <li class="package-item"><span class="title">Flatpak</span><a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-linux-x86_64.flatpak">.flatpak</a></li>
+            <li class="package-item"><span class="title">Portables Archiv</span><a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-linux-x86_64-portable.tar.gz">.tar.gz</a></li>
+            <li class="package-item"><span class="title">GraalVM-Build</span><a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-linux-x86_64-native.tar.gz">Natives Archiv</a></li>
+          </ul>
+        </div>
+        <div class="os-card">
+          <h3>Windows x86_64</h3>
+          <ul class="package-list">
+            <li class="package-item"><span class="title">Installer</span><a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-windows-x86_64.msi">.msi</a></li>
+            <li class="package-item"><span class="title">Portables Paket</span><a href="https://github.com/RainerGa/Mardexas/releases/download/v1.3.1/Mardexas-1.3.1-windows-x86_64-portable.zip">.zip</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/RainerGa/Mardexas/releases/latest">Alle Downloads und Prüfsummen</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-bottom">
+      <p><a href="https://github.com/RainerGa/Mardexas/issues">Fehler melden und Funktionen vorschlagen</a> · <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a></p>
+    </div>
+  </footer>
+</body>
+</html>

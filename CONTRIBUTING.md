@@ -138,3 +138,11 @@ the [test resource budget](docs/DEVELOPMENT.md#ressourcenbudget-für-tests).
 
 By contributing, you agree that your contributions will be licensed under the
 GPL-3.0 license, as published in the `LICENSE` file.
+
+## Project website
+
+GitHub Pages publishes the English and German homepages from `docs/index.html`
+and `docs/de/index.html`. When publishing a new release, update the version
+references and direct download links on both pages using the published asset names.
+Check at least one Windows and one Linux link after deployment and keep the
+link to the latest release available for all formats and checksums.

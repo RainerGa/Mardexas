@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
 #include "windows-security.h"
 #include <tlhelp32.h>
+#include <shlobj.h>
 #include <string.h>
 
 #ifndef PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY
@@ -158,7 +159,14 @@ static BOOL protected_policy_path(const wchar_t *path, BOOL directory) {
     LocalFree(security); return valid;
 }
 
-static int read_policy(const wchar_t *path) {
+/* Only the fixed desktop source may report confirmed absence (exit code 4). */
+static BOOL absent_policy_component(const wchar_t *path) {
+    if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) return FALSE;
+    DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
+static int read_policy(const wchar_t *path, BOOL allow_absent) {
     size_t length = wcslen(path);
     if (length < 4 || length >= 32768 || path[1] != L':' || path[2] != L'\\'
         || !((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z'))) return 2;
@@ -166,15 +174,18 @@ static int read_policy(const wchar_t *path) {
     wchar_t canonical[32768];
     DWORD size = GetFullPathNameW(path, 32768, canonical, NULL);
     if (size == 0 || size >= 32768 || _wcsicmp(canonical, path) != 0) return 2;
+    wchar_t root[4] = {path[0], L':', L'\\', 0};
+    if (!protected_policy_path(root, TRUE)) return 3;
     for (size_t i = 3; i < length; i++) {
         if (canonical[i] != L'\\') continue;
         canonical[i] = 0;
+        BOOL absent = allow_absent && absent_policy_component(canonical);
         BOOL valid = protected_policy_path(canonical, TRUE);
         canonical[i] = L'\\';
-        if (!valid) return 3;
+        if (!valid) return absent ? 4 : 3;
     }
-    wchar_t root[4] = {path[0], L':', L'\\', 0};
-    if (!protected_policy_path(root, TRUE) || !protected_policy_path(canonical, FALSE)) return 3;
+    if (allow_absent && absent_policy_component(canonical)) return 4;
+    if (!protected_policy_path(canonical, FALSE)) return 3;
     HANDLE file = CreateFileW(canonical, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
             FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
     if (file == INVALID_HANDLE_VALUE) return 3;
@@ -185,9 +196,20 @@ static int read_policy(const wchar_t *path) {
     return 0;
 }
 
+static int read_system_policy(void) {
+    PWSTR program_files = NULL;
+    if (FAILED(SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, NULL, &program_files))) return 3;
+    wchar_t path[32768];
+    BOOL valid = program_files != NULL && protected_policy_path(program_files, TRUE)
+        && swprintf(path, 32768, L"%ls\\Mardexas\\plugins\\policy.json", program_files) > 0;
+    CoTaskMemFree(program_files);
+    return valid ? read_policy(path, TRUE) : 3;
+}
+
 int wmain(int argc, wchar_t **argv) {
+    if (argc == 2 && wcscmp(argv[1], L"--system-policy") == 0) return read_system_policy();
     if (argc != 3 && argc != 6) return 2;
-    if (argc == 3 && wcscmp(argv[1], L"--policy") == 0) return read_policy(argv[2]);
+    if (argc == 3 && wcscmp(argv[1], L"--policy") == 0) return read_policy(argv[2], FALSE);
     wchar_t name[128];
     if (!job_name(argv[2], name, 128)) return 2;
     if (argc == 3 && wcscmp(argv[1], L"--stop") == 0) {

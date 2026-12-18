@@ -11,7 +11,7 @@ public final class PluginApi {
     /** Supported major contracts; the v1 constants remain frozen. */
     public static final java.util.Set<Integer> SUPPORTED_VERSIONS = java.util.Set.of(1, 2);
     /** Latest revision of the independent v2 contract. */
-    public static final int V2_REVISION = 3;
+    public static final int V2_REVISION = 4;
 
     /** Whether this host can accept the signed package's required contract identifiers. */
     public static boolean supports(int version, int minimumRevision) {

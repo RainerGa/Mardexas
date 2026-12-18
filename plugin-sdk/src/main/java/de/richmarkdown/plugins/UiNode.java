@@ -8,7 +8,7 @@ public record UiNode(String id, Kind kind, String label, String value, boolean e
         boolean required, int min, int max, List<String> options, List<Column> columns,
         List<Row> rows, List<UiNode> children) {
     public enum Kind { VBOX, HBOX, GRID, SCROLL, TABS, LABEL, BADGE, PROGRESS, SEPARATOR, CODE_PREVIEW,
-        TEXT_FIELD, TEXT_AREA, CHECK_BOX, COMBO_BOX, SPIN_INTEGER, BUTTON, LIST_VIEW, TABLE_VIEW }
+        TEXT_FIELD, TEXT_AREA, CHECK_BOX, COMBO_BOX, SPIN_INTEGER, BUTTON, LIST_VIEW, TABLE_VIEW, DATE_PICKER }
     public record Column(String id, String label, boolean sortable) {
         public Column { id = V2Checks.id(id); label = V2Checks.text(label, 128); }
     }
@@ -36,6 +36,11 @@ public record UiNode(String id, Kind kind, String label, String value, boolean e
         }
         if (kind == Kind.CHECK_BOX && !Set.of("true", "false").contains(value)) throw new IllegalArgumentException("Boolean value");
         if (kind == Kind.COMBO_BOX && !value.isEmpty() && !options.contains(value)) throw new IllegalArgumentException("Unknown option");
+        if (kind == Kind.DATE_PICKER && !value.isEmpty()) {
+            if (value.length() != 10) throw new IllegalArgumentException("Expected ISO date");
+            try { java.time.LocalDate.parse(value); }
+            catch (java.time.format.DateTimeParseException invalid) { throw new IllegalArgumentException("Invalid date", invalid); }
+        }
         if (kind == Kind.SPIN_INTEGER) { int number = Integer.parseInt(value); if (number < min || number > max) throw new IllegalArgumentException("Integer value"); }
         if (kind == Kind.PROGRESS) { double number = Double.parseDouble(value); if (!Double.isFinite(number) || number < -1 || number > 1) throw new IllegalArgumentException("Progress value"); }
         int ownCharacters = characters(id, label, value, options, columns, rows);

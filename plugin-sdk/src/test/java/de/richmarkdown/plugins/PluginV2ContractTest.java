@@ -9,6 +9,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PluginV2ContractTest {
+    @Test void datePickerAcceptsEmptyOrValidIsoDatesOnly() {
+        assertTrue(PluginApi.supports(2, 4));
+        for (String date : java.util.List.of("", "2028-02-29")) {
+            assertEquals(date, UiNode.leaf("due", UiNode.Kind.DATE_PICKER, "Date", date).value());
+        }
+        for (String date : java.util.List.of("2027-02-29", "28.02.2027", "+12000-01-01")) {
+            assertThrows(IllegalArgumentException.class, () -> UiNode.leaf("due", UiNode.Kind.DATE_PICKER, "Date", date));
+        }
+    }
+
     private static final String METADATA = """
             {"id":"example.tools","version":"1","apiVersion":2,"publisher":"test",
              "entryPoint":"example.Tools","permissions":["document.read"],

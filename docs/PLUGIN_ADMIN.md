@@ -2,6 +2,12 @@
 
 ## English
 
+The desktop offers a personal trust manager and a system-wide administration
+policy. Personal trust is available when Mardexas can securely establish that no
+central policy exists. A centrally managed installation always uses the
+administrator's policy. All personal grants remain ineffective while that policy
+is present. An invalid or inaccessible policy blocks plugin use.
+
 Revision 5 `content.model` is separate consent to disclose the supported stored
 editor model, including formatting, page/header/footer metadata and literal
 resource references. Review it together with `file.export` and `document.read`;
@@ -55,12 +61,51 @@ java --module-path "plugin-sdk/target/plugin-sdk-1.2.0.jar:$GSON_JAR" \
   --module de.richmarkdown.plugins/de.richmarkdown.plugins.PluginPackager \
   plugin-examples/literal-tools/manifest.json \
   plugin-examples/literal-tools/target/literal-tools-1.0.0.jar \
-  publisher-private.pk8 literal-tools-1.0.0.mpx
+  publisher-private.pk8 literal-tools-1.0.0.mpx publisher-public.der
 ```
 
+The optional fifth argument adds `publisher-public.der` to the archive. Omitting
+it produces the existing three-entry MPX format, which also works with older
+hosts supporting the signed API contract. Distribute the public key separately
+when omitting it. In either case, publish the SHA-256 fingerprint of the DER
+public key through a trusted channel so users and administrators can check the
+publisher's identity. For example, compute the fingerprint with
+`openssl dgst -sha256 publisher-public.der`.
+
+### Personal installation without administrator privileges
+
+1. Open **Extras → Manage plugins** and choose the package to install.
+2. If the package uses the three-entry format, select the independently obtained
+   Ed25519 public key (X.509 DER) when prompted. The manager verifies the
+   signature with the supplied key before asking for approval.
+3. Review the plugin ID, version, publisher, SHA-256 key fingerprint and requested
+   capabilities. Compare the fingerprint with the publisher's fingerprint from
+   a trusted source. Accept all required permissions and select any optional
+   permissions you want to grant. Cancel if you do not trust the publisher or
+   the requested rights.
+4. Install and explicitly enable the plugin in the current editor. Installation
+   and trust approval do not need `sudo`. The personal trust grants are stored
+   in `mardexas/plugins/user-trust.json` under the user's configuration profile.
+
+Personal grants apply to the individual plugin ID with its approved publisher,
+key, permissions and SHA-256 digest of the exact verified MPX bytes. Any change to
+those bytes requires fresh approval in the manager, even when the version,
+signing key and requested permissions are identical. Revoke a personal grant in
+the plugin manager whenever you wish
+to withdraw trust. The package still needs a working platform sandbox and the
+explicit consent of its editor registration. Brokered HTTP endpoints require
+central administrator approval and remain unavailable through personal trust alone.
+
+### System-wide administration and enterprise deployment
+
 An administrator reviews the publisher, plugin and requested permissions before
-creating `/etc/mardexas/plugins/policy.json`. Replace `BASE64_X509_PUBLIC_KEY` with
-the single-line Base64 of `publisher-public.der`. No private key belongs here:
+creating the protected system policy. On Linux, deploy it to
+`/etc/mardexas/plugins/policy.json`. On Windows, the corresponding location is
+`Mardexas\plugins\policy.json` under the system Program Files directory. See
+[platform isolation](PLUGIN_PLATFORM_SANDBOXES.md) for path protection.
+Replace `BASE64_X509_PUBLIC_KEY` with the single-line Base64 of
+`publisher-public.der` in the following example. Keep the private key outside the
+policy.
 
 ```json
 {
@@ -71,12 +116,67 @@ the single-line Base64 of `publisher-public.der`. No private key belongs here:
 }
 ```
 
-The policy file and every ancestor must be owned by root, without symbolic links
-or group/other write access (for example directories 0755 and file 0644). These
-commands must be executed by an administrator through the deployment process;
-the editor does not elevate itself. Replace policy atomically when updating it.
+On Linux, the policy file and every ancestor must be owned by root, free of
+symbolic links and protected from group/other write access (for example
+directories 0755 and file 0644). On Windows, the corresponding system directory
+and ACL protections apply. An administrator deploys the policy through the
+system deployment process. The editor runs with ordinary user privileges.
+Replace the policy atomically when updating it.
 Capabilities listed here are a global ceiling; each signed manifest still requests
 its own subset, and embedding host consent imposes an additional ceiling.
+
+For an enterprise deployment with an administrator-maintained plugin catalog,
+add the optional Boolean field `"allowInstallation": false` to the policy. For
+example, the following policy allows the approved example plugin to be enabled,
+while disabling package installation and updates by users, even for its allowed ID.
+
+```json
+{
+  "publishers": { "example-publisher": "BASE64_X509_PUBLIC_KEY" },
+  "allowedIds": ["example.literal-tools"],
+  "blockedIds": [],
+  "permissions": ["document.read", "document.edit", "commands", "input.rules", "file.import", "file.export", "preview.render", "print.render"],
+  "allowInstallation": false
+}
+```
+
+The default value is `true` when the field is omitted. With `false`, administrators
+can still deploy signed MPX packages before first use or through a controlled
+rollout into `mardexas/plugins/packages` in the user's managed configuration
+profile. Each stored package uses its plugin ID as filename with the `.mpx`
+extension, for example `example.literal-tools.mpx`. Keep the deployed package
+files and the package directory protected against uncontrolled user writes. To
+control the catalog outside the plugin manager, also restrict replacement of the
+package path and changes to the configuration-profile location through the
+operating system and deployment process. Pre-create the `packages/.settings`
+subdirectory with ordinary user write access for plugin preferences. Activation
+still checks signatures, allowed IDs and rights and requires the normal sandbox
+and editor consent.
+
+To prohibit all plugin installations and activations in an enterprise deployment,
+install the following valid, protected policy using the same system path.
+
+```json
+{
+  "publishers": {},
+  "allowedIds": [],
+  "blockedIds": [],
+  "permissions": [],
+  "allowInstallation": false
+}
+```
+
+The empty allowlists already deny activation and installation of every plugin.
+The optional explicit installation prohibition also expresses the deployment
+policy. Keep this file present and protected for as long as the restriction is required.
+Removing it restores eligibility for the personal trust mode when its absence can
+be verified. For a managed installation with an approved plugin catalog, list only
+vetted keys, IDs and permission ceilings in the policy. Users cannot bypass the
+policy with their personal grants. Deploy the policy centrally and leave the
+installation files, system policy path and operating-system restrictions under
+administrator control. The desktop rechecks effective policy and revokes sessions
+whose permissions or signing keys are no longer authorized.
+
 When several editors share a registry, one process per plugin serves at most
 64 document registrations. Each editor retains its own consent. Disabling one
 editor registration revokes only that document; the final registration closes
@@ -134,8 +234,9 @@ on the input path. The manager does not automatically enable installed plugins o
 persist activation across launches. Processes currently have a five-minute maximum
 lifetime; re-enable after expiry when continuing development evaluation.
 
-To revoke, put the ID in `blockedIds`, remove it from `allowedIds`, remove the
-publisher key or remove a required permission. The desktop notices policy changes
+To revoke trust in a managed installation, put the ID in `blockedIds`, remove it
+from `allowedIds`, remove the publisher key or remove a required permission.
+In personal mode, revoke the grant in the plugin manager. The desktop notices policy changes
 within its five-second refresh interval; embedded hosts call `updatePolicy`
 explicitly. Disable is immediate at the capability boundary. Replacing a publisher
 key revokes existing sessions and requires packages signed by the replacement key.
@@ -158,6 +259,13 @@ their own UI. Never implement `SandboxLauncher` by starting an unrestricted JVM
 for untrusted plugin code.
 
 ## Deutsch
+
+Der Desktop bietet eine persönliche Vertrauensverwaltung und eine systemweite
+Administrationsrichtlinie. Die persönliche Verwaltung steht zur Verfügung, wenn
+Mardexas das Fehlen einer zentralen Richtlinie sicher feststellen kann. Bei einer
+zentral verwalteten Installation gilt ausschließlich die Administratorrichtlinie.
+Persönliche Freigaben sind unwirksam, solange diese Richtlinie vorhanden ist.
+Eine ungültige oder unzugängliche Richtlinie sperrt die Plugin-Nutzung.
 
 `markdown.render`, `preview.render` und `print.render` getrennt prüfen. Jedes
 Recht benötigt Dokument-Lesezustimmung; Markdown-Übernahme zusätzlich Änderungs-,
@@ -198,17 +306,94 @@ Der oben gezeigte Java-Aufruf startet `PluginPackager` aus dem SDK. `GSON_JAR`
 muss auf Gson 2.14.0 zeigen. Das Zielpaket darf noch nicht existieren. Das Plugin-
 JAR enthält nur den Plugin-Code; SDK und Runtime stellt der Runner bereit.
 
-Nach Prüfung von Herausgeber, Plugin und Rechten erstellt ein Administrator
-`/etc/mardexas/plugins/policy.json` entsprechend dem JSON-Beispiel oben.
-`BASE64_X509_PUBLIC_KEY` wird durch den einzeiligen Base64-Inhalt von
-`publisher-public.der` ersetzt. Private Schlüssel dürfen nicht in die Richtlinie.
-Datei und sämtliche übergeordneten Verzeichnisse müssen root gehören, ohne
-symbolische Links oder Schreibrechte für Gruppe/andere, beispielsweise Verzeichnisse
-0755 und Datei 0644. Die Einrichtung erfolgt durch den administrativen
-Deployment-Prozess; der Editor fordert keine erhöhten Rechte an. Aktualisierungen
-der Richtliniendatei sollten atomar erfolgen. Die Rechte bilden eine globale
+Das optionale fünfte Argument fügt `publisher-public.der` ins Paket ein. Ohne
+es entsteht das bereits unterstützte MPX-Format mit drei Einträgen, das auch mit
+älteren Hosts für den signierten API-Vertrag funktioniert. In diesem Fall den
+öffentlichen Schlüssel separat bereitstellen. In beiden Fällen den SHA-256-
+Fingerabdruck des öffentlichen DER-Schlüssels über einen vertrauenswürdigen
+Kanal veröffentlichen, damit Benutzer und Administratoren den Herausgeber prüfen
+können. Der Befehl `openssl dgst -sha256 publisher-public.der` berechnet den
+Fingerabdruck.
+
+### Persönliche Installation ohne Administratorrechte
+
+1. **Extras → Plugins verwalten** öffnen und das zu installierende Paket auswählen.
+2. Bei einem Paket mit drei Einträgen den unabhängig bezogenen öffentlichen
+   Ed25519-Schlüssel (X.509-DER) auswählen, wenn die Verwaltung danach fragt.
+   Die Paketsignatur wird vor der Freigabe mit dem bereitgestellten Schlüssel geprüft.
+3. Plugin-ID, Version, Herausgeber, SHA-256-Schlüsselfingerabdruck und angeforderte
+   Rechte prüfen. Den Fingerabdruck mit vertrauenswürdig bezogenen Angaben des
+   Herausgebers vergleichen. Alle erforderlichen Rechte bestätigen und gewünschte
+   optionale Rechte auswählen. Bei Zweifeln an Herausgeber oder Rechten abbrechen.
+4. Das Plugin installieren und ausdrücklich für den aktuellen Editor aktivieren.
+   Installation und Vertrauensfreigabe erfordern kein `sudo`. Die persönlichen
+   Freigaben werden unter `mardexas/plugins/user-trust.json` im jeweiligen
+   Benutzerkonfigurationsprofil gespeichert.
+
+Persönliche Freigaben gelten jeweils für die Plugin-ID mit bewilligtem Herausgeber,
+Schlüssel, bewilligten Rechten und dem SHA-256-Prüfwert der konkret geprüften
+MPX-Datei. Jede Änderung ihrer Bytes erfordert eine erneute Freigabe in der
+Verwaltung, auch bei identischer Version, gleichem Signaturschlüssel und identischen
+angeforderten Rechten. Dort kann auch eine persönliche Vertrauensfreigabe
+widerrufen werden. Das Paket benötigt weiterhin eine funktionierende
+Plattform-Sandbox und die ausdrückliche Zustimmung seiner Editorregistrierung.
+HTTP-Ziele des Brokers erfordern eine zentrale Administratorfreigabe und können
+über die persönliche Vertrauensverwaltung allein nicht freigegeben werden.
+
+### Systemweite Administration und Unternehmensinstallation
+
+Nach Prüfung von Herausgeber, Plugin und Rechten erstellt ein Administrator die
+zentrale geschützte Richtlinie entsprechend dem ersten JSON-Beispiel oben.
+Unter Linux lautet der Pfad `/etc/mardexas/plugins/policy.json`. Unter Windows
+liegt die Richtlinie unter `Mardexas\plugins\policy.json` im systemweiten
+Programmverzeichnis. Siehe [Plattformisolation](PLUGIN_PLATFORM_SANDBOXES.md)
+für den Pfadschutz. `BASE64_X509_PUBLIC_KEY` wird durch den einzeiligen Base64-Inhalt
+von `publisher-public.der` ersetzt. Private Schlüssel dürfen nicht in die Richtlinie.
+Unter Linux müssen Datei und sämtliche übergeordneten Verzeichnisse root gehören,
+frei von symbolischen Links und vor Schreibzugriff durch Gruppe/andere geschützt
+sein, beispielsweise Verzeichnisse 0755 und Datei 0644. Unter Windows gelten die
+entsprechenden Systemverzeichnis- und ACL-Schutzvorgaben. Die Einrichtung erfolgt
+durch den administrativen Deployment-Prozess. Der Editor arbeitet mit normalen
+Benutzerrechten. Aktualisierungen der Richtliniendatei sollten atomar erfolgen. Die Rechte bilden eine globale
 Obergrenze. Das signierte Manifest verlangt eine Teilmenge; einbettende Hosts
 begrenzen die Rechte zusätzlich.
+
+Für einen administrativ gepflegten Plugin-Katalog im Unternehmen wird die
+Richtlinie um das optionale boolesche Feld `"allowInstallation": false` ergänzt,
+wie im zweiten JSON-Beispiel oben. Damit dürfen die Benutzer keine Pakete
+installieren oder aktualisieren, auch für freigegebene IDs. Erlaubte und bereits
+administrativ bereitgestellte Pakete können weiterhin aktiviert werden. Ohne das
+Feld gilt der Standardwert `true`.
+
+Bei gesperrter Installation können Administratoren signierte MPX-Pakete vor der
+Erstnutzung oder über einen kontrollierten Rollout im Verzeichnis
+`mardexas/plugins/packages` des verwalteten Benutzerkonfigurationsprofils
+bereitstellen. Der Dateiname entspricht der Plugin-ID mit Erweiterung `.mpx`,
+zum Beispiel `example.literal-tools.mpx`. Die bereitgestellten Pakete und das
+Paketverzeichnis gegen unkontrollierten Schreibzugriff durch Benutzer schützen.
+Um den Katalog auch außerhalb der Plugin-Verwaltung zu kontrollieren, muss der
+Betriebssystemschutz über den Deployment-Prozess auch den Austausch des Paketpfads
+und Änderungen am Pfad des Benutzerkonfigurationsprofils beschränken. Das
+Unterverzeichnis `packages/.settings` mit normalen Benutzerschreibrechten für
+Plugin-Einstellungen vorab anlegen. Die Aktivierung prüft weiterhin Signaturen,
+zugelassene IDs und Rechte und setzt die normale Sandbox sowie die Zustimmung
+der Editorregistrierung voraus.
+
+Soll eine Unternehmensinstallation jede Installation und Aktivierung von Plugins
+verbieten, wird am selben Systempfad eine gültige geschützte Richtlinie mit leeren
+`publishers`, `allowedIds`, `blockedIds` und `permissions` hinterlegt, wie im dritten
+JSON-Beispiel oben gezeigt. Die leeren Freigabelisten sperren bereits sämtliche
+Plugins. Das optionale Feld `"allowInstallation": false` drückt zusätzlich die
+gewünschte Installationssperre aus. Diese Datei muss für die Dauer der Sperre vorhanden
+und geschützt bleiben. Wird sie entfernt, ist persönliche Vertrauensverwaltung
+wieder möglich, sobald ihr Fehlen sicher feststellbar ist. Für einen verwalteten
+Plugin-Katalog werden nur geprüfte Schlüssel, IDs und Berechtigungsobergrenzen in
+der Richtlinie angegeben. Persönliche Freigaben der Benutzer können die Vorgaben
+nicht umgehen. Die Richtlinie zentral verteilen und Installationsdateien,
+Systemrichtlinienpfad und Betriebssystemschutz administrativ verwalten. Der Desktop
+prüft wirksame Richtlinien erneut und widerruft Sitzungen, deren Rechte oder
+Signaturschlüssel nicht mehr freigegeben sind.
+
 Teilen mehrere Editoren eine Registry, bedient ein Prozess je Plugin höchstens
 64 Dokumentregistrierungen. Jeder Editor behält seine eigene Zustimmung.
 Deaktivierung einer Editorregistrierung widerruft nur deren Dokument; die letzte
@@ -227,8 +412,10 @@ aktiviert; Aktivierung wird nicht über Anwendungsstarts gespeichert. Derzeit
 endet ein Prozess nach spätestens fünf Minuten. Für weitere Entwicklungsprüfung
 anschließend erneut aktivieren.
 
-Zum Widerruf die ID in `blockedIds` eintragen, aus `allowedIds` entfernen,
-Herausgeberschlüssel oder erforderliches Recht entfernen. Der Desktop erkennt die
+Zum Widerruf in einer zentral verwalteten Installation die ID in `blockedIds`
+eintragen, aus `allowedIds` entfernen, den Herausgeberschlüssel oder ein erforderliches
+Recht entfernen. Im persönlichen Modus die Freigabe in der Plugin-Verwaltung
+widerrufen. Der Desktop erkennt die
 Änderung innerhalb des fünfsekündigen Prüfintervalls; einbettende Hosts rufen
 `updatePolicy` auf. Deaktivierung entzieht Dokumentrechte sofort. Ein Schlüsselwechsel
 widerruft bestehende Sitzungen und verlangt Pakete mit neuer Signatur. Paketupdates
@@ -373,13 +560,13 @@ Umgebung des Linkers bereinigt.
 date/time patterns and formatter locales, and stored variable/document metadata values. Review these
 contents as document data. It requires `content.model` plus the export/read grants;
 it does not disclose evaluated user identity, current time or file-system context.
-Both administrator policy and each document registration must grant it explicitly.
+Both the effective trust policy and each document registration must grant it explicitly.
 
 **Deutsch.** `content.fields` ab Revision 6 legt wörtliche Feldnamen, ursprüngliche
 Datums-/Zeitmuster samt Formatter-Gebietsschema und gespeicherte Variablen-/Dokumentmetadatenwerte offen.
 Diese Inhalte als Dokumentdaten prüfen. Erforderlich sind zusätzlich `content.model`
 und Export-/Leserechte. Ausgewertete Benutzeridentität, aktuelle Zeit und
-Dateisystemkontext werden nicht offengelegt. Administratorrichtlinie und jede
+Dateisystemkontext werden nicht offengelegt. Wirksame Vertrauensrichtlinie und jede
 Dokumentregistrierung müssen das Recht ausdrücklich freigeben.
 
 ## Image resource consent / Zustimmung für Bildressourcen
@@ -424,7 +611,7 @@ Installationsprobe führt SHA-256 im isolierten Prozess aus.
 
 **English.** `file.stream` (signed minimum revision 8) additionally requires
 `file.export`, `document.read`, `content.model`, `content.fields` and
-`content.resources` in the package, administrator policy and document consent.
+`content.resources` in the package, effective trust policy and document consent.
 It permits only export-scoped output blocks, not file access. Output and
 attempted output transfer are capped at 16 MiB, blocks at 256 KiB; the independent
 input-resource budget is unchanged. The callback admits at most 1,280 services,
@@ -434,7 +621,7 @@ file. Old callbacks cannot use this output service even when the grant exists.
 
 **Deutsch.** `file.stream` (signierte Mindestrevision 8) benötigt zusätzlich
 `file.export`, `document.read`, `content.model`, `content.fields` und
-`content.resources` in Paket, Administratorrichtlinie und Dokumentzustimmung.
+`content.resources` in Paket, wirksamer Vertrauensrichtlinie und Dokumentzustimmung.
 Das Recht erlaubt ausschließlich exportgebundene Ausgabeblöcke, keinen
 Dateizugriff. Ausgabe und versuchter Ausgabetransfer sind auf 16 MiB, Blöcke auf
 256 KiB begrenzt; das unabhängige Budget für Eingaberessourcen bleibt gleich.

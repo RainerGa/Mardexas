@@ -130,6 +130,19 @@ and lifecycle rules are described in [docs/API.md](docs/API.md).
 
 ---
 
+## Plugin management
+
+The experimental Java plugin system supports signed `.mpx` packages under
+**Extras → Manage plugins**. With no central administrator policy, and when its
+absence can be verified securely, users can personally approve publishers and
+permissions and install plugins without administrator rights. A protected
+system-wide policy takes precedence for managed deployments. Enterprise deployments
+can prohibit user installation and updates while retaining administrator-deployed
+plugins, or prohibit all plugins. See [plugin management and administration](docs/PLUGIN_ADMIN.md)
+for both modes and their platform requirements.
+
+---
+
 ## Build and Run from Source
 
 If you prefer building from source:

@@ -1,0 +1,177 @@
+/* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
+package de.richmarkdown.plugins.runtime;
+
+import de.richmarkdown.plugins.DocumentEdit;
+import de.richmarkdown.plugins.DocumentSnapshot;
+import de.richmarkdown.plugins.JsonFrames;
+import de.richmarkdown.plugins.PluginContext;
+import de.richmarkdown.plugins.PluginContributions;
+import de.richmarkdown.plugins.PluginPackages;
+import de.richmarkdown.plugins.PluginPolicy;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPairGenerator;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DesktopPluginTrustTest {
+    @TempDir Path temporary;
+
+    @Test void persistsIndependentPublisherAndPermissionGrantsPerPlugin() throws Exception {
+        var first = new TestPackages(Set.of("document.read", "views", "settings"));
+        var second = new TestPackages(Set.of("document.edit"));
+        var trust = new DesktopPluginTrust(temporary, () -> null);
+        var initial = trust.load();
+        assertFalse(initial.managed());
+        assertTrue(initial.allowsInstallation());
+        assertTrue(initial.grantedIds().isEmpty());
+        byte[] firstArchive = first.archive(metadata("test.plugin", "document.read", "views", "settings"));
+        byte[] secondArchive = second.archive(metadata("test.other", "document.edit", "views", "commands"));
+        trust.approve(firstArchive, first.key.getPublic(), Set.of("views"));
+        var otherWindow = new DesktopPluginTrust(temporary, () -> null);
+        var snapshot = otherWindow.approve(secondArchive, second.key.getPublic(), Set.of());
+        assertEquals(snapshot, trust.load());
+        assertEquals(Set.of("test.plugin", "test.other"), snapshot.grantedIds());
+        assertEquals(Set.of("document.read", "views"), snapshot.policy("test.plugin").permissions());
+        assertEquals(Set.of("document.edit"), snapshot.policy("test.other").permissions());
+        assertEquals(first.key.getPublic(), snapshot.policy("test.plugin").publishers().get("test"));
+        assertEquals(second.key.getPublic(), snapshot.policy("test.other").publishers().get("test"));
+        assertThrows(SecurityException.class, () -> PluginPackages.verify(firstArchive, snapshot.policy("test.other")));
+        byte[] expanded = first.archive(metadata("test.plugin", "document.edit", "views", "settings"));
+        assertThrows(SecurityException.class, () -> PluginPackages.verify(expanded, snapshot.policy("test.plugin")));
+        byte[] wrongKey = first.archive(metadata("test.other", "document.edit", "views", "commands"));
+        assertThrows(SecurityException.class, () -> PluginPackages.verify(wrongKey, snapshot.policy("test.other")));
+        byte[] replacement = first.archive(metadata("test.plugin", "document.read", "views", "commands"));
+        // Same publisher and allowed required permissions, but different signed bytes require new consent.
+        assertDoesNotThrow(() -> PluginPackages.verify(replacement, snapshot.policy("test.plugin")));
+        assertThrows(SecurityException.class, () -> snapshot.requireArchive("test.plugin", replacement));
+        var unknown = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertThrows(SecurityException.class, () -> trust.approve(firstArchive, unknown.getPublic(), Set.of()));
+        assertThrows(SecurityException.class, () -> trust.approve(firstArchive, first.key.getPublic(), Set.of("document.edit")));
+        var store = new PluginStore(temporary.resolve("store"));
+        store.install(firstArchive, "test.plugin", snapshot.policy("test.plugin"));
+        assertEquals("test.plugin", store.loadPackage("test.plugin", snapshot).plugin().manifest().id());
+        var updated = trust.approve(replacement, first.key.getPublic(), Set.of("views"));
+        assertThrows(SecurityException.class, () -> store.loadPackage("test.plugin", updated));
+        assertEquals(Set.of("test.other"), trust.revoke("test.plugin").grantedIds());
+    }
+
+    @Test void managedPolicySupersedesLocalTrustAndInvalidCentralSourceCannotFallback() throws Exception {
+        var fixture = new TestPackages(Set.of("commands"));
+        var source = new AtomicReference<PluginPolicyFiles.DesktopPolicy>();
+        var broken = new AtomicBoolean();
+        var trust = new DesktopPluginTrust(temporary, () -> {
+            if (broken.get()) throw new IOException("Invalid central policy");
+            return source.get();
+        });
+        byte[] archive = fixture.archive();
+        trust.approve(archive, fixture.key.getPublic(), Set.of());
+        var deny = new PluginPolicy(Map.of(), Set.of(), Set.of(), Set.of()).withExternalServices(Map.of());
+        source.set(new PluginPolicyFiles.DesktopPolicy(deny, true));
+        var snapshot = trust.load();
+        assertTrue(snapshot.managed());
+        assertFalse(snapshot.allowsInstallation());
+        assertThrows(SecurityException.class, () -> PluginPackages.verify(archive, snapshot.policy("test.plugin")));
+        assertThrows(SecurityException.class, () -> trust.revoke("test.plugin"));
+        assertThrows(SecurityException.class, () -> trust.approve(archive, fixture.key.getPublic(), Set.of()));
+        source.set(new PluginPolicyFiles.DesktopPolicy(fixture.policy.withExternalServices(Map.of()), true));
+        assertTrue(trust.load().allowsInstallation());
+        broken.set(true);
+        assertThrows(IOException.class, trust::load);
+        broken.set(false);
+        source.set(null);
+        assertFalse(trust.load().managed());
+        assertEquals(Set.of("test.plugin"), trust.load().grantedIds());
+    }
+
+    @Test void registryRechecksCurrentSourceBeforeInstallStartAndRestartAndRevokesOnChanges() throws Exception {
+        var fixture = new TestPackages(Set.of("document.read", "views"));
+        var source = new AtomicReference<PluginPolicyFiles.DesktopPolicy>();
+        var trust = new DesktopPluginTrust(temporary.resolve("profile"), source::get);
+        byte[] archive = fixture.archive(metadata("test.plugin", "document.read", "views", "settings"));
+        Path archiveFile = temporary.resolve("candidate.mpx");
+        Files.write(archiveFile, archive);
+        var store = new PluginStore(temporary.resolve("packages"));
+        var response = new ByteArrayOutputStream();
+        JsonFrames.write(response, PluginWire.response(1, new PluginContributions(List.of())));
+        var revocation = new AtomicBoolean();
+        try (var registry = new PluginRegistry(store, trust, verified -> {
+            assertEquals(Set.of("document.read", "views"), verified.manifest().permissions());
+            return new SandboxProcess() {
+                private final InputStream input = new ByteArrayInputStream(response.toByteArray());
+                @Override public InputStream input() { return input; }
+                @Override public OutputStream output() { return OutputStream.nullOutputStream(); }
+                @Override public void close() { }
+            };
+        }, event -> { }, Duration.ofSeconds(2))) {
+            assertThrows(ExecutionException.class, () -> registry.install(archive, "test.plugin").toCompletableFuture().get(4, TimeUnit.SECONDS));
+            trust.approve(archive, fixture.key.getPublic(), Set.of("views"));
+            assertThrows(ExecutionException.class, () -> registry.install(archive, "test.other").toCompletableFuture().get(4, TimeUnit.SECONDS));
+            registry.install(archive, "test.plugin").toCompletableFuture().get(4, TimeUnit.SECONDS);
+            var handle = registry.start("test.plugin", Set.of("doc"), denied(), () -> revocation.set(true), Set.of("document.read", "views", "settings"))
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertFalse(handle.isStopped());
+            assertEquals(Set.of("document.read", "views"), handle.capabilities().permissions());
+            // Changing to managed mode revokes even identical consent. No refresh call is needed before restart.
+            source.set(new PluginPolicyFiles.DesktopPolicy(fixture.policy.withExternalServices(Map.of()), true));
+            assertThrows(ExecutionException.class, () -> handle.restart().toCompletableFuture().get(4, TimeUnit.SECONDS));
+            assertTrue(handle.isStopped());
+            assertTrue(revocation.get());
+            handle.termination().toCompletableFuture().get(4, TimeUnit.SECONDS);
+            registry.install(archiveFile).toCompletableFuture().get(4, TimeUnit.SECONDS);
+            source.set(new PluginPolicyFiles.DesktopPolicy(fixture.policy.withExternalServices(Map.of()), false));
+            assertFalse(trust.load().allowsInstallation());
+            assertThrows(ExecutionException.class, () -> registry.install(archiveFile).toCompletableFuture().get(4, TimeUnit.SECONDS));
+            assertThrows(ExecutionException.class, () -> registry.install(archive, "test.plugin").toCompletableFuture().get(4, TimeUnit.SECONDS));
+            var managedHandle = registry.start("test.plugin", Set.of("doc"), denied(), () -> { }, Set.of("document.read", "views"))
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertFalse(managedHandle.isStopped());
+            source.set(new PluginPolicyFiles.DesktopPolicy(new PluginPolicy(Map.of(), Set.of(), Set.of(), Set.of()).withExternalServices(Map.of()), true));
+            assertThrows(ExecutionException.class, () -> registry.install(archiveFile).toCompletableFuture().get(4, TimeUnit.SECONDS));
+            assertTrue(managedHandle.isStopped());
+            assertThrows(ExecutionException.class, () -> registry.start("test.plugin", Set.of("doc"), denied(), () -> { })
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS));
+        }
+    }
+
+    @EnabledOnOs(OS.LINUX)
+    @Test void rejectsUnprotectedOrSymlinkedSystemPathsEvenWhenTargetIsMissing() throws Exception {
+        assertThrows(SecurityException.class, () -> PluginPolicyFiles.readOptionalLinux(temporary.resolve("missing/policy.json")));
+        Path link = temporary.resolve("link");
+        Files.createSymbolicLink(link, temporary.resolve("absent"));
+        assertThrows(SecurityException.class, () -> PluginPolicyFiles.readOptionalLinux(link));
+    }
+
+    private static byte[] metadata(String id, String required, String firstOptional, String secondOptional) {
+        return """
+                {"id":"%s","version":"2","apiVersion":2,"publisher":"test","entryPoint":"example.Tools",
+                "permissions":["%s"],"optionalPermissions":["%s","%s"]}
+                """.formatted(id, required, firstOptional, secondOptional).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static PluginContext denied() {
+        return new PluginContext() {
+            @Override public CompletionStage<DocumentSnapshot> readDocument(String id) { return CompletableFuture.failedFuture(new SecurityException()); }
+            @Override public CompletionStage<Long> applyEdit(DocumentEdit edit) { return CompletableFuture.failedFuture(new SecurityException()); }
+        };
+    }
+}

@@ -38,6 +38,16 @@ class PluginPolicyFilesTest {
         assertThrows(Exception.class, () -> PluginPolicyFiles.parseServices(document.replace("\"path\":", "\"unknown\":").getBytes(StandardCharsets.UTF_8)));
     }
 
+    @Test void centralInstallationFlagDefaultsToEnabledAndRequiresABoolean() throws Exception {
+        String policy = "{\"publishers\":{},\"allowedIds\":[],\"blockedIds\":[],\"permissions\":[]}";
+        assertTrue(PluginPolicyFiles.parseDesktop(policy.getBytes(StandardCharsets.UTF_8)).allowInstallation());
+        String controlled = policy.replace("{\"publishers\"", "{\"allowInstallation\":false,\"publishers\"");
+        assertFalse(PluginPolicyFiles.parseDesktop(controlled.getBytes(StandardCharsets.UTF_8)).allowInstallation());
+        assertEquals(PluginPolicyFiles.parse(policy.getBytes(StandardCharsets.UTF_8)), PluginPolicyFiles.parse(controlled.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(java.io.IOException.class, () -> PluginPolicyFiles.parseDesktop(
+                controlled.replace("false", "\"false\"").getBytes(StandardCharsets.UTF_8)));
+    }
+
     @EnabledOnOs(OS.LINUX)
     @Test void rejectsPolicyFromUserWritableDirectory() throws Exception {
         var file = temporary.resolve("policy.json");

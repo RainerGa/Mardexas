@@ -18,6 +18,8 @@
        Limit each reviewed exception to its exact field/getter. -->
   <Match><Class name="de.richmarkdown.api.EditorPluginSession" /><Field name="editor" /><Bug pattern="EI_EXPOSE_REP2" /></Match>
   <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Field name="editor" /><Bug pattern="EI_EXPOSE_REP2" /></Match>
+  <!-- The trusted host supplies a shared registry to coordinate plugin sessions across editors. -->
+  <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Field name="registry" /><Bug pattern="EI_EXPOSE_REP2" /></Match>
   <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getMenu" /><Bug pattern="EI_EXPOSE_REP" /></Match>
   <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getContextMenu" /><Bug pattern="EI_EXPOSE_REP" /></Match>
   <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getToolBar" /><Bug pattern="EI_EXPOSE_REP" /></Match>

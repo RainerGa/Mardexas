@@ -4,7 +4,7 @@
 
 These experimental additions require API major 2, `minimumApiRevision: 2`.
 Major 1 and its record components remain unchanged. Every permission needs the
-signed declaration, administrator policy and current document consent. Embedding
+signed declaration, effective trust policy and current document consent. Embedding
 applications explicitly opt in through `EditorPlugins`.
 
 ### Workspace and host commands
@@ -117,8 +117,8 @@ Rules match exact scheme/hostname/effective port and a normalized path subtree
 (`/public` does not match `/publicity`). Encoded or traversal paths, credentials
 and fragments are rejected. There are at most 16 rules per plugin. No HTTP rule
 means no network access, even with `net.http`. DNS and certificates of approved
-origins are trusted administrator choices; this is not IP pinning. An explicit
-HTTP origin can expose its traffic in clear text. Revoked rules invalidate pending
+origins are trusted administrator choices; this is not IP pinning. HTTP endpoints
+require the central administrator policy. An explicit HTTP origin can expose its traffic in clear text. Revoked rules invalidate pending
 results but cannot undo a request already delivered to its server.
 
 `ipc.services` registers up to 16 named services for an active signed plugin and
@@ -157,7 +157,7 @@ Full performance acceptance follows [PLUGIN_PERFORMANCE.md](PLUGIN_PERFORMANCE.m
 
 Die experimentellen Ergänzungen benötigen API-Major 2 und
 `minimumApiRevision: 2`. Major 1 und seine Record-Komponenten bleiben unverändert.
-Jedes Recht benötigt signierte Deklaration, Administratorfreigabe und aktuelle
+Jedes Recht benötigt signierte Deklaration, Freigabe der wirksamen Vertrauensrichtlinie und aktuelle
 Dokumenteinwilligung. Hosts aktivieren Plugins ausdrücklich mit `EditorPlugins`.
 
 ### Workspace und Host-Befehle
@@ -251,8 +251,8 @@ Regeln vergleichen Schema/Hostname/effektiven Port exakt und den normalisierten
 Pfad samt Unterpfaden (`/public` erlaubt nicht `/publicity`). Kodierte/Traversal-
 Pfade, Anmeldedaten und Fragmente werden abgewiesen; höchstens 16 Regeln je Plugin.
 Ohne Regel bleibt HTTP trotz Recht gesperrt. DNS und Zertifikate erlaubter Ziele
-sind administrative Vertrauensentscheidungen, keine IP-Fixierung. HTTP kann
-Klartextverkehr offenlegen. Regelentzug verwirft ausstehende Ergebnisse, kann aber
+sind administrative Vertrauensentscheidungen, keine IP-Fixierung. HTTP-Ziele
+benötigen die zentrale Administratorrichtlinie. HTTP kann Klartextverkehr offenlegen. Regelentzug verwirft ausstehende Ergebnisse, kann aber
 bereits beim Server eingegangene Anfragen nicht rückgängig machen.
 
 `ipc.services` registriert bis zu 16 Dienste eines aktiven signierten Plugins und

@@ -116,6 +116,19 @@ Ausführliche Details finden Sie in [docs/API.md](docs/API.md).
 
 ---
 
+## Plugin-Verwaltung
+
+Das experimentelle Java-Plugin-System unterstützt signierte `.mpx`-Pakete unter
+**Extras → Plugins verwalten**. Ist das Fehlen einer zentralen Administratorrichtlinie
+sicher feststellbar, können Benutzer Herausgeber und Rechte persönlich freigeben
+und Plugins ohne Administratorrechte installieren. In verwalteten Installationen
+hat eine geschützte systemweite Richtlinie Vorrang. Unternehmen können damit die
+Installation und Aktualisierung durch Benutzer sperren und administrativ
+bereitgestellte Plugins weiterhin erlauben oder sämtliche Plugins sperren. Beide Modi und ihre Plattformvoraussetzungen
+beschreibt die [Plugin-Verwaltung und Administration](docs/PLUGIN_ADMIN.md).
+
+---
+
 ## Aus dem Quellcode bauen und ausführen
 
 ### Voraussetzungen

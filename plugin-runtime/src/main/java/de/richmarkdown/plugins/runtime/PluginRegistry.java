@@ -51,6 +51,8 @@ public final class PluginRegistry implements AutoCloseable {
     private final Map<String, SharedSession> sharedSessions = new ConcurrentHashMap<>();
     private final Duration deadline;
     private volatile PluginPolicy policy;
+    private DesktopPluginTrust desktopTrust;
+    private volatile DesktopPluginTrust.Snapshot desktopSnapshot;
     private volatile boolean closed;
     private final AtomicBoolean closeRequested = new AtomicBoolean();
     private final CompletableFuture<Void> closedCleanup = new CompletableFuture<>();
@@ -75,17 +77,99 @@ public final class PluginRegistry implements AutoCloseable {
             PluginAudit audit, Duration deadline) {
         this(store, policy.trust(), launcher, audit, deadline); servicePolicy = policy;
     }
+    /** Creates a desktop registry that observes administrator and per-plugin user trust. */
+    public PluginRegistry(PluginStore store, DesktopPluginTrust desktopTrust, SandboxLauncher launcher,
+            PluginAudit audit, Duration deadline) throws IOException, GeneralSecurityException {
+        this(store, new PluginPolicy(Map.of(), Set.of(), Set.of(), Set.of()), launcher, audit, deadline);
+        this.desktopTrust = Objects.requireNonNull(desktopTrust);
+        refreshDesktopTrust();
+    }
+
+    private PluginPolicy effectivePolicy(String id) {
+        var snapshot = desktopSnapshot;
+        return snapshot == null ? policy : snapshot.policy(id);
+    }
+
+    /** Reloads the trust source and revokes running plugins affected by a change or an invalid source. */
+    public synchronized DesktopPluginTrust.Snapshot refreshDesktopTrust() throws IOException, GeneralSecurityException {
+        requireOpen();
+        if (desktopTrust == null) throw new IllegalStateException("Not a desktop trust registry");
+        DesktopPluginTrust.Snapshot next;
+        try { next = desktopTrust.load(); }
+        catch (IOException | GeneralSecurityException | RuntimeException denied) {
+            replaceDesktopSnapshot(DesktopPluginTrust.denied());
+            throw denied;
+        }
+        replaceDesktopSnapshot(next);
+        return next;
+    }
+
+    private void replaceDesktopSnapshot(DesktopPluginTrust.Snapshot next) {
+        var previous = desktopSnapshot;
+        if (!next.equals(previous)) {
+            servicePolicy = null;
+            desktopSnapshot = next;
+            if (next.managed()) {
+                policy = next.central().trust();
+                servicePolicy = next.central();
+            }
+        }
+        for (Handle handle : List.copyOf(running.values())) {
+            // A mode change or a new approved artifact revokes the existing process.
+            if (previous == null || !next.sameArchive(handle.manifest.id(), previous)) handle.stop(PluginAudit.Kind.REVOKED);
+            else validateRunning(handle, previous.policy(handle.manifest.id()), next.policy(handle.manifest.id()));
+        }
+    }
+
+    private de.richmarkdown.plugins.PluginPackages.VerifiedPackage loadPackage(String id, PluginPolicy current)
+            throws IOException, GeneralSecurityException {
+        var snapshot = desktopSnapshot;
+        return snapshot == null ? store.loadPackage(id, current) : store.loadPackage(id, snapshot);
+    }
+
+    private void requireDesktopInstallation() {
+        var snapshot = desktopSnapshot;
+        if (snapshot != null && !snapshot.allowsInstallation()) throw new SecurityException("Plugin installation disabled by administrator");
+    }
+
+    private void refreshIfDesktop() throws IOException, GeneralSecurityException {
+        if (desktopTrust != null) refreshDesktopTrust();
+    }
+
     /** Replaces trust and endpoint policy together. Active requests recheck policy before returning results. */
     public void updateServicePolicy(de.richmarkdown.plugins.PluginServicePolicy replacement) {
+        if (desktopTrust != null) throw new IllegalStateException("Desktop trust must be refreshed from its source");
         servicePolicy = null; updatePolicy(replacement.trust()); servicePolicy = replacement;
     }
 
     /** Installs or updates offline. A running previous version is stopped before the replacement is exposed. */
     public CompletionStage<PluginManifest> install(Path archive) {
         return submit(() -> {
+            byte[] bytes = PluginStore.readArchive(archive);
             synchronized (this) {
                 requireOpen();
-                PluginManifest manifest = store.install(archive, policy);
+                refreshIfDesktop();
+                requireDesktopInstallation();
+                if (desktopSnapshot != null && !desktopSnapshot.managed()) throw new SecurityException("Explicit plugin consent required");
+                PluginManifest manifest = store.install(bytes, null, policy);
+                stop(manifest.id(), PluginAudit.Kind.STOPPED);
+                event(manifest.id(), PluginAudit.Kind.INSTALLED);
+                return manifest;
+            }
+        });
+    }
+
+    /** Installs exactly the bytes inspected by the desktop consent dialog. */
+    public CompletionStage<PluginManifest> install(byte[] archive, String id) {
+        Objects.requireNonNull(id);
+        byte[] bytes = archive.clone();
+        return submit(() -> {
+            synchronized (this) {
+                requireOpen();
+                refreshIfDesktop();
+                requireDesktopInstallation();
+                if (desktopSnapshot != null) desktopSnapshot.requireArchive(id, bytes);
+                PluginManifest manifest = store.install(bytes, id, effectivePolicy(id));
                 stop(manifest.id(), PluginAudit.Kind.STOPPED);
                 event(manifest.id(), PluginAudit.Kind.INSTALLED);
                 return manifest;
@@ -113,14 +197,16 @@ public final class PluginRegistry implements AutoCloseable {
             Handle handle;
             synchronized (this) {
                 requireOpen();
+                refreshIfDesktop();
                 if (running.containsKey(id) || !PROCESS_SLOTS.tryAcquire()) throw new RejectedExecutionException("Plugin process limit");
                 try {
-                    var stored = store.loadPackage(id, policy);
+                    PluginPolicy current = effectivePolicy(id);
+                    var stored = loadPackage(id, current);
                     var verified = new de.richmarkdown.plugins.PluginPackages.Verified(
-                            stored.metadata().authorize(policy, consent), stored.plugin().jar());
+                            stored.metadata().authorize(current, consent), stored.plugin().jar());
                     SandboxProcess process = launcher.launch(verified);
                     handle = new Handle(verified.manifest(), scope, context, revoke, process, consent,
-                            PluginSettingsStore.owner(id, policy.publishers().get(verified.manifest().publisher())));
+                            PluginSettingsStore.owner(id, current.publishers().get(verified.manifest().publisher())));
                     running.put(id, handle);
                     owned.set(handle);
                 } catch (Exception failure) {
@@ -194,6 +280,7 @@ public final class PluginRegistry implements AutoCloseable {
         submit(() -> {
             synchronized (this) {
                 requireOpen();
+                refreshIfDesktop();
                 if (result.isCancelled()) throw new java.util.concurrent.CancellationException();
                 var shared = sharedSessions.computeIfAbsent(id, ignored -> new SharedSession());
                 var registration = new DocumentRegistration(shared, documentId, context, revoke, consent);
@@ -327,19 +414,22 @@ public final class PluginRegistry implements AutoCloseable {
     /** Atomically replaces trust decisions and stops sessions whose package or publisher is no longer authorized. */
     public synchronized void updatePolicy(PluginPolicy replacement) {
         requireOpen();
+        if (desktopTrust != null) throw new IllegalStateException("Desktop trust must be refreshed from its source");
         PluginPolicy previous = policy;
         policy = Objects.requireNonNull(replacement);
-        for (Handle handle : List.copyOf(running.values())) {
-            try {
-                policy.authorize(handle.manifest);
-                if (!Objects.equals(previous.publishers().get(handle.manifest.publisher()),
-                        policy.publishers().get(handle.manifest.publisher()))) {
-                    throw new SecurityException("Publisher key replaced");
-                }
-                // A publisher key replacement revokes even when the publisher name is unchanged.
-                store.load(handle.manifest.id(), policy);
-            } catch (IOException | GeneralSecurityException | RuntimeException denied) { handle.stop(PluginAudit.Kind.REVOKED); }
-        }
+        for (Handle handle : List.copyOf(running.values())) validateRunning(handle, previous, replacement);
+    }
+
+    private void validateRunning(Handle handle, PluginPolicy previous, PluginPolicy replacement) {
+        try {
+            replacement.authorize(handle.manifest);
+            if (!Objects.equals(previous.publishers().get(handle.manifest.publisher()),
+                    replacement.publishers().get(handle.manifest.publisher()))) {
+                throw new SecurityException("Publisher key replaced");
+            }
+            // A publisher key replacement revokes even when the publisher name is unchanged.
+            loadPackage(handle.manifest.id(), replacement);
+        } catch (IOException | GeneralSecurityException | RuntimeException denied) { handle.stop(PluginAudit.Kind.REVOKED); }
     }
 
     /** Stops a plugin and removes its package. */
@@ -489,10 +579,12 @@ public final class PluginRegistry implements AutoCloseable {
                 try {
                     var scheduled = recycle;
                     if (scheduled != null) scheduled.cancel(false);
+                    refreshIfDesktop();
                     synchronized (processLifecycle) {
                         if (stopped.get() || closed) throw new IOException("Plugin revoked");
-                        var stored = store.loadPackage(manifest.id(), policy);
-                        var authorized = stored.metadata().authorize(policy, hostPermissions);
+                        var current = effectivePolicy(manifest.id());
+                        var stored = loadPackage(manifest.id(), current);
+                        var authorized = stored.metadata().authorize(current, hostPermissions);
                         if (!manifest.equals(authorized)) throw new SecurityException("Session grants changed");
                         process.close();
                         process = launcher.launch(new de.richmarkdown.plugins.PluginPackages.Verified(authorized, stored.plugin().jar()));
@@ -1191,7 +1283,7 @@ public final class PluginRegistry implements AutoCloseable {
                     if (manifest.apiVersion() != 2) throw new SecurityException("V2 services required");
                     var request = PluginV2Wire.read(argument, de.richmarkdown.plugins.PluginExternalServices.HttpRequest.class);
                     var endpoints = servicePolicy;
-                    if (!serviceAllowed(request.documentId(), "net.http") || endpoints == null || endpoints.trust() != policy
+                    if (!serviceAllowed(request.documentId(), "net.http") || endpoints == null || endpoints.trust() != effectivePolicy(manifest.id())
                             || endpoints.http().getOrDefault(manifest.id(), Set.of()).stream().noneMatch(endpoint -> endpoint.allows(java.net.URI.create(request.url())))) throw new SecurityException("Network endpoint denied");
                     long now = System.nanoTime(); if (now - httpWindow >= TimeUnit.MINUTES.toNanos(1)) { httpWindow = now; httpCount = 0; }
                     if (++httpCount > 10) throw new SecurityException("HTTP rate budget");

@@ -119,11 +119,21 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
     }
 
     static byte[] readPolicy(Path file) throws IOException {
+        return readPolicyCommand(file);
+    }
+
+    /** Null denotes absence confirmed by the protected native system-path lookup. */
+    static byte[] readSystemPolicy() throws IOException {
+        return readPolicyCommand(null);
+    }
+
+    private static byte[] readPolicyCommand(Path file) throws IOException {
         Path temporary = Files.createTempDirectory("mardexas-policy-");
         try {
             var helper = RunnerInstallation.current(temporary, "mardexas-sandbox.exe");
-            var process = new ProcessBuilder(helper.guard().toString(), "--policy", file.toAbsolutePath().normalize().toString())
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            List<String> command = file == null ? List.of(helper.guard().toString(), "--system-policy")
+                    : List.of(helper.guard().toString(), "--policy", file.toAbsolutePath().normalize().toString());
+            var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             try {
                 // Read concurrently with the process so a full stdout pipe cannot deadlock the wait.
                 var reader = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
@@ -131,8 +141,10 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
                     catch (IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
                 });
                 try {
-                    if (!process.waitFor(5, TimeUnit.SECONDS) || process.exitValue() != 0) throw new IOException("Administrator protected policy required");
+                    if (!process.waitFor(5, TimeUnit.SECONDS)) throw new IOException("Administrator protected policy required");
                     byte[] bytes = reader.get(1, TimeUnit.SECONDS);
+                    if (file == null && process.exitValue() == 4 && bytes.length == 0) return null;
+                    if (process.exitValue() != 0) throw new IOException("Administrator protected policy required");
                     if (bytes.length == 0 || bytes.length > 65536) throw new IOException("Invalid policy size");
                     return bytes;
                 } finally { reader.cancel(true); }

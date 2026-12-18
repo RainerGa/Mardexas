@@ -84,6 +84,21 @@ final class PluginUiRenderer implements AutoCloseable {
                 validators.add(() -> !node.required() || combo.getValue() != null && !combo.getValue().isBlank());
                 combo.setOnAction(action -> changed(node.id())); yield combo;
             }
+            case DATE_PICKER -> {
+                var picker = new DatePicker(node.value().isEmpty() ? null : java.time.LocalDate.parse(node.value()));
+                picker.setEditable(false);
+                picker.setPromptText(node.label());
+                picker.setPrefWidth(160);
+                picker.setMinWidth(125);
+                inputs.put(node.id(), () -> Objects.toString(picker.getValue(), ""));
+                validators.add(() -> (!node.required() || picker.getValue() != null)
+                        && (picker.getValue() == null || picker.getValue().toString().length() == 10));
+                picker.valueProperty().addListener((_, _, _) -> {
+                    validityChanged.run();
+                    if (!closed && valid()) events.accept(node.id(), values());
+                });
+                yield picker;
+            }
             case SPIN_INTEGER -> {
                 var spinner = new Spinner<Integer>(node.min(), node.max(), Integer.parseInt(node.value()));
                 inputs.put(node.id(), () -> spinner.getValue().toString()); spinner.valueProperty().addListener((obs, old, value) -> changed(node.id())); yield spinner;

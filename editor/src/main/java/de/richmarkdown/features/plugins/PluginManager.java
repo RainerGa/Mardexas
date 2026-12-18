@@ -4,18 +4,26 @@ package de.richmarkdown.features.plugins;
 import de.richmarkdown.api.EditorPlugins;
 import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.plugins.PluginPackages;
-import de.richmarkdown.plugins.PluginPolicy;
+import de.richmarkdown.plugins.PluginManifest;
 import de.richmarkdown.plugins.runtime.*;
 import de.richmarkdown.settings.ApplicationSettings;
 import de.richmarkdown.ui.EditorWindow;
 import de.richmarkdown.ui.dialogs.DialogButtons;
 import javafx.application.Platform;
 import javafx.scene.control.*;
-import javafx.scene.layout.HBox;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.util.HexFormat;
+import java.util.TreeSet;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -32,12 +40,16 @@ public final class PluginManager implements AutoCloseable {
     private final Dialog<Void> dialog = new Dialog<>();
     private final ListView<String> packages = new ListView<>();
     private final Label status = new Label();
-    private final HBox buttons = new HBox(8);
+    private final Label trustMode = new Label();
+    private final FlowPane buttons = new FlowPane(8, 8);
+    private final Button installButton;
+    private final Button revokeButton;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(r -> {
         var thread = new Thread(r, "plugin-management"); thread.setDaemon(true); return thread;
     });
     private volatile PluginRegistry registry;
-    private volatile PluginPolicy policy;
+    private volatile DesktopPluginTrust.Snapshot snapshot;
+    private DesktopPluginTrust trust;
     private PluginStore store;
     private EditorPlugins plugins;
     private volatile boolean closed;
@@ -61,12 +73,15 @@ public final class PluginManager implements AutoCloseable {
         dialog.setResizable(true);
         dialog.getDialogPane().getButtonTypes().add(DialogButtons.CLOSE);
         status.setWrapText(true);
-        var content = new VBox(10, packages, buttons, status);
+        trustMode.setWrapText(true);
+        var content = new VBox(10, trustMode, packages, buttons, status);
         content.setPrefSize(720, 400);
         VBox.setVgrow(packages, Priority.ALWAYS);
         dialog.getDialogPane().setContent(content);
-        addButton("plugins.install", this::install);
-        addButton("plugins.enable", () -> selected(id -> plugins.enable(id)));
+        installButton = addButton("plugins.install", this::install);
+        revokeButton = addButton("plugins.trust.revoke", () -> selected(this::revokeTrust));
+        packages.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> updateButtons());
+        addButton("plugins.enable", () -> selected(this::enable));
         addButton("plugins.disable", () -> selected(id -> {
             plugins.disable(id); return CompletableFuture.completedFuture(null);
         }));
@@ -87,10 +102,11 @@ public final class PluginManager implements AutoCloseable {
         initialize();
     }
 
-    private void addButton(String key, Runnable action) {
+    private Button addButton(String key, Runnable action) {
         var button = new Button(I18n.text(key));
         button.setOnAction(event -> action.run());
         buttons.getChildren().add(button);
+        return button;
     }
 
     private void initialize() {
@@ -98,28 +114,28 @@ public final class PluginManager implements AutoCloseable {
         setBusy(true);
         worker.execute(() -> {
             try {
-                var services = PluginPolicyFiles.readServices(PluginPolicyFiles.SYSTEM_POLICY);
-                PluginPolicy loaded = services.trust();
                 if (registry == null) {
                     Path directory = ApplicationSettings.defaultConfigDirectory(System.getProperty("os.name"),
                             System.getProperty("user.home"), System.getenv("XDG_CONFIG_HOME"), System.getenv("APPDATA"))
                             .resolve("mardexas/plugins");
+                    var createdTrust = new DesktopPluginTrust(directory);
                     var createdStore = new PluginStore(directory.resolve("packages"));
                     var launcher = SandboxLaunchers.fromInstallation(directory.resolve("runtime"));
-                    var created = new PluginRegistry(createdStore, services, launcher, event -> System.getLogger("de.richmarkdown.plugins.audit")
+                    var created = new PluginRegistry(createdStore, createdTrust, launcher, event -> System.getLogger("de.richmarkdown.plugins.audit")
                             .log(System.Logger.Level.INFO, "{0} {1}", event.kind(), event.pluginId()), Duration.ofSeconds(10));
                     synchronized (this) {
                         if (closed) { created.close(); return; }
+                        trust = createdTrust;
                         store = createdStore;
                         registry = created;
                     }
                     if (!closed) worker.scheduleWithFixedDelay(this::refreshPolicy, 5, 5, TimeUnit.SECONDS);
-                } else registry.updateServicePolicy(services);
-                policy = loaded;
+                }
+                snapshot = registry.refreshDesktopTrust();
                 Platform.runLater(() -> {
                     if (closed) { registry.closeAsync(); return; }
                     if (plugins == null) {
-                        plugins = EditorPlugins.forWindow(window, registry, loaded.permissions());
+                        plugins = EditorPlugins.forWindow(window, registry, PluginManifest.supportedPermissions(2));
                         plugins.setErrorHandler(this::showFailure);
                     }
                     status.setText(I18n.text("plugins.ready"));
@@ -127,7 +143,7 @@ public final class PluginManager implements AutoCloseable {
                     refreshList();
                 });
             } catch (java.io.IOException | java.security.GeneralSecurityException | RuntimeException unavailable) {
-                revokeOnPolicyFailure();
+                snapshot = null;
                 Platform.runLater(() -> {
                     if (!closed) {
                         status.setText(I18n.text("plugins.unavailable") + "\n" + PluginPolicyFiles.SYSTEM_POLICY);
@@ -141,33 +157,116 @@ public final class PluginManager implements AutoCloseable {
     private void refreshPolicy() {
         if (closed || registry == null) return;
         try {
-            var current = PluginPolicyFiles.readServices(PluginPolicyFiles.SYSTEM_POLICY);
-            registry.updateServicePolicy(current);
-            policy = current.trust();
-        } catch (Exception denied) {
-            revokeOnPolicyFailure();
-            Platform.runLater(() -> { if (!closed) status.setText(I18n.text("plugins.unavailable")); });
+            var previous = snapshot;
+            snapshot = registry.refreshDesktopTrust();
+            if (!snapshot.equals(previous)) Platform.runLater(() -> {
+                if (!closed) {
+                    if (previous == null && plugins == null) initialize();
+                    else { updateButtons(); refreshList(); }
+                }
+            });
+        } catch (IOException | GeneralSecurityException | RuntimeException denied) {
+            snapshot = null;
+            Platform.runLater(() -> {
+                if (!closed) { status.setText(I18n.text("plugins.unavailable")); updateButtons(); refreshList(); }
+            });
         }
     }
 
-    private void revokeOnPolicyFailure() {
-        var current = registry;
-        if (current == null || closed) return;
-        try { current.updatePolicy(denyAll()); }
-        catch (IllegalStateException disposed) { if (!closed) throw disposed; }
-    }
-
-    private static PluginPolicy denyAll() {
-        return new PluginPolicy(java.util.Map.of(), java.util.Set.of(), java.util.Set.of(), java.util.Set.of());
-    }
-
     private void install() {
-        if (busy || registry == null) return;
+        var current = snapshot;
+        if (busy || current == null || !current.allowsInstallation()) return;
         var chooser = new FileChooser();
         chooser.setTitle(I18n.text("plugins.install"));
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Mardexas Plugin", "*.mpx"));
         var selected = chooser.showOpenDialog(window.getDialogOwner());
-        if (selected != null) perform(() -> registry.install(selected.toPath()));
+        if (selected == null) return;
+        current = snapshot;
+        if (current == null || !current.allowsInstallation()) return;
+        if (current.managed()) {
+            perform(() -> registry.install(selected.toPath()));
+            return;
+        }
+        setBusy(true);
+        worker.execute(() -> {
+            try {
+                byte[] archive = PluginStore.readArchive(selected.toPath());
+                inspect(archive, null);
+            } catch (IOException | RuntimeException failure) { finish(failure); }
+        });
+    }
+
+    private void inspect(byte[] archive, PublicKey candidate) {
+        try {
+            var inspection = PluginPackages.inspect(archive, candidate);
+            String fingerprint = HexFormat.ofDelimiter(":").withUpperCase().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(inspection.publisherKey().getEncoded()));
+            Platform.runLater(() -> confirmTrust(archive, inspection, fingerprint));
+        } catch (PluginPackages.MissingPublisherKeyException missing) {
+            Platform.runLater(() -> choosePublisherKey(archive));
+        } catch (IOException | GeneralSecurityException | RuntimeException failure) { finish(failure); }
+    }
+
+    private void choosePublisherKey(byte[] archive) {
+        if (closed) return;
+        if (!dialog.isShowing()) { setBusy(false); return; }
+        var chooser = new FileChooser();
+        chooser.setTitle(I18n.text("plugins.trust.keyFile"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Ed25519 X.509 (*.der)", "*.der"));
+        var file = chooser.showOpenDialog(window.getDialogOwner());
+        if (file == null) { setBusy(false); return; }
+        worker.execute(() -> {
+            try {
+                if (!Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid publisher key file");
+                try (var input = Files.newInputStream(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    inspect(archive, PluginPackages.readPublisherKey(input.readNBytes(4097)));
+                }
+            } catch (IOException | GeneralSecurityException | RuntimeException failure) { finish(failure); }
+        });
+    }
+
+    private void confirmTrust(byte[] archive, PluginPackages.Inspection inspection, String fingerprint) {
+        if (closed) return;
+        if (!dialog.isShowing()) { setBusy(false); return; }
+        var manifest = inspection.metadata().manifest();
+        var consent = PluginTrustDialog.create(dialog.getDialogPane().getScene().getWindow(), inspection, fingerprint);
+        var selection = consent.showAndWait();
+        if (closed) return;
+        if (selection.isEmpty()) { setBusy(false); return; }
+        worker.execute(() -> {
+            try {
+                trust.approve(archive, inspection.publisherKey(), selection.get());
+                snapshot = registry.refreshDesktopTrust();
+                registry.install(archive, manifest.id()).whenComplete((value, failure) -> finish(failure));
+            } catch (IOException | GeneralSecurityException | RuntimeException failure) { finish(failure); }
+        });
+    }
+
+    private CompletionStage<?> enable(String id) {
+        var current = snapshot;
+        if (current == null) return CompletableFuture.failedFuture(new SecurityException("Trust unavailable"));
+        return plugins.enable(id, current.policy(id).permissions());
+    }
+
+    private CompletionStage<?> revokeTrust(String id) {
+        return CompletableFuture.runAsync(() -> {
+            try {
+                trust.revoke(id);
+                snapshot = registry.refreshDesktopTrust();
+            } catch (IOException | GeneralSecurityException failure) {
+                throw new java.util.concurrent.CompletionException(failure);
+            }
+        }, worker);
+    }
+
+    private void finish(Throwable failure) {
+        Platform.runLater(() -> {
+            if (closed) return;
+            if (failure == null) status.setText(I18n.text("plugins.ready"));
+            else showFailure(failure);
+            setBusy(false);
+            refreshList();
+        });
     }
 
     private void selected(java.util.function.Function<String, CompletionStage<?>> action) {
@@ -178,13 +277,7 @@ public final class PluginManager implements AutoCloseable {
     private void perform(Supplier<CompletionStage<?>> action) {
         setBusy(true);
         try {
-            action.get().whenComplete((value, failure) -> Platform.runLater(() -> {
-                if (!closed) {
-                    if (failure == null) status.setText(I18n.text("plugins.ready"));
-                    else showFailure(failure);
-                    setBusy(false); refreshList();
-                }
-            }));
+            action.get().whenComplete((value, failure) -> finish(failure));
         } catch (RuntimeException failure) { showFailure(failure); setBusy(false); }
     }
 
@@ -200,10 +293,18 @@ public final class PluginManager implements AutoCloseable {
         worker.execute(() -> {
             try {
                 var rows = new java.util.ArrayList<String>();
-                for (String id : store.installedIds()) {
+                var current = snapshot;
+                var installed = store.installedIds();
+                var ids = new TreeSet<>(installed);
+                if (current != null && !current.managed()) ids.addAll(current.grantedIds());
+                for (String id : ids) {
+                    if (!installed.contains(id)) { rows.add(id + "\t" + I18n.text("plugins.trust.notInstalled")); continue; }
                     try {
-                        var manifest = store.load(id, policy).manifest();
-                        rows.add(id + "\t" + manifest.version() + "\t" + manifest.publisher() + "\t" + manifest.permissions());
+                        if (current == null) throw new SecurityException("Trust unavailable");
+                        var effective = current.policy(id);
+                        var metadata = store.loadPackage(id, current).metadata();
+                        var manifest = metadata.authorize(effective, effective.permissions());
+                        rows.add(id + "\t" + manifest.version() + "\t" + manifest.publisher() + "\t" + new TreeSet<>(manifest.permissions()));
                     } catch (java.io.IOException | java.security.GeneralSecurityException | RuntimeException denied) { rows.add(id + "\t" + I18n.text("plugins.denied")); }
                 }
                 List<String> snapshot = List.copyOf(rows);
@@ -214,7 +315,23 @@ public final class PluginManager implements AutoCloseable {
         });
     }
 
-    private void setBusy(boolean value) { busy = value; buttons.setDisable(value || registry == null); }
+    private void setBusy(boolean value) { busy = value; updateButtons(); }
+
+    private void updateButtons() {
+        var current = snapshot;
+        buttons.setDisable(busy || registry == null || current == null);
+        installButton.setDisable(current == null || !current.allowsInstallation());
+        String row = packages.getSelectionModel().getSelectedItem();
+        revokeButton.setDisable(current == null || current.managed() || row == null
+                || !current.grantedIds().contains(row.substring(0, row.indexOf('\t'))));
+        String mode = current == null ? "plugins.trust.unavailable" : current.managed()
+                ? "plugins.trust.managed" : "plugins.trust.personal";
+        String message = I18n.text(mode);
+        if (current != null && current.managed() && !current.allowsInstallation()) {
+            message += " " + I18n.text("plugins.trust.installBlocked");
+        }
+        trustMode.setText(message);
+    }
 
     /** Disposes every process and contribution owned by this window. */
     @Override public void close() {

@@ -65,6 +65,14 @@ final class EditorPluginPresentation implements AutoCloseable {
         Control node;
         if (widget.kind() == EditorWidgetContribution.Kind.CHECKBOX) {
             var check = new CheckBox(widget.label()); check.setSelected(widget.selected()); node = check;
+            if (widget.label().isEmpty()) {
+                // The paragraph measures its first line before CSS installs the checkbox skin.
+                check.setMinSize(16, 16);
+                check.setPrefSize(16, 16);
+                check.setMaxSize(16, 16);
+                check.setStyle("-fx-font-size: 11px; -fx-label-padding: 0; -fx-padding: 0;");
+                HBox.setMargin(check, new javafx.geometry.Insets(0, 2, 0, 3));
+            }
             check.setOnAction(action -> clicked(contribution, widget, check, check.isSelected()));
         } else if (widget.kind() == EditorWidgetContribution.Kind.DISCLOSURE) {
             var disclosure = new ToggleButton(); disclosure.setSelected(widget.selected()); node = disclosure;

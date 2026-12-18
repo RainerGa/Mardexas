@@ -56,6 +56,26 @@ class EditorPluginPresentationTest {
             skin.setParagraphVisibility("other", null);
         });
     }
+    @Test void unlabeledCheckboxStaysOnTheFirstLineBeforeSkinMeasurement() throws Exception {
+        var before = snapshot();
+        done(session.replaceWidgets(new EditorWidgetContribution(before.documentId(), before.revision(), List.of(
+                new EditorWidgetContribution.Widget("todo", 0, EditorWidgetContribution.Kind.CHECKBOX, "", true, true, "toggle")))));
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            var control = editor.getControl();
+            var box = control.lookup("#plugin-widget-todo").lookup(".box");
+            var first = control.lookupAll("Text").stream()
+                    .filter(node -> node instanceof javafx.scene.text.Text text && text.getText().startsWith("first"))
+                    .findFirst().orElseThrow();
+            var line = first.localToScene(first.getLayoutBounds());
+            var bounds = box.localToScene(box.getLayoutBounds());
+            assertTrue(bounds.getWidth() > 0 && bounds.getHeight() > 0);
+            assertTrue(bounds.getMinX() >= control.localToScene(control.getLayoutBounds()).getMinX());
+            assertTrue(bounds.getMaxX() <= line.getMinX());
+            assertEquals(line.getCenterY(), bounds.getCenterY(), 3.0);
+        });
+    }
+
     @Test void widgetDispatchIsRevisionBoundAndCaretRevealsFold() throws Exception {
         var before = snapshot(); var clicks = new LinkedBlockingQueue<WidgetActionEvent>();
         FxTestUtil.runAndWait(() -> session.setWidgetHandler(event -> { clicks.add(event); return CompletableFuture.completedFuture(null); }));

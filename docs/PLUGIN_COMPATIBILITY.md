@@ -7,7 +7,7 @@
 `SUPPORTED_VERSIONS` and `V2_REVISION` describe the second contract independently.
 A v2 entry point implements `PluginV2.activate(PluginContextV2, HostCapabilities)`.
 The handshake reports effective grants, not requested capabilities. Required v2
-permissions need administrator authorization and host consent before process
+permissions need effective trust authorization and host consent before process
 launch. Signed `optionalPermissions` are v2-only: each grant requires both policy
 and consent, with unavailable prerequisite families omitted. Undeclared permissions
 remain denied. `PluginManifest` and `PluginPackages.Verified` keep their original
@@ -43,7 +43,7 @@ Revisionen 1–2. `PluginApi.VERSION = 1` und `REVISION = 10` behalten ihre v1-B
 Ein v2-Einstiegspunkt implementiert
 `PluginV2.activate(PluginContextV2, HostCapabilities)`. Der Handshake enthält die
 tatsächlich freigegebenen Rechte. Erforderliche v2-Rechte benötigen vor dem
-Prozessstart Administratorfreigabe und Host-Einwilligung. Signierte
+Prozessstart die Freigabe der wirksamen Vertrauensrichtlinie und Host-Einwilligung. Signierte
 `optionalPermissions` sind ausschließlich für v2 zulässig; jede Freigabe erfordert
 Policy und Einwilligung. Fehlen Voraussetzungen, entfällt die optionale
 Rechtefamilie. Nicht deklarierte Rechte bleiben gesperrt. Die ursprünglichen

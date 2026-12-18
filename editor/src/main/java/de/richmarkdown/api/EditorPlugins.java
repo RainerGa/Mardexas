@@ -233,9 +233,16 @@ public final class EditorPlugins implements AutoCloseable {
 
     /** Activates one installed plugin within this editor's scope. Completion runs after contribution registration on FX. */
     public CompletionStage<PluginRegistry.Handle> enable(String id) {
+        return enable(id, permissions);
+    }
+
+    /** Activates a plugin with an explicit subset of this host's permissions. Call on FX. */
+    public CompletionStage<PluginRegistry.Handle> enable(String id, Set<String> consent) {
         requireOpen();
+        Set<String> granted = Set.copyOf(consent);
+        if (!permissions.containsAll(granted)) throw new IllegalArgumentException("Consent exceeds host permissions");
         if (bindings.containsKey(id)) return CompletableFuture.failedFuture(new IllegalStateException("Plugin already registered"));
-        var binding = new Binding(new EditorPluginSession(editor, permissions, view -> presentView(id, view)));
+        var binding = new Binding(new EditorPluginSession(editor, granted, view -> presentView(id, view)), granted);
         binding.session.setWorkspace(window, workspaceRoots);
         binding.session.setPluginId(id);
         binding.session.setExportAssets(exportAssets);
@@ -244,7 +251,7 @@ public final class EditorPlugins implements AutoCloseable {
         binding.activation = registry.registerDocument(id, binding.session.documentId(), binding.session, () -> {
             binding.session.revoke();
             Platform.runLater(() -> remove(id, binding));
-        }, permissions).toCompletableFuture();
+        }, granted).toCompletableFuture();
         binding.activation.whenComplete((registration, failure) -> Platform.runLater(() -> {
             var handle = registration == null ? null : registration.handle();
             if (failure != null || result.isCancelled() || closed || bindings.get(id) != binding
@@ -262,9 +269,9 @@ public final class EditorPlugins implements AutoCloseable {
             binding.session.setPreviewHandler(event -> handle.previewEvent(event));
             try {
                 present(id, binding);
-                if (permissions.contains("document.events.v2") && handle.manifest().permissions().contains("document.events.v2"))
+                if (binding.permissions.contains("document.events.v2") && handle.manifest().permissions().contains("document.events.v2"))
                     binding.eventsV2 = new EditorPluginEventsV2(editor, binding.session, handle::offerDocumentEventV2);
-                if (permissions.contains("document.events") && handle.manifest().permissions().contains("document.events")) {
+                if (binding.permissions.contains("document.events") && handle.manifest().permissions().contains("document.events")) {
                     handle.offerDocumentEvent(binding.session.documentEvent(de.richmarkdown.plugins.DocumentEvent.Kind.OPENED));
                 }
                 result.complete(handle);
@@ -303,7 +310,7 @@ public final class EditorPlugins implements AutoCloseable {
 
     private void present(String id, Binding binding) {
         var pluginMenu = new Menu(id);
-        if (binding.handle.manifest().apiVersion() == 2 && permissions.contains("document.fields") && permissions.contains("document.edit")
+        if (binding.handle.manifest().apiVersion() == 2 && binding.permissions.contains("document.fields") && binding.permissions.contains("document.edit")
                 && binding.handle.manifest().permissions().contains("document.fields")) {
             var refresh = new MenuItem(I18n.text("plugins.fields.refresh"));
             refresh.setOnAction(event -> { refresh.setDisable(true); refreshFields(id).whenComplete((value, failure) -> Platform.runLater(() -> {
@@ -316,7 +323,7 @@ public final class EditorPlugins implements AutoCloseable {
         presentFiles(id, pluginMenu);
         presentRendering(binding, pluginMenu);
         var ribbonButtons = new javafx.scene.layout.HBox(6);
-        for (var command : permissions.contains("commands") ? binding.handle.contributions().commands()
+        for (var command : binding.permissions.contains("commands") ? binding.handle.contributions().commands()
                 : List.<PluginContributions.Command>of()) {
             String label = id + " — " + command.title();
             var source = new MenuItem(label);
@@ -354,7 +361,7 @@ public final class EditorPlugins implements AutoCloseable {
                 binding.removers.add(() -> button.disableProperty().unbind());
             }
         }
-        if (permissions.contains("settings") && binding.handle.manifest().permissions().contains("settings")
+        if (binding.permissions.contains("settings") && binding.handle.manifest().permissions().contains("settings")
                 && !binding.handle.contributions().settings().fields().isEmpty()) {
             var settings = new MenuItem(I18n.text("plugins.settings"));
             settings.setOnAction(event -> {
@@ -385,7 +392,7 @@ public final class EditorPlugins implements AutoCloseable {
     private void presentRendering(Binding binding, Menu pluginMenu) {
         for (var provider : binding.handle.renderers().providers()) {
             var kind = provider.kind();
-            if (kind == de.richmarkdown.plugins.PluginRenderers.Kind.PRINT || !permissions.containsAll(Set.of(kind.permission() + ".v2", "document.read"))
+            if (kind == de.richmarkdown.plugins.PluginRenderers.Kind.PRINT || !binding.permissions.containsAll(Set.of(kind.permission() + ".v2", "document.read"))
                     || !binding.handle.manifest().permissions().contains(kind.permission() + ".v2")) continue;
             var item = new MenuItem(I18n.text("plugins.render." + kind.name().toLowerCase(java.util.Locale.ROOT)) + " — " + provider.title());
             item.setOnAction(event -> {
@@ -401,7 +408,7 @@ public final class EditorPlugins implements AutoCloseable {
         }
         for (var kind : de.richmarkdown.plugins.PluginRenderers.Kind.values()) {
             if (kind == de.richmarkdown.plugins.PluginRenderers.Kind.PRINT && window == null) continue;
-            if (!permissions.containsAll(Set.of(kind.permission(), "document.read"))
+            if (!binding.permissions.containsAll(Set.of(kind.permission(), "document.read"))
                     || binding.handle.renderers().providers().stream().noneMatch(provider -> provider.kind() == kind)) continue;
             var item = new MenuItem(I18n.text("plugins.render." + kind.name().toLowerCase(java.util.Locale.ROOT)));
             item.setOnAction(event -> {
@@ -467,14 +474,15 @@ public final class EditorPlugins implements AutoCloseable {
             }
         }
         refreshToolVisibility();
-        if (permissions.contains("document.events") && !bindings.isEmpty()) documentEvents.playFromStart();
+        if (bindings.values().stream().anyMatch(binding -> binding.permissions.contains("document.events"))) documentEvents.playFromStart();
     }
 
     private void publishDocumentEvent(de.richmarkdown.plugins.DocumentEvent.Kind kind) {
         if (closed || !permissions.contains("document.events")) return;
         for (var binding : bindings.values()) {
             var handle = binding.handle;
-            if (handle != null && !handle.isStopped() && handle.manifest().permissions().contains("document.events")) {
+            if (binding.permissions.contains("document.events") && handle != null && !handle.isStopped()
+                    && handle.manifest().permissions().contains("document.events")) {
                 try { handle.offerDocumentEvent(binding.session.documentEvent(kind)); }
                 catch (IllegalStateException | java.util.concurrent.RejectedExecutionException revoked) {
                     // A watchdog may revoke between the status check and metadata capture.
@@ -488,7 +496,7 @@ public final class EditorPlugins implements AutoCloseable {
     public CompletionStage<Void> execute(String pluginId, String commandId) {
         requireOpen();
         var binding = bindings.get(pluginId);
-        if (!permissions.contains("commands") || binding == null || binding.handle == null) {
+        if (binding == null || !binding.permissions.contains("commands") || binding.handle == null) {
             return CompletableFuture.failedFuture(new SecurityException("Plugin command unavailable"));
         }
         return binding.handle.execute(new PluginCommand(commandId, binding.session.documentId()));
@@ -597,10 +605,9 @@ public final class EditorPlugins implements AutoCloseable {
     }
 
     private void rebuildInputRules() {
-        var rules = permissions.contains("input.rules") ? bindings.values().stream()
-                .filter(binding -> binding.handle != null && !binding.handle.isStopped())
-                .flatMap(binding -> binding.handle.contributions().inputRules().stream()).toList()
-                : List.<de.richmarkdown.plugins.InputRule>of();
+        var rules = bindings.values().stream()
+                .filter(binding -> binding.permissions.contains("input.rules") && binding.handle != null && !binding.handle.isStopped())
+                .flatMap(binding -> binding.handle.contributions().inputRules().stream()).toList();
         if (rules.isEmpty()) { if (input != null) input.close(); input = null; return; }
         if (input == null) input = new EditorInputRules(editor.getControl(), rules);
         else input.setRules(rules);
@@ -752,6 +759,7 @@ public final class EditorPlugins implements AutoCloseable {
 
     private static final class Binding {
         final EditorPluginSession session;
+        final Set<String> permissions;
         final List<Runnable> removers = new ArrayList<>();
         final Map<String,Tool> tools = new HashMap<>();
         EditorPluginEventsV2 eventsV2;
@@ -761,6 +769,9 @@ public final class EditorPlugins implements AutoCloseable {
         TitledPane view;
         de.richmarkdown.plugins.PluginView publishedView;
         de.richmarkdown.features.plugins.PluginSettingsDialog settingsDialog;
-        Binding(EditorPluginSession session) { this.session = session; }
+        Binding(EditorPluginSession session, Set<String> permissions) {
+            this.session = session;
+            this.permissions = permissions;
+        }
     }
 }

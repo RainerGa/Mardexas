@@ -359,6 +359,23 @@ class PluginHostDemoTest {
                 GuiTestSupport.pulses();
                 var handle = await(FxTestUtil.callAndWait(() -> host.enable(metadata.id())));
                 until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-search") != null);
+                if (!metadata.version().equals("2.0.0")) {
+                    var date = java.time.LocalDate.of(2028, 2, 29);
+                    until(() -> !handle.isBusy() && host.getSidePanel().lookup(".date-picker") != null);
+                    FxTestUtil.runAndWait(() -> ((javafx.scene.control.DatePicker)
+                            host.getSidePanel().lookup(".date-picker")).setValue(date));
+                    until(() -> !handle.isBusy() && editor.getDocumentSnapshot().getText().contains("Erste Aufgabe @" + date));
+                    FxTestUtil.runAndWait(() -> {
+                        var writer = new de.richmarkdown.markdown.MarkdownWriter();
+                        String markdown = writer.write(editor.getDocumentSnapshot());
+                        assertTrue(markdown.contains("- [ ] **Erste Aufgabe** @" + date), markdown);
+                        var skin = (com.gluonhq.richtextarea.RichTextAreaSkin) editor.getControl().getSkin();
+                        assertTrue(skin.getViewModel().undoImmediately());
+                        assertFalse(writer.write(editor.getDocumentSnapshot()).contains("@" + date));
+                    });
+                    until(() -> !handle.isBusy() && host.getSidePanel().lookup(".date-picker")
+                            instanceof javafx.scene.control.DatePicker picker && picker.getValue() == null);
+                }
                 FxTestUtil.runAndWait(() -> {
                     var jump = (javafx.scene.control.Button) host.getSidePanel().lookupAll(".button").stream()
                             .filter(node -> node.getId() != null && node.getId().startsWith("plugin-ui-jump"))

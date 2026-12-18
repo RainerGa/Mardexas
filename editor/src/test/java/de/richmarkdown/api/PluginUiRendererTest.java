@@ -20,6 +20,26 @@ class PluginUiRendererTest {
             assertEquals("Name", input.getAccessibleText()); renderer.close(); assertTrue(renderer.values().isEmpty()); assertTrue(events.isEmpty());
         });
     }
+    @Test void dateSelectionSendsIsoValuesOnlyWhileTheViewIsActive() {
+        FxTestUtil.runAndWait(() -> {
+            var events = new ArrayList<String>();
+            var renderer = new PluginUiRenderer((id, values) -> events.add(values.get(id)));
+            var spec = new UiNode("due", UiNode.Kind.DATE_PICKER, "Date", "", true, true, true,
+                    0, 0, List.of(), List.of(), List.of(), List.of());
+            var picker = (DatePicker)renderer.render(spec);
+            assertFalse(picker.isEditable());
+            assertFalse(renderer.valid());
+            picker.setValue(java.time.LocalDate.of(2028, 2, 29));
+            assertTrue(renderer.valid());
+            assertEquals(List.of("2028-02-29"), events);
+            picker.setValue(null);
+            assertFalse(renderer.valid());
+            renderer.close();
+            picker.setValue(java.time.LocalDate.of(2028, 3, 1));
+            assertEquals(1, events.size());
+        });
+    }
+
     @Test void nativeTableFilteringKeepsStableRowIdsAndSortFlags() {
         FxTestUtil.runAndWait(() -> {
             var renderer = new PluginUiRenderer((id, values) -> { });

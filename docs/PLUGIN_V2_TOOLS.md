@@ -21,6 +21,12 @@ before the ordered deltas. A consumer that missed that state must refresh its
 index. Both SDK types retain their previous constructor. A host-confirmed v2 UI
 action can read the caret of its originating document with `document.caret.read`.
 
+Revision 4 adds the native calendar control `UiNode.Kind.DATE_PICKER`.
+Declare `"minimumApiRevision": 4` when using it. The initial value is empty
+or an ISO date such as `2028-02-29`. The control shows a localized date and
+sends the ISO value under its control ID on selection. A required date must
+be selected before submission.
+
 ### Presentation and UI
 
 - `editor.overlays`: `replaceOverlays(EditorOverlays)` updates a named ephemeral
@@ -152,6 +158,12 @@ vor den geordneten Änderungen. Wenn dem Plugin dieser Stand fehlt, muss es
 seinen Index aktualisieren. Beide SDK-Typen behalten ihre bisherigen
 Konstruktoren. Eine vom Host ausgelöste v2-UI-Aktion darf mit
 `document.caret.read` den Cursor ihres Ursprungsdokuments lesen.
+
+Revision 4 ergänzt den Kalender `UiNode.Kind.DATE_PICKER`. Pakete mit diesem
+Steuerelement geben `"minimumApiRevision": 4` an. Der Startwert ist leer
+oder ein ISO-Datum wie `2028-02-29`. Der Kalender zeigt das lokale Datumsformat
+und übermittelt bei der Auswahl das ISO-Datum unter der Feld-ID. Ein Pflichtfeld
+erfordert vor dem Absenden eine Auswahl.
 
 ### Darstellung und UI
 

@@ -34,8 +34,10 @@ strings do; UTF-8 encoding does not change Java's indexing rules.
 
 ### Package and trust
 
-An `.mpx` ZIP contains exactly `manifest.json`, `plugin.jar` and
-`signature.ed25519`. No archive paths are extracted. The manifest fields are
+An `.mpx` ZIP contains `manifest.json`, `plugin.jar` and `signature.ed25519`,
+with an optional fourth entry `publisher-public.der` containing the Ed25519
+X.509 DER public key. Existing three-entry packages remain supported. No archive
+paths are extracted. The manifest fields are
 `id`, `version`, `apiVersion` (1), `publisher`, `entryPoint` and `permissions`.
 The optional `minimumApiRevision` defaults to 1; requirements beyond the host revision are
 rejected before process launch. The current v1 contract revision is 10. See [compatibility and migration](PLUGIN_COMPATIBILITY.md)
@@ -48,8 +50,9 @@ identity under a configured key; it does not prove that code is benign.
 
 Before decompression, the verifier checks both local records and the central
 ZIP directory, including the terminal record, offsets, non-overlapping contiguous
-entries, sizes, CRCs, compression flags and descriptors. Exactly three regular
-entries are allowed, each named identically in both views. Stored and DEFLATE
+entries, sizes, CRCs, compression flags and descriptors. Only the three required
+regular entries and the optional publisher key are allowed, each named identically
+in both views. Stored and DEFLATE
 entries, ordinary comments and well-formed metadata extras are supported; there
 is no path extraction. ZIP64, multi-disk, encryption, symlink/device/directory
 entries, alternate Unicode paths, executable prefixes, trailing bytes and
@@ -78,12 +81,39 @@ revokes its document registration; the final registration stops the process. Aud
 contain only verified plugin ID, event kind and timestamp, without document text
 or plugin-provided exception messages.
 
-The Linux desktop reads `/etc/mardexas/plugins/policy.json`. The entire path must
-be root-owned, without symbolic links or group/other write access. Missing or
-invalid policy denies activation. The manager refreshes policy every five seconds.
+The desktop has two trust modes.
+
+- **Personal trust.** When the absence of the system-wide administrator policy
+  can be established securely, users can install signed plugins via **Extras →
+  Manage plugins** without administrator rights. A package carrying a public key
+  supplies a candidate key. For an existing three-entry package, obtain the
+  publisher's Ed25519 public key (X.509 DER) separately and select it when prompted.
+  The manager verifies the package signature and displays the plugin ID, version,
+  publisher, SHA-256 key fingerprint and requested permissions. Compare the
+  fingerprint with information from a trusted source before granting trust.
+  Required permissions must be accepted in full. Optional permissions can be
+  selected individually. Personal grants are bound to the plugin ID, publisher,
+  key, approved permissions and SHA-256 digest of the exact verified MPX bytes.
+  Any change to the package requires renewed approval, even with the same signing
+  key. Grants are stored in the user's configuration profile and can be revoked
+  in the plugin manager. Broker HTTP destinations
+  require administrator policy and cannot be granted by personal trust alone.
+- **Managed trust.** A system-wide policy takes precedence over all personal
+  grants. On Linux, `/etc/mardexas/plugins/policy.json` and every ancestor must be
+  root-owned, free of symbolic links and protected from group/other write access.
+  Windows uses its protected system policy location (see
+  [platform isolation](PLUGIN_PLATFORM_SANDBOXES.md)). Administrators control the
+  permitted publisher keys, plugin IDs and capability ceiling. The optional JSON
+  field `"allowInstallation": false` blocks users from installing or updating
+  packages in the manager, including permitted IDs. Administratively deployed
+  authorized packages can still be activated. The field defaults to `true`.
+  A valid policy with empty allowlists denies all plugins, including installations.
+  Policy errors, inaccessible paths or an inability to verify the absence of the policy block
+  plugin use. The manager refreshes the effective policy every five seconds.
+
 Embedded applications supply their own protected immutable `PluginPolicy` and
-explicit host permission set. User preferences cannot establish publisher trust.
-See [administrator setup and publisher example](PLUGIN_ADMIN.md).
+explicit host permission set. See [personal trust, publisher packaging and
+enterprise administration](PLUGIN_ADMIN.md).
 
 ### Execution and limits
 
@@ -205,7 +235,7 @@ while the independent window can continue. See [running the demos](API.md#run-an
 
 Implemented permissions are `document.read`, `document.edit`, `document.format`, `document.paragraphs`, `document.structure`, `document.tables`,
 `document.links`, `document.images`, `document.blocks`, `document.history`, `document.selection`, `document.caret.read`, `document.events`, `views`, `commands`, `input.rules`, `settings`, `file.import`, `file.export`,
-`markdown.render`, `preview.render` and `print.render`. Signed package permissions, administrator grants and embedding
+`markdown.render`, `preview.render` and `print.render`. Signed package permissions, effective trust grants and embedding
 host consent all apply. A session exposes one opaque document identifier.
 Reads return immutable snapshots. Both complete snapshots and range responses
 are limited to 65,536 UTF-16 code units, checked before JSON serialization by
@@ -397,7 +427,7 @@ exactly one existing block, with `content == null` for removal. Exported text
 contains the native FEFF delimiters around the block. Insertion/replacement is
 limited to 1,024 blocks per document; removal remains possible above that limit.
 
-All three rights require separate manifest, administrator and document-host grants;
+All three rights require separate manifest, effective trust and document-host grants;
 `document.edit` and `document.format` do not imply them. Generic text edits that
 remove/replace an image or block additionally require its object grant. Creating
 native blocks through encoded text edits is rejected; use `applyBlockEdit`. Input
@@ -453,7 +483,7 @@ activation; older plugin implementations inherit empty/declined defaults. Each
 provider has a unique ID, literal title, kind and priority from -100 to 100.
 A plugin may declare at most 16 providers. Catalog kinds must match signed grants.
 
-Every request also needs `document.read` in the signed manifest, administrator
+Every request also needs `document.read` in the signed manifest, effective trust
 policy and document consent. The trusted host supplies Markdown for one exact
 document revision, not a file handle or implicit access to its directory. Source
 text is limited to 64 KiB of UTF-8. Preparation uses the bounded background queue;
@@ -639,12 +669,14 @@ Indizierung nicht.
 
 ### Pakete und Vertrauen
 
-Ein `.mpx`-ZIP enthält genau `manifest.json`, `plugin.jar` und
-`signature.ed25519`. Archivpfade werden nicht extrahiert. Die Manifestfelder sind
+Ein `.mpx`-ZIP enthält `manifest.json`, `plugin.jar` und `signature.ed25519`,
+optional ergänzt um `publisher-public.der` mit dem öffentlichen Ed25519-Schlüssel
+im X.509-DER-Format. Bestehende Pakete mit drei Einträgen werden weiterhin
+unterstützt. Archivpfade werden nicht extrahiert. Die Manifestfelder sind
 `id`, `version`, `apiVersion` (1), `publisher`, `entryPoint` und `permissions`.
 Das optionale `minimumApiRevision` gilt ohne Angabe als 1; Anforderungen über der
 Host-Revision werden vor dem Prozessstart abgewiesen. Die aktuelle Vertragsrevision
-ist 9. Regeln zur Weiterentwicklung, binäre Migrationsabnahme und Grenzen älterer Hosts stehen unter
+von v1 ist 10. Regeln zur Weiterentwicklung, binäre Migrationsabnahme und Grenzen älterer Hosts stehen unter
 [Kompatibilität und Migration](PLUGIN_COMPATIBILITY.md).
 Die strikte UTF-8-Prüfung lehnt unbekannte und doppelte Manifestfelder sowie
 unbekannte Rechte ab. Das JAR darf höchstens 16 MiB, die Metadaten 64 KiB groß
@@ -656,8 +688,9 @@ anhand des freigegebenen Schlüssels; sie beweist keine Unschädlichkeit des Cod
 Vor dem Entpacken gleicht die Prüfung lokale Einträge und zentrales ZIP-Verzeichnis
 ab: Abschlussdatensatz, Offsets, lückenlos aufeinanderfolgende und nicht
 überlappende Einträge, Größen, CRCs, Kompressionsflags und Datendeskriptoren.
-Erlaubt sind genau drei reguläre Einträge mit identischen Namen in beiden
-Ansichten. Unkomprimierte und DEFLATE-Einträge, gewöhnliche Kommentare und formal
+Erlaubt sind die drei erforderlichen regulären Einträge und der optionale
+Herausgeberschlüssel mit identischen Namen in beiden Ansichten. Unkomprimierte und
+DEFLATE-Einträge, gewöhnliche Kommentare und formal
 gültige Metadaten-Zusatzfelder werden unterstützt; Pfade werden nicht extrahiert.
 ZIP64, mehrteilige und verschlüsselte Archive, Links/Geräte/Verzeichnisse,
 alternative Unicode-Pfade, ausführbare Präfixe, angehängte Bytes und verkettete
@@ -689,13 +722,42 @@ Deaktivierung oder Editorfreigabe widerrufen die jeweilige Dokumentregistrierung
 die letzte Registrierung beendet den Prozess. Audit-Ereignisse enthalten ausschließlich geprüfte Plugin-ID,
 Ereignisart und Zeitstempel, keine Dokumenttexte oder Plugin-Fehlermeldungen.
 
-Der Linux-Desktop liest `/etc/mardexas/plugins/policy.json`. Der gesamte Pfad muss
-root gehören und darf weder symbolische Links noch Schreibrechte für Gruppe oder
-andere enthalten. Fehlende oder ungültige Richtlinien verhindern die Aktivierung.
-Die Verwaltung prüft Änderungen alle fünf Sekunden. Einbettende Anwendungen liefern
-eigene geschützte `PluginPolicy`-Instanzen und ausdrücklich freigegebene Host-Rechte.
-Benutzereinstellungen begründen kein Herausgebervertrauen. Einrichtung und
-Herausgeberbeispiel stehen in [PLUGIN_ADMIN.md](PLUGIN_ADMIN.md).
+Der Desktop unterstützt zwei Vertrauensmodi.
+
+- **Persönliche Vertrauensverwaltung.** Ist das Fehlen der systemweiten
+  Administratorrichtlinie sicher feststellbar, können Benutzer signierte Plugins
+  unter **Extras → Plugins verwalten** ohne Administratorrechte installieren.
+  Ein Paket mit öffentlichem Schlüssel liefert einen Schlüsselkandidaten. Bei
+  einem bestehenden Paket mit drei Einträgen wird der separat bezogene öffentliche
+  Ed25519-Schlüssel des Herausgebers (X.509-DER) bei Bedarf ausgewählt. Die
+  Verwaltung prüft die Paketsignatur und zeigt Plugin-ID, Version, Herausgeber,
+  SHA-256-Fingerabdruck des Schlüssels und angeforderte Rechte an. Vor der Freigabe
+  den Fingerabdruck mit Angaben aus einer vertrauenswürdigen Quelle vergleichen.
+  Erforderliche Rechte müssen vollständig bestätigt werden. Optionale Rechte sind
+  einzeln wählbar. Persönliche Freigaben sind an Plugin-ID, Herausgeber, Schlüssel,
+  bewilligte Rechte und den SHA-256-Prüfwert der konkret geprüften MPX-Datei gebunden.
+  Jede Änderung am Paket erfordert eine neue Freigabe, auch bei gleichem
+  Signaturschlüssel. Die Freigaben werden im Benutzerprofil gespeichert und können
+  in der Plugin-Verwaltung widerrufen werden. HTTP-Ziele des
+  Brokers benötigen eine Administratorrichtlinie.
+- **Zentrale Administration.** Eine systemweite Richtlinie hat Vorrang vor allen
+  persönlichen Freigaben. Unter Linux müssen `/etc/mardexas/plugins/policy.json`
+  und alle übergeordneten Verzeichnisse root gehören, frei von symbolischen Links
+  und gegen Schreibzugriff durch Gruppe/andere geschützt sein. Windows verwendet
+  seinen geschützten Systemrichtlinienpfad (siehe
+  [Plattformisolation](PLUGIN_PLATFORM_SANDBOXES.md)). Administratoren bestimmen
+  erlaubte Herausgeberschlüssel, Plugin-IDs und die Obergrenze der Rechte. Das
+  optionale JSON-Feld `"allowInstallation": false` sperrt Installation und
+  Aktualisierung durch Benutzer in der Verwaltung, auch für freigegebene IDs.
+  Administrativ bereitgestellte, zugelassene Pakete bleiben aktivierbar.
+  Der Standardwert ist `true`. Eine gültige Richtlinie mit leeren Freigabelisten
+  sperrt alle Plugins einschließlich ihrer Installation. Fehler, unzugängliche
+  Pfade oder ein nicht sicher feststellbares Fehlen der Richtlinie sperren die Plugin-Nutzung. Die Verwaltung
+  prüft die wirksame Richtlinie alle fünf Sekunden.
+
+Einbettende Anwendungen liefern eigene geschützte `PluginPolicy`-Instanzen und
+entsprechend freigegebene Host-Rechte. Persönliche Vertrauensverwaltung,
+Paketierung und Unternehmensadministration stehen in [PLUGIN_ADMIN.md](PLUGIN_ADMIN.md).
 
 ### Ausführung und Grenzen
 
@@ -828,7 +890,7 @@ unabhängige Fenster kann weiterarbeiten. Aufruf siehe [Demos](API.md#run-and-ve
 
 Implementierte Rechte sind `document.read`, `document.edit`, `document.format`, `document.paragraphs`, `document.structure`, `document.tables`,
 `document.links`, `document.images`, `document.blocks`, `document.history`, `document.selection`, `document.caret.read`, `document.events`, `views`, `commands`, `input.rules`, `settings`, `file.import`, `file.export`,
-`markdown.render`, `preview.render` und `print.render`. Signierte Paketanforderung, Administratorfreigabe und Zustimmung
+`markdown.render`, `preview.render` und `print.render`. Signierte Paketanforderung, wirksame Vertrauensfreigabe und Zustimmung
 des einbettenden Hosts gelten gemeinsam. Eine Sitzung liefert eine undurchsichtige
 Dokument-ID. Lesezugriffe liefern unveränderliche Snapshots. Vollständige Snapshots
 und Bereichsantworten sind auf jeweils 65.536 UTF-16-Codeeinheiten begrenzt. Der
@@ -1045,7 +1107,7 @@ Bereich fügt ein; Ersetzen/Entfernen muss genau einen vorhandenen Block auswäh
 FEFF-Begrenzer um den Block. Einfügen/Ersetzen ist auf 1.024 Blöcke je Dokument
 begrenzt; Entfernen bleibt oberhalb dieser Grenze möglich.
 
-Alle drei Rechte benötigen eigene Freigaben in Manifest, Administration und
+Alle drei Rechte benötigen eigene Freigaben in Manifest, Vertrauensrichtlinie und
 Dokument-Host; `document.edit` und `document.format` schließen sie nicht ein.
 Gewöhnliche Textänderungen, die Bilder oder Blöcke entfernen/ersetzen, benötigen
 zusätzlich das jeweilige Objektrecht. Native Blöcke können nicht über kodierte
@@ -1111,7 +1173,7 @@ eine Priorität von -100 bis 100. Höchstens 16 Provider je Plugin sind zulässi
 Die Arten im Katalog müssen zu den signierten Rechten passen.
 
 Jeder Auftrag benötigt zusätzlich `document.read` in Manifest,
-Administrationsrichtlinie und Dokumentzustimmung. Der vertrauenswürdige Host
+wirksamer Vertrauensrichtlinie und Dokumentzustimmung. Der vertrauenswürdige Host
 liefert Markdown für eine genaue Dokumentrevision, keinen Dateihandle und keinen
 impliziten Zugriff auf das Verzeichnis. Der Quelltext umfasst höchstens 64 KiB
 UTF-8. Die Vorbereitung läuft über die begrenzte Hintergrundwarteschlange;
@@ -1356,7 +1418,7 @@ headers/footers. Raw model offsets are not editing API positions. Table cell
 content and embedded-object encodings remain in raw text and decoration runs.
 
 Publishers sign `"minimumApiRevision": 5` and request `content.model`, `file.export`
-and `document.read`. All three require administrator approval and document-specific
+and `document.read`. All three require effective trust approval and document-specific
 host consent. This model grant is independent of `content.rich`. Host file-dialog
 exports prefer the model callback when the manifest declares `content.model`;
 missing model consent hides those export formats rather than selecting another
@@ -1395,7 +1457,7 @@ Koordinaten der Bearbeitungs-API. Zellinhalte und Kodierungen eingebetteter
 Objekte bleiben in Rohtext und Dekorationsbereichen erhalten.
 
 Herausgeber signieren `"minimumApiRevision": 5` und beantragen `content.model`,
-`file.export` und `document.read`. Alle drei benötigen Administratorfreigabe und
+`file.export` und `document.read`. Alle drei benötigen eine wirksame Vertrauensfreigabe und
 dokumentbezogene Host-Zustimmung. Das Modellrecht ist unabhängig von
 `content.rich`. Bei deklariertem `content.model` wählen Datei-Exporte des Hosts
 den Modell-Callback. Fehlende Modellzustimmung blendet diese Exportformate aus,
@@ -1439,7 +1501,7 @@ Host formatting preserves field identity and code-language metadata through
 copying, style changes and undo/redo; adjacent distinct fields remain distinct.
 
 Sign `"minimumApiRevision": 6` and obtain `content.fields`, `content.model`,
-`file.export` and `document.read` independently from administrator and host.
+`file.export` and `document.read` independently from the effective trust policy and host.
 The signed field grant requires the signed model grant. Host export dialogs use
 this callback when `content.fields` is declared; missing consent hides the export
 format without falling back to an older contract. Embedding hosts use
@@ -1476,7 +1538,7 @@ bei Stiländerungen und bei Undo/Redo; benachbarte unterschiedliche Felder bleib
 getrennt.
 
 Erforderlich sind die signierte Angabe `"minimumApiRevision": 6` und die getrennten
-Administrator-/Host-Freigaben `content.fields`, `content.model`, `file.export` und
+Vertrauens-/Host-Freigaben `content.fields`, `content.model`, `file.export` und
 `document.read`. Das signierte Feldrecht setzt das signierte Modellrecht voraus.
 Bei deklariertem `content.fields` wählen Host-Exportdialoge diesen Callback; fehlende
 Zustimmung blendet Exportformate aus, ohne auf einen älteren Vertrag zurückzufallen.
@@ -1500,7 +1562,7 @@ bündelt keine externen Ressourcen und legt keine ausgewertete Host-Identität o
 
 **English.** Implement `Plugin.exportResources(PluginResources.Export)` and declare
 signed `"minimumApiRevision": 7`, `content.resources`, `content.fields`,
-`content.model`, `file.export` and `document.read`. Administrator and exact document
+`content.model`, `file.export` and `document.read`. Effective trust and exact document
 host consent are also required. This additive contract contains the revision 6
 source, an export token and image descriptors in run order. Image URLs in the
 source become `resource:ID`; descriptors retain non-inline references as literal
@@ -1537,7 +1599,7 @@ cannot use the new resource service, even with a separate resource grant.
 
 **Deutsch.** `Plugin.exportResources(PluginResources.Export)` benötigt die signierte
 Mindestvertragsrevision 7 und `content.resources`, `content.fields`, `content.model`,
-`file.export`, `document.read` sowie Administrator- und dokumentbezogene
+`file.export`, `document.read` sowie Vertrauens- und dokumentbezogene
 Host-Zustimmung. Das additive Objekt enthält die Quelle aus Revision 6, eine
 Exportkennung und Bildbeschreibungen in Run-Reihenfolge. Bildadressen in der Quelle
 werden durch `resource:ID` ersetzt. Ursprüngliche externe Referenzen bleiben

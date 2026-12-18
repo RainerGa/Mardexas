@@ -15,7 +15,7 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
 }
 & cl.exe /nologo /W4 /WX /O2 /GS /guard:cf /DUNICODE /D_UNICODE /LD "/I$env:JAVA_HOME/include" "/I$env:JAVA_HOME/include/win32" "$nativeSource/windows-guard.c" "/Fo$nativeOutput/guard.obj" /link /DYNAMICBASE /NXCOMPAT /GUARD:CF advapi32.lib "/OUT:$nativeOutput/mardexas-sandbox.dll" "/IMPLIB:$nativeOutput/guard.lib"
 if ($LASTEXITCODE -ne 0) { throw 'Windows sandbox guard compilation failed' }
-& cl.exe /nologo /W4 /WX /O2 /GS /guard:cf /DUNICODE /D_UNICODE "$nativeSource/windows-supervisor.c" "/Fo$nativeOutput/supervisor.obj" /link /DYNAMICBASE /NXCOMPAT /GUARD:CF advapi32.lib userenv.lib "/OUT:$nativeOutput/mardexas-sandbox.exe"
+& cl.exe /nologo /W4 /WX /O2 /GS /guard:cf /DUNICODE /D_UNICODE "$nativeSource/windows-supervisor.c" "/Fo$nativeOutput/supervisor.obj" /link /DYNAMICBASE /NXCOMPAT /GUARD:CF advapi32.lib userenv.lib shell32.lib ole32.lib uuid.lib "/OUT:$nativeOutput/mardexas-sandbox.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Windows sandbox supervisor compilation failed' }
 # Only runtime artifacts belong in the resource directory.
 Remove-Item "$nativeOutput/*.obj", "$nativeOutput/*.lib", "$nativeOutput/*.exp" -ErrorAction SilentlyContinue

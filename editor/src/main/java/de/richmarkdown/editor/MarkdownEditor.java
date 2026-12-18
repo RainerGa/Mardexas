@@ -86,10 +86,14 @@ public class MarkdownEditor {
     private final MarkdownFileHandler fileHandler;
     private File currentFile;
     private String diskFingerprint;
-    private com.gluonhq.richtextarea.model.TextBuffer snapshotBuffer;
-    private long snapshotRevision = -1;
-    private int snapshotLength = -1;
-    private com.gluonhq.richtextarea.model.Document snapshot;
+    private CachedSnapshot cachedSnapshot;
+
+    private record CachedSnapshot(com.gluonhq.richtextarea.model.TextBuffer buffer, long revision,
+                                  int length, com.gluonhq.richtextarea.model.Document document) {
+        boolean matches(com.gluonhq.richtextarea.model.TextBuffer candidate, long candidateRevision, int candidateLength) {
+            return candidate == buffer && revision >= 0 && candidateRevision == revision && candidateLength == length;
+        }
+    }
     private com.gluonhq.richtextarea.model.Document headingsSnapshot, statisticsSnapshot;
     private List<DocumentHeading> cachedHeadings;
     private DocumentStatistics cachedStatistics;
@@ -1024,15 +1028,18 @@ public class MarkdownEditor {
         }
         var buffer = viewModel.getTextBuffer();
         long revision = buffer.getRevision();
-        if (snapshot == null || buffer != snapshotBuffer || revision < 0 || revision != snapshotRevision || buffer.getTextLength() != snapshotLength
-                || !Objects.equals(snapshot.getPageFormat(), control.getPageFormat())
-                || !Objects.equals(snapshot.getHeadersFooters(), control.getHeadersFooters())
-                || !Objects.equals(snapshot.getAttributes(), control.getDocumentAttributes())) {
-            snapshot = new com.gluonhq.richtextarea.model.Document(buffer.getText(),
-                    List.copyOf(buffer.getDecorationModelList(0, buffer.getTextLength())), 0,
-                    control.getPageFormat(), List.copyOf(control.getHeadersFooters()), control.getDocumentAttributes());
-            snapshotBuffer = buffer; snapshotRevision = revision; snapshotLength = buffer.getTextLength();
+        int length = buffer.getTextLength();
+        var cached = cachedSnapshot;
+        if (cached != null && cached.matches(buffer, revision, length)
+                && Objects.equals(cached.document().getPageFormat(), control.getPageFormat())
+                && Objects.equals(cached.document().getHeadersFooters(), control.getHeadersFooters())
+                && Objects.equals(cached.document().getAttributes(), control.getDocumentAttributes())) {
+            return cached.document();
         }
+        var snapshot = new com.gluonhq.richtextarea.model.Document(buffer.getText(),
+                List.copyOf(buffer.getDecorationModelList(0, length)), 0,
+                control.getPageFormat(), List.copyOf(control.getHeadersFooters()), control.getDocumentAttributes());
+        cachedSnapshot = new CachedSnapshot(buffer, revision, length, snapshot);
         return snapshot;
     }
 
@@ -1243,10 +1250,11 @@ public class MarkdownEditor {
         Selection selection = control.getSelection();
         if (selection.isDefined() && viewModel() != null) {
             var buffer = viewModel().getTextBuffer();
-            var runs = selection.getStart() == 0 && selection.getEnd() == buffer.getTextLength()
-                    && buffer == snapshotBuffer && snapshot != null && snapshotRevision >= 0
-                    && snapshotRevision == buffer.getRevision() && snapshotLength == buffer.getTextLength()
-                    ? snapshot.getDecorations()
+            int length = buffer.getTextLength();
+            var cached = cachedSnapshot;
+            var runs = selection.getStart() == 0 && selection.getEnd() == length
+                    && cached != null && cached.matches(buffer, buffer.getRevision(), length)
+                    ? cached.document().getDecorations()
                     : buffer.getDecorationModelList(selection.getStart(), selection.getEnd());
             boolean found = false;
             for (var run : runs) {

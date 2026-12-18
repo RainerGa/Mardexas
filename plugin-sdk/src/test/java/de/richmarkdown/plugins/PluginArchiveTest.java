@@ -163,6 +163,30 @@ class PluginArchiveTest {
         }
     }
 
+    @Test void embeddedKeyMustBeCanonicalAndAuthenticateTheManifestAndJar() throws Exception {
+        var names = List.of("manifest.json", "plugin.jar", "signature.ed25519", "publisher-public.der");
+        byte[] signature = signature(METADATA, JAR);
+        byte[] encoded = key.getPublic().getEncoded();
+        byte[] valid = entries(names, List.of(METADATA, JAR, signature, encoded), false, false);
+        assertEquals(key.getPublic(), PluginPackages.inspect(valid, null).publisherKey());
+        assertArrayEquals(JAR, PluginPackages.verify(valid, policy).jar());
+        byte[] wrongKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic().getEncoded();
+        byte[] wrongPublisher = entries(names, List.of(METADATA, JAR, signature, wrongKey), false, false);
+        assertThrows(SecurityException.class, () -> PluginPackages.inspect(wrongPublisher, null));
+        assertThrows(SecurityException.class, () -> PluginPackages.verify(wrongPublisher, policy));
+        byte[] changedJar = entries(names, List.of(METADATA, new byte[]{0}, signature, encoded), false, false);
+        assertThrows(SecurityException.class, () -> PluginPackages.inspect(changedJar, null));
+        byte[] changedMetadata = entries(names, List.of(concat(METADATA, new byte[]{' '}), JAR, signature, encoded), false, false);
+        assertThrows(SecurityException.class, () -> PluginPackages.inspect(changedMetadata, null));
+        byte[] nonCanonical = entries(names, List.of(METADATA, JAR, signature, concat(encoded, new byte[]{0})), false, false);
+        assertThrows(GeneralSecurityException.class, () -> PluginPackages.inspect(nonCanonical, null));
+        byte[] oversized = entries(names, List.of(METADATA, JAR, signature, new byte[4097]), false, false);
+        assertThrows(IOException.class, () -> PluginPackages.inspect(oversized, null));
+        byte[] missing = entries(List.of("manifest.json", "signature.ed25519", "publisher-public.der"),
+                List.of(METADATA, signature, encoded), false, false);
+        assertThrows(IOException.class, () -> PluginPackages.inspect(missing, null));
+    }
+
     @Test void boundsExpansionEvenWhenTheCentralDirectoryAndDescriptorLieAboutSize() throws Exception {
         for (int index : new int[]{0, 1}) {
             int limit = index == 0 ? 65536 : 16 * 1024 * 1024;

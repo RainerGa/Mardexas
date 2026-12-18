@@ -37,8 +37,15 @@ public final class PluginStore {
     /** Verifies first, then replaces a complete package using an atomic move on the same filesystem. */
     public synchronized PluginManifest install(Path archive, PluginPolicy policy)
             throws IOException, GeneralSecurityException {
-        byte[] bytes = read(archive);
+        return install(readArchive(archive), null, policy);
+    }
+
+    /** Installs the exact package bytes previously inspected for consent, with an explicit identity. */
+    public synchronized PluginManifest install(byte[] archive, String expectedId, PluginPolicy policy)
+            throws IOException, GeneralSecurityException {
+        byte[] bytes = archive.clone();
         var verified = PluginPackages.verify(bytes, policy);
+        if (expectedId != null && !expectedId.equals(verified.manifest().id())) throw new SecurityException("Package identity changed");
         Path destination = packagePath(verified.manifest().id());
         Path temporary = Files.createTempFile(directory, ".install-", ".tmp");
         try {
@@ -58,7 +65,7 @@ public final class PluginStore {
     /** Re-verifies against the current policy on every activation, including publisher-key changes. */
     public synchronized PluginPackages.Verified load(String id, PluginPolicy policy)
             throws IOException, GeneralSecurityException {
-        var verified = PluginPackages.verify(read(packagePath(id)), policy);
+        var verified = PluginPackages.verify(readArchive(packagePath(id)), policy);
         if (!id.equals(verified.manifest().id())) throw new SecurityException("Package identity mismatch");
         return verified;
     }
@@ -66,7 +73,23 @@ public final class PluginStore {
     /** Re-verifies and retains versioned optional permission declarations. */
     public synchronized PluginPackages.VerifiedPackage loadPackage(String id, PluginPolicy policy)
             throws IOException, GeneralSecurityException {
-        var verified = PluginPackages.verifyPackage(read(packagePath(id)), policy);
+        var verified = PluginPackages.verifyPackage(readArchive(packagePath(id)), policy);
+        if (!id.equals(verified.plugin().manifest().id())) throw new SecurityException("Package identity mismatch");
+        return verified;
+    }
+
+    /** Re-verifies an installed package against the effective desktop trust including its approved bytes. */
+    public synchronized PluginPackages.Verified load(String id, DesktopPluginTrust.Snapshot snapshot)
+            throws IOException, GeneralSecurityException {
+        return loadPackage(id, snapshot).plugin();
+    }
+
+    /** Re-verifies installed bytes and retains metadata using the desktop trust snapshot. */
+    public synchronized PluginPackages.VerifiedPackage loadPackage(String id, DesktopPluginTrust.Snapshot snapshot)
+            throws IOException, GeneralSecurityException {
+        byte[] bytes = readArchive(packagePath(id));
+        snapshot.requireArchive(id, bytes);
+        var verified = PluginPackages.verifyPackage(bytes, snapshot.policy(id));
         if (!id.equals(verified.plugin().manifest().id())) throw new SecurityException("Package identity mismatch");
         return verified;
     }
@@ -99,7 +122,11 @@ public final class PluginStore {
 
     private static boolean validId(String id) { return id != null && id.matches("[a-z][a-z0-9.-]{2,127}"); }
 
-    private static byte[] read(Path file) throws IOException {
+    /** Reads a bounded MPX without following a symbolic link. */
+    public static byte[] readArchive(Path file) throws IOException {
+        if (!Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isRegularFile()) {
+            throw new IOException("Plugin package must be a regular file");
+        }
         try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
             byte[] bytes = input.readNBytes(MAX_PACKAGE + 1);
             if (bytes.length > MAX_PACKAGE) throw new IOException("Package too large");

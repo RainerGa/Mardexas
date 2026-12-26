@@ -23,7 +23,8 @@ class PluginStoreTest {
         assertThrows(IllegalArgumentException.class, () -> store.remove("../test.plugin"));
         assertThrows(SecurityException.class, () -> store.install(fixture.write(temporary), denied));
         assertEquals(fixture.manifest, store.load("test.plugin", fixture.policy).manifest());
-        try (var files = Files.list(temporary.resolve("store"))) { assertEquals(2, files.count()); }
+        try (var files = Files.list(temporary.resolve("store"))) { assertEquals(java.util.List.of(".network", ".settings", "test.plugin.mpx"),
+                files.map(path -> path.getFileName().toString()).sorted().toList()); }
         store.remove("test.plugin");
         assertTrue(store.installedIds().isEmpty());
     }

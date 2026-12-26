@@ -189,7 +189,9 @@ class PluginHostAcceptanceTest {
     }
     private static String panel(EditorPlugins host) {
         if (host.getSidePanel().getChildren().isEmpty()) return "";
-        var group = (TitledPane) host.getSidePanel().getChildren().getFirst();
+        var tabs = (javafx.scene.control.TabPane) host.getSidePanel().getChildren().getFirst();
+        var scroll = (javafx.scene.control.ScrollPane) tabs.getSelectionModel().getSelectedItem().getContent();
+        var group = (TitledPane) ((VBox) scroll.getContent()).getChildren().getFirst();
         return ((Label) ((VBox) group.getContent()).getChildren().getLast()).getText();
     }
     private static <T> T await(CompletionStage<T> stage) throws Exception {

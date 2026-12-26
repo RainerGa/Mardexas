@@ -68,6 +68,9 @@ public interface PluginWorkspace {
     default CompletionStage<Result> workspace(Request request) {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Workspace unavailable"));
     }
+    default CompletionStage<WorkspaceAutomation.Result> automateWorkspace(WorkspaceAutomation.Request request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Workspace automation unavailable"));
+    }
     default CompletionStage<Boolean> executeHostCommand(HostCommand request) {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Host commands unavailable"));
     }

@@ -52,6 +52,8 @@ import java.nio.file.Paths;
  * </ul>
  */
 public class MarkdownWriter {
+    private static final java.util.regex.Pattern NUMBERED_PREFIX =
+            java.util.regex.Pattern.compile("^(\\d+)([.)])");
     private static final java.util.regex.Pattern TASK_MARKER =
             java.util.regex.Pattern.compile("^[ \t]*\\[[ xX]\\](?=[ \t])");
 
@@ -177,19 +179,18 @@ public class MarkdownWriter {
         String text = document.getText();
         List<Block> blocks = new ArrayList<>();
 
-        List<int[]> paragraphs = splitParagraphs(text);
-        for (int[] paragraph : paragraphs) {
-            int start = paragraph[0];
-            int end = paragraph[1];
-            String paragraphText = text.substring(start, end);
-
-            ParagraphDecoration pd = paragraphDecorationAt(document, start);
-            com.gluonhq.richtextarea.model.Decoration decoration = decorationAt(document, start);
-
-            Block block = classify(paragraphText, pd, decoration, document, start, end);
-            if (block != null) {
-                blocks.add(block);
-            }
+        // A trailing separator represents a final empty paragraph with its own style.
+        int start = 0;
+        while (true) {
+            int boundary = text.indexOf('\n', start);
+            int end = boundary < 0 ? text.length() : boundary;
+            var run = document.at(start);
+            Block block = classify(text.substring(start, end),
+                    run == null ? null : run.getParagraphDecoration(),
+                    run == null ? null : run.getDecoration(), document, start, end);
+            if (block != null) blocks.add(block);
+            if (boundary < 0) break;
+            start = end + 1;
         }
 
         // Hinweis: führende/trailing leere Absätze bleiben im Modell – write()
@@ -405,7 +406,7 @@ public class MarkdownWriter {
             }
             pos = runEnd;
         }
-        return mergeInlines(inlines);
+        return Inline.mergeAdjacent(inlines);
     }
 
     private Inline toInline(String text, com.gluonhq.richtextarea.model.Decoration decoration) {
@@ -426,34 +427,12 @@ public class MarkdownWriter {
         return builder.build();
     }
 
-    private List<Inline> mergeInlines(List<Inline> inlines) {
-        List<Inline> merged = new ArrayList<>();
-        for (int i = 0; i < inlines.size();) {
-            Inline first = inlines.get(i++);
-            StringBuilder text = new StringBuilder(first.getText());
-            while (i < inlines.size() && sameFormat(first, inlines.get(i))) {
-                text.append(inlines.get(i++).getText());
-            }
-            merged.add(Inline.builder(text.toString())
-                    .bold(first.isBold()).italic(first.isItalic()).underline(first.isUnderline())
-                    .strikethrough(first.isStrikethrough()).code(first.isCode()).url(first.getUrl()).build());
-        }
-        return merged;
-    }
-
-    private boolean sameFormat(Inline a, Inline b) {
-        return a.isBold() == b.isBold()
-                && a.isItalic() == b.isItalic()
-                && a.isUnderline() == b.isUnderline()
-                && a.isStrikethrough() == b.isStrikethrough()
-                && a.isCode() == b.isCode()
-                && java.util.Objects.equals(a.getUrl(), b.getUrl());
-    }
 
     /** Per-call index; malformed/overlapping inputs retain the public API's original lookup semantics. */
     private static final class Source {
         private final Document document;
         private final boolean indexed;
+        private int current;
         Source(Document document) {
             this.document = document;
             long end = -1;
@@ -468,13 +447,18 @@ public class MarkdownWriter {
         DecorationModel at(int position) {
             List<DecorationModel> runs = document.getDecorations();
             if (indexed) {
+                if (current < runs.size() && position >= runs.get(current).getStart()) {
+                    if (current + 1 == runs.size() || position < runs.get(current + 1).getStart()) return runs.get(current);
+                    if (current + 2 == runs.size() || position < runs.get(current + 2).getStart()) return runs.get(++current);
+                }
                 int lo = 0, hi = runs.size();
                 while (lo < hi) {
                     int mid = (lo + hi) >>> 1;
                     if (runs.get(mid).getStart() <= position) lo = mid + 1;
                     else hi = mid;
                 }
-                return lo == 0 ? null : runs.get(lo - 1);
+                current = Math.max(0, lo - 1);
+                return lo == 0 ? null : runs.get(current);
             }
             DecorationModel fallback = null;
             for (DecorationModel dm : runs) {
@@ -488,36 +472,13 @@ public class MarkdownWriter {
 
     // ---------- Document-Zugriffshilfen ----------
 
-    private List<int[]> splitParagraphs(String text) {
-        List<int[]> paragraphs = new ArrayList<>();
-        int start = 0;
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) == '\n') {
-                paragraphs.add(new int[]{start, i});
-                start = i + 1;
-            }
-        }
-        paragraphs.add(new int[]{start, text.length()});
-        return paragraphs;
-    }
-
     private DecorationModel decorationModelAt(Source document, int position) {
         return document.at(position);
-    }
-
-    private com.gluonhq.richtextarea.model.Decoration decorationAt(Source document, int position) {
-        DecorationModel dm = decorationModelAt(document, position);
-        return dm != null ? dm.getDecoration() : null;
     }
 
     private TextDecoration textDecorationAt(Source document, int position) {
         DecorationModel dm = decorationModelAt(document, position);
         return dm != null && dm.getDecoration() instanceof TextDecoration td ? td : null;
-    }
-
-    private ParagraphDecoration paragraphDecorationAt(Source document, int position) {
-        DecorationModel dm = decorationModelAt(document, position);
-        return dm != null ? dm.getParagraphDecoration() : null;
     }
 
     private String stripZeroWidth(String text) {
@@ -654,8 +615,8 @@ public class MarkdownWriter {
         if (!inlines.isEmpty()) {
             var first = inlines.getFirst();
             String text = first.getText();
-            var marker = TASK_MARKER.matcher(text);
-            if (!first.isCode() && first.getUrl() == null && !first.isBold() && !first.isItalic()
+            var marker = text.indexOf('[') < 0 ? null : TASK_MARKER.matcher(text);
+            if (marker != null && !first.isCode() && first.getUrl() == null && !first.isBold() && !first.isItalic()
                     && !first.isUnderline() && !first.isStrikethrough() && marker.find()) {
                 sb.append(text, 0, marker.end());
                 var suffix = new java.util.ArrayList<>(inlines);
@@ -874,22 +835,26 @@ public class MarkdownWriter {
 
     /** Literal text must not acquire Markdown formatting after save/reload. */
     private String escape(String text, boolean lineStart) {
-        StringBuilder escaped = new StringBuilder(text.length());
+        StringBuilder escaped = null;
+        int copied = 0;
         for (int i = 0; i < text.length(); i++) {
             char value = text.charAt(i);
             boolean isolatedMarker = "*_~".indexOf(value) >= 0 && i > 0 && i + 1 < text.length()
                     && Character.isWhitespace(text.charAt(i - 1)) && Character.isWhitespace(text.charAt(i + 1));
             // Literal URLs must not acquire GFM autolink decoration on reload.
             // Escaping the colon is standard Markdown and keeps the displayed text identical.
-            int protocolStart = i >= 5 && text.regionMatches(i - 5, "https", 0, 5) ? i - 5
+            int protocolStart = value != ':' ? -1 : i >= 5 && text.regionMatches(i - 5, "https", 0, 5) ? i - 5
                     : i >= 4 && text.regionMatches(i - 4, "http", 0, 4) ? i - 4 : -1;
             boolean literalUrlColon = value == ':' && i + 2 < text.length()
                     && text.charAt(i + 1) == '/' && text.charAt(i + 2) == '/' && protocolStart >= 0
                     && (protocolStart == 0 || !Character.isLetterOrDigit(text.charAt(protocolStart - 1)));
-            if ("\\`*_[]~!<".indexOf(value) >= 0 && !isolatedMarker || literalUrlColon) escaped.append('\\');
-            escaped.append(value);
+            if ("\\`*_[]~!<".indexOf(value) >= 0 && !isolatedMarker || literalUrlColon) {
+                if (escaped == null) escaped = new StringBuilder(text.length() + 8);
+                escaped.append(text, copied, i).append('\\');
+                copied = i;
+            }
         }
-        String result = escaped.toString();
+        String result = escaped == null ? text : escaped.append(text, copied, text.length()).toString();
         return lineStart && !result.isEmpty() ? escapeLineStart(result) : result;
     }
 
@@ -900,8 +865,8 @@ public class MarkdownWriter {
             return "\\" + text;
         }
         // "1. " oder "1) " am Zeilenanfang
-        java.util.regex.Matcher matcher =
-                java.util.regex.Pattern.compile("^(\\d+)([.)])").matcher(text);
+        if (first < '0' || first > '9') return text;
+        var matcher = NUMBERED_PREFIX.matcher(text);
         if (matcher.find()) {
             return matcher.group(1) + "\\" + matcher.group(2) + text.substring(matcher.end());
         }

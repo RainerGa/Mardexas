@@ -103,6 +103,131 @@ class DesktopPluginTrustTest {
         assertEquals(Set.of("test.plugin"), trust.load().grantedIds());
     }
 
+    @Test void personalNetworkApprovalCannotOverrideCentralEndpointPolicy() throws Exception {
+        var fixture = new TestPackages(Set.of("commands"));
+        var central = new PluginPolicy(Map.of("test", fixture.key.getPublic()), Set.of("test.plugin"),
+                Set.of(), Set.of("net.http.async"));
+        var source = new AtomicReference<PluginPolicyFiles.DesktopPolicy>();
+        var trust = new DesktopPluginTrust(temporary.resolve("profile"), source::get);
+        byte[] archive = fixture.archive("""
+                {"id":"test.plugin","version":"2","apiVersion":2,"minimumApiRevision":5,
+                 "publisher":"test","entryPoint":"example.Tools","permissions":["net.http.async"]}
+                """.getBytes(StandardCharsets.UTF_8));
+        trust.approve(archive, fixture.key.getPublic(), Set.of());
+        var store = new PluginStore(temporary.resolve("packages"));
+        store.install(archive, "test.plugin", trust.load().policy("test.plugin"));
+        try (var registry = new PluginRegistry(store, trust,
+                _ -> { throw new AssertionError("No plugin should start"); }, _ -> { }, Duration.ofSeconds(2))) {
+            String endpoint = "https://example.org/api";
+            assertTrue(registry.httpEndpointConfiguration("test.plugin").isEmpty());
+            registry.configureHttpEndpoint("test.plugin", endpoint, "test-secret");
+            try (var reopened = new PluginRegistry(new PluginStore(temporary.resolve("packages")), trust,
+                    _ -> { throw new AssertionError("No plugin should start"); }, _ -> { }, Duration.ofSeconds(2))) {
+                assertEquals(new PluginRegistry.HttpEndpointConfiguration(endpoint, true),
+                        reopened.httpEndpointConfiguration("test.plugin").orElseThrow());
+            }
+            assertEquals(new PluginRegistry.HttpEndpointConfiguration(endpoint, true),
+                    registry.httpEndpointConfiguration("test.plugin").orElseThrow());
+            registry.configureHttpEndpoint("test.plugin", endpoint, "", true);
+            assertTrue(registry.httpEndpointConfiguration("test.plugin").orElseThrow().credentialConfigured());
+            assertThrows(IllegalStateException.class, () -> registry.configureHttpEndpoint(
+                    "test.plugin", "https://other.example.org/api", "", true));
+            assertEquals(endpoint, registry.httpEndpointConfiguration("test.plugin").orElseThrow().url());
+            registry.configureHttpEndpoint("test.plugin", endpoint, "");
+            assertFalse(registry.httpEndpointConfiguration("test.plugin").orElseThrow().credentialConfigured());
+            registry.clearHttpEndpoint("test.plugin");
+            assertTrue(registry.httpEndpointConfiguration("test.plugin").isEmpty());
+            assertThrows(IllegalArgumentException.class,
+                    () -> registry.configureHttpEndpoint("test.plugin", "http://example.org/api", ""));
+            assertDoesNotThrow(() -> registry.configureHttpEndpoint("test.plugin", "http://192.168.10.10:1234/v1/completions", ""));
+            assertThrows(IllegalArgumentException.class, () -> registry.configureHttpEndpoint("test.plugin", "http://192.168.10.10/api", "secret"));
+            assertThrows(IllegalArgumentException.class, () -> registry.configureHttpEndpoint("test.plugin", "http://172.32.0.1/api", ""));
+            var approved = new de.richmarkdown.plugins.PluginServicePolicy.Endpoint("http://192.168.10.10:1234", "/v1/completions");
+            source.set(new PluginPolicyFiles.DesktopPolicy(central.withExternalServices(Map.of("test.plugin", Set.of(approved))), true));
+            assertEquals(Set.of(approved), registry.refreshDesktopTrust().httpEndpoints("test.plugin"));
+            assertEquals(approved.origin() + approved.path(), registry.httpEndpointConfiguration("test.plugin").orElseThrow().url());
+            String allowedUrl = approved.origin() + approved.path();
+            registry.configureHttpEndpoint("test.plugin", allowedUrl, "");
+            assertEquals(allowedUrl, registry.httpEndpointConfiguration("test.plugin").orElseThrow().url());
+            source.set(new PluginPolicyFiles.DesktopPolicy(central.withExternalServices(Map.of()), true));
+            assertThrows(SecurityException.class, () -> registry.configureHttpEndpoint("test.plugin", "http://192.168.10.10/api", ""));
+            assertTrue(registry.httpEndpointConfiguration("test.plugin").isEmpty());
+            assertThrows(SecurityException.class, () -> registry.configureHttpEndpoint("test.plugin", endpoint, ""));
+            source.set(null);
+            assertDoesNotThrow(() -> registry.configureHttpEndpoint("test.plugin", endpoint, ""));
+            trust.revoke("test.plugin");
+            assertThrows(SecurityException.class, () -> registry.configureHttpEndpoint("test.plugin", endpoint, ""));
+        }
+    }
+
+    @Test void signedServiceParameterPersistsAndResetIsSharedAcrossRegistries() throws Exception {
+        var fixture = new TestPackages(Set.of("commands"));
+        var trust = new DesktopPluginTrust(temporary.resolve("profile"), () -> null);
+        byte[] archive = fixture.archive("""
+                {"id":"test.plugin","version":"2","apiVersion":2,"minimumApiRevision":7,
+                 "publisher":"test","entryPoint":"example.Tools","permissions":["net.http.async"],
+                 "networkConfiguration":{"title":"Service settings","endpointExample":"https://example.org/api",
+                 "parameterLabel":"Service ID","parameterExample":"example-service"}}
+                """.getBytes(StandardCharsets.UTF_8));
+        trust.approve(archive, fixture.key.getPublic(), Set.of());
+        var directory = temporary.resolve("packages");
+        var store = new PluginStore(directory);
+        store.install(archive, "test.plugin", trust.load().policy("test.plugin"));
+        try (var first = new PluginRegistry(store, trust, _ -> { throw new AssertionError(); }, _ -> { }, Duration.ofSeconds(2))) {
+            assertThrows(IllegalArgumentException.class, () -> first.configureHttpEndpoint("test.plugin", "https://example.org/api", ""));
+            first.configureHttpEndpoint("test.plugin", "https://example.org/api", "token", false, "example-service");
+            try (var reopened = new PluginRegistry(new PluginStore(directory), trust,
+                    _ -> { throw new AssertionError(); }, _ -> { }, Duration.ofSeconds(2))) {
+                assertEquals(new PluginRegistry.HttpEndpointConfiguration("https://example.org/api", true, "example-service"),
+                        reopened.httpEndpointConfiguration("test.plugin").orElseThrow());
+                first.configureHttpEndpoint("test.plugin", "https://example.org/api", "", true, "other-service");
+                reopened.refreshDesktopTrust();
+                assertEquals("other-service", reopened.httpEndpointConfiguration("test.plugin").orElseThrow().parameter());
+                assertTrue(reopened.httpEndpointConfiguration("test.plugin").orElseThrow().credentialConfigured());
+                reopened.configureNamedNetworkProfile("test.plugin", null, "Remote", "https://example.org/other", "", false, "remote-model");
+                assertEquals(Set.of("Default", "Remote"), reopened.networkProfiles("test.plugin").keySet());
+                reopened.activateNetworkProfile("test.plugin", "Default");
+                assertEquals("other-service", reopened.httpEndpointConfiguration("test.plugin").orElseThrow().parameter());
+                assertTrue(reopened.httpEndpointConfiguration("test.plugin").orElseThrow().credentialConfigured());
+                reopened.removeNetworkProfile("test.plugin", "Remote");
+                assertEquals(Set.of("Default"), reopened.networkProfiles("test.plugin").keySet());
+                reopened.clearHttpEndpoint("test.plugin");
+                first.refreshDesktopTrust();
+                assertTrue(first.httpEndpointConfiguration("test.plugin").isEmpty());
+            }
+        }
+        try (var reopened = new PluginRegistry(new PluginStore(directory), trust,
+                _ -> { throw new AssertionError(); }, _ -> { }, Duration.ofSeconds(2))) {
+            assertTrue(reopened.httpEndpointConfiguration("test.plugin").isEmpty());
+        }
+    }
+
+    @Test void replacementSigningKeyCannotReuseNetworkProfile() throws Exception {
+        var fixture = new TestPackages(Set.of("commands"));
+        var trust = new DesktopPluginTrust(temporary.resolve("profile"), () -> null);
+        byte[] manifest = """
+                {"id":"test.plugin","version":"2","apiVersion":2,"minimumApiRevision":5,
+                 "publisher":"test","entryPoint":"example.Tools","permissions":["net.http.async"]}
+                """.getBytes(StandardCharsets.UTF_8);
+        var directory = temporary.resolve("packages");
+        var store = new PluginStore(directory);
+        byte[] original = fixture.archive(manifest);
+        trust.approve(original, fixture.key.getPublic(), Set.of());
+        store.install(original, "test.plugin", trust.load().policy("test.plugin"));
+        try (var registry = new PluginRegistry(store, trust,
+                _ -> { throw new AssertionError(); }, _ -> { }, Duration.ofSeconds(2))) {
+            registry.configureHttpEndpoint("test.plugin", "https://example.org/api", "old-token");
+        }
+        var replacement = new TestPackages(Set.of("commands"));
+        byte[] updated = replacement.archive(manifest);
+        trust.approve(updated, replacement.key.getPublic(), Set.of());
+        store.install(updated, "test.plugin", trust.load().policy("test.plugin"));
+        try (var reopened = new PluginRegistry(new PluginStore(directory), trust,
+                _ -> { throw new AssertionError(); }, _ -> { }, Duration.ofSeconds(2))) {
+            assertTrue(reopened.httpEndpointConfiguration("test.plugin").isEmpty());
+        }
+    }
+
     @Test void registryRechecksCurrentSourceBeforeInstallStartAndRestartAndRevokesOnChanges() throws Exception {
         var fixture = new TestPackages(Set.of("document.read", "views"));
         var source = new AtomicReference<PluginPolicyFiles.DesktopPolicy>();

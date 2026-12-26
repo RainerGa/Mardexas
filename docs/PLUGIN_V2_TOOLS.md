@@ -64,6 +64,13 @@ closing the registration detaches these contributions. `forWindow` and the `Edit
 them automatically. Disable, revoke or close removes controls, listeners, command
 registrations, presentation and pending dialogs.
 
+In the editor window and the EditorPane adapter, right-docked plugin views
+are grouped by plugin into labeled tabs. A plugin with several views has a
+single tab. Drag the divider to adjust the sidebar width, or focus it and use
+the left/right arrow keys. The width is saved in the application profile and
+restored on restart. Open editor documents share the preferred width. A temporarily smaller window limits the displayed width
+to leave room for the editor. Bare hosts retain control of their own layout.
+
 ### Live document model
 
 `PluginLiveModel` supplies `readFields`/`editField`, `readLayout`/`editLayout`,
@@ -204,6 +211,16 @@ Schließen der Registrierung entfernt die Beiträge wieder. `forWindow` und `Edi
 Deaktivierung, Widerruf und Schließen entfernen Nodes, Listener, Commands,
 Präsentation und offene Dialoge.
 
+Im Editorfenster und im EditorPane-Adapter werden rechts angedockte
+Plugin-Ansichten in beschrifteten Tabs je Plugin zusammengefasst. Auch bei
+mehreren Ansichten erhält ein Plugin einen Tab. Die Breite des Seitenbereichs
+lässt sich durch Ziehen der Trennleiste oder mit den Pfeiltasten links/rechts
+bei fokussierter Trennleiste einstellen. Die Breite wird im Anwendungsprofil
+gespeichert und beim Neustart wiederhergestellt. Geöffnete Editor-Dokumente teilen
+sich diese bevorzugte Breite. Bei vorübergehend kleineren
+Fenstern wird die dargestellte Breite begrenzt, damit Platz für den Editor
+bleibt. Bare Hosts gestalten ihr Layout weiterhin selbst.
+
 ### Live-Dokumentmodell
 
 `PluginLiveModel` stellt Lesen und Schreiben von Feldern, Layout, Metadaten,
@@ -279,3 +296,59 @@ Bridges und externe Dienste beschreibt [Revision 2](PLUGIN_V2_WORKSPACE_SERVICES
 ## Workspace and services / Workspace und Dienste
 
 API v2 revision 2: [contracts, limits and reference / Verträge, Grenzen und Referenz](PLUGIN_V2_WORKSPACE_SERVICES.md).
+
+
+## Revision 8 / Vertragsrevision 8
+
+The native UI tree adds `FLOW` (wrapping layout), `DETAILS` (collapsible single
+child), `CHAT_MESSAGE` (labelled message with copy action), `COMPOSER` (bounded
+multiline input), `PRIMARY_BUTTON` and `NETWORK_BUTTON` (trusted host network
+configuration, requiring `net.http.async`; optional `primary` styling). A composer may specify the submit
+and cancel control IDs in `options`. Enter submits and Shift+Enter inserts a
+newline; Escape activates the specified cancel control when available. A scroll
+node may specify `end` to initially position the view at its end. These controls
+use the existing data-only tree limits and UI-event contract. Declare signed
+minimum API revision 8 when using them.
+
+Die nativen UI-Bäume unterstützen `FLOW` (umfließendes Layout), `DETAILS`
+(aufklappbarer Einzelinhalt), `CHAT_MESSAGE` (beschriftete Nachricht mit
+Kopierfunktion), `COMPOSER` (begrenzte mehrzeilige Eingabe), `PRIMARY_BUTTON`
+und `NETWORK_BUTTON` (vertrauenswürdiger Host-Netzwerkdialog mit Recht
+`net.http.async`; optionale Hervorhebung mit `primary`). Die ersten beiden `options` des Composers können die
+Kennungen der Sende- und Abbruchschaltflächen angeben. Enter sendet,
+Umschalt+Enter erzeugt einen Zeilenumbruch und Escape löst gegebenenfalls den
+Abbruch aus. Der Wert `end` eines Scroll-Knotens setzt die Anfangsposition ans
+Ende. Die vorhandenen Grenzen und Ereignisverträge gelten weiterhin. Die
+signierte Mindestrevision ist 8.
+
+
+Revision 8 also supports settings fields of type `DATA`. These retain the
+existing settings value limits and optimistic replacement semantics. The plugin
+provides its own presentation; generic host settings forms preserve the stored
+values when saving or resetting visible fields.
+
+Revision 8 unterstützt außerdem Einstellungsfelder vom Typ `DATA`. Die
+vorhandenen Wertgrenzen und die revisionsgebundenen Schreibvorgänge gelten
+weiterhin. Das Plugin stellt eine eigene Bedienoberfläche bereit. Allgemeine
+Host-Einstellungsdialoge erhalten die gespeicherten Werte beim Speichern oder
+Zurücksetzen sichtbarer Felder.
+
+
+## Revision 10 / Vertragsrevision 10
+
+Native plugin UI trees support `HEADING` (title in `label`, supporting text in
+`value`), `ACTION_CARD` (button with title and short description in `value`,
+optional host command icon ID in the first `options` entry, optional composer
+submit ID in the second entry to focus that composer on action), and `CARD_GRID`
+(responsive one- to three-column layout for child controls). Cards use the host
+theme, native keyboard focus, accessible names and existing UI action events.
+Package manifests using these node kinds declare signed minimum revision 10.
+
+Die nativen Plugin-Oberflächen unterstützen `HEADING` (Titel in `label`,
+Begleittext in `value`), `ACTION_CARD` (Schaltfläche mit Titel und kurzer
+Beschreibung in `value`, optionale Host-Symbolkennung im ersten `options`-Eintrag,
+optionale Composer-Sendekennung im zweiten Eintrag für den Eingabefokus)
+und `CARD_GRID` (responsive Anordnung der Kindknoten in einer bis drei Spalten).
+Karten verwenden das Host-Design, nativen Tastaturfokus, zugängliche Namen
+und die bestehenden UI-Ereignisse. Pakete mit diesen Knoten deklarieren die
+signierte Mindestrevision 10.

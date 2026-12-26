@@ -40,4 +40,37 @@ class ParserOptimizationTest {
             assertThrows(java.util.concurrent.CancellationException.class, () -> new MarkdownParser().parse("body"));
         } finally { Thread.interrupted(); }
     }
+
+    @Test void mergingPreservesNeighborsAndDistinctLinkTargets() {
+        var prefix = Inline.builder("a").bold(true).build();
+        var link = Inline.builder("d").url("https://a").build();
+        var other = Inline.builder("e").url("https://b").build();
+        var merged = Inline.mergeAdjacent(java.util.List.of(prefix, Inline.text("b"), Inline.text("c"), link, other));
+        assertEquals(4, merged.size());
+        assertSame(prefix, merged.getFirst());
+        assertEquals("bc", merged.get(1).getText());
+        assertSame(link, merged.get(2));
+        assertSame(other, merged.getLast());
+    }
+
+    @Test void escapingKeepsLiteralSyntaxAcrossMultipleSpecialCharacters() {
+        var writer = new MarkdownWriter();
+        var parser = new MarkdownParser();
+        for (String line : java.util.List.of("1. item", "34) list", "## heading", "a[b] *b* _c_ \\x",
+                "literal https://example.org/a_b and http://test", "normal 🌍")) {
+            String encoded = writer.write(new com.gluonhq.richtextarea.model.Document(line));
+            assertEquals(line, parser.parseInto(encoded).getText());
+        }
+    }
+
+    @Test void paragraphBoundariesPreserveIndentedAndNumberedMarkers() {
+        var parser = new MarkdownParser();
+        for (String line : java.util.List.of("# Title", "  - entry", "\t+ entry", "* entry", "01. item",
+                "9) item", "  101. entry", "  > quote", "___", "* * *", "   ~~~", "```java")) {
+            var only = parser.parse(line).getBlocks().getFirst();
+            var following = parser.parse("intro\n" + line).getBlocks();
+            assertEquals(2, following.size(), line);
+            assertEquals(only.getClass(), following.getLast().getClass(), line);
+        }
+    }
 }

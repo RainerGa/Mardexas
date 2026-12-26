@@ -8,7 +8,7 @@ public record UiNode(String id, Kind kind, String label, String value, boolean e
         boolean required, int min, int max, List<String> options, List<Column> columns,
         List<Row> rows, List<UiNode> children) {
     public enum Kind { VBOX, HBOX, GRID, SCROLL, TABS, LABEL, BADGE, PROGRESS, SEPARATOR, CODE_PREVIEW,
-        TEXT_FIELD, TEXT_AREA, CHECK_BOX, COMBO_BOX, SPIN_INTEGER, BUTTON, LIST_VIEW, TABLE_VIEW, DATE_PICKER }
+        TEXT_FIELD, TEXT_AREA, CHECK_BOX, COMBO_BOX, SPIN_INTEGER, BUTTON, LIST_VIEW, TABLE_VIEW, DATE_PICKER, FLOW, CHAT_MESSAGE, COMPOSER, PRIMARY_BUTTON, NETWORK_BUTTON, DETAILS, HEADING, ACTION_CARD, CARD_GRID }
     public record Column(String id, String label, boolean sortable) {
         public Column { id = V2Checks.id(id); label = V2Checks.text(label, 128); }
     }
@@ -25,9 +25,9 @@ public record UiNode(String id, Kind kind, String label, String value, boolean e
         if (min > max || min < -1_000_000 || max > 1_000_000 || options.size() > 256 || rows.size() > 1024 || columns.size() > 16)
             throw new IllegalArgumentException("UI budget");
         options.forEach(text -> V2Checks.text(text, 1024));
-        if (!Set.of(Kind.VBOX, Kind.HBOX, Kind.GRID, Kind.SCROLL, Kind.TABS).contains(kind) && !children.isEmpty())
+        if (!Set.of(Kind.VBOX, Kind.HBOX, Kind.GRID, Kind.SCROLL, Kind.TABS, Kind.FLOW, Kind.DETAILS, Kind.CARD_GRID).contains(kind) && !children.isEmpty())
             throw new IllegalArgumentException("Leaf with children");
-        if (kind == Kind.SCROLL && children.size() > 1) throw new IllegalArgumentException("Scroll content");
+        if ((kind == Kind.SCROLL || kind == Kind.DETAILS) && children.size() > 1) throw new IllegalArgumentException("Scroll content");
         if (columns.stream().map(Column::id).distinct().count() != columns.size()
                 || rows.stream().map(Row::id).distinct().count() != rows.size()) throw new IllegalArgumentException("Duplicate UI key");
         if (kind == Kind.TABLE_VIEW) {

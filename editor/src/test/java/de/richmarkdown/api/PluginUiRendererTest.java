@@ -20,6 +20,105 @@ class PluginUiRendererTest {
             assertEquals("Name", input.getAccessibleText()); renderer.close(); assertTrue(renderer.values().isEmpty()); assertTrue(events.isEmpty());
         });
     }
+    @Test void buttonActionIncludesLatestInputWithoutDelayedDuplicateEvent() throws Exception {
+        var events = new ArrayList<String>();
+        var renderer = FxTestUtil.callAndWait(() -> {
+            var view = new PluginUiRenderer((id, values) -> events.add(id + ":" + values.get("input")));
+            var field = (TextField) view.render(UiNode.leaf("input", UiNode.Kind.TEXT_FIELD, "Text", ""));
+            var button = (Button) view.render(UiNode.leaf("send", UiNode.Kind.BUTTON, "Send", ""));
+            field.setText("Latest text");
+            button.fire();
+            return view;
+        });
+        try {
+            var elapsed = new java.util.concurrent.CountDownLatch(1);
+            FxTestUtil.runAndWait(() -> {
+                var pause = new javafx.animation.PauseTransition(javafx.util.Duration.millis(250));
+                pause.setOnFinished(_ -> elapsed.countDown());
+                pause.play();
+            });
+            assertTrue(elapsed.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            FxTestUtil.runAndWait(() -> assertEquals(List.of("send:Latest text"), events));
+        } finally {
+            FxTestUtil.runAndWait(renderer::close);
+        }
+    }
+
+    @Test void conversationComposerUsesNativePrimaryActionAndWraps() {
+        FxTestUtil.runAndWait(() -> {
+            var events = new ArrayList<String>();
+            var renderer = new PluginUiRenderer((id, values) -> events.add(id + ":" + values.get("input")));
+            var composer = new UiNode("input", UiNode.Kind.COMPOSER, "Instruction", "", true, true, false,
+                    0, 100, List.of("send", "cancel"), List.of(), List.of(), List.of());
+            var message = new UiNode("message", UiNode.Kind.CHAT_MESSAGE, "Assistant", "**Bold**", true, true, false,
+                    0, 100, List.of("markdown"), List.of(), List.of(), List.of());
+            var root = new UiNode("root", UiNode.Kind.VBOX, "Conversation", "", true, true, false, 0, 100,
+                    List.of(), List.of(), List.of(), List.of(message, composer,
+                    UiNode.leaf("send", UiNode.Kind.PRIMARY_BUTTON, "Send", "")));
+            var view = renderer.tool(new UiView("document", "conversation", "Conversation", UiView.Dock.RIGHT, true,
+                    root, List.of(), List.of()));
+            var area = (TextArea)view.lookup("#plugin-ui-input");
+            var button = (Button)view.lookup("#plugin-ui-send");
+            assertTrue(area.isWrapText());
+            assertTrue(button.isDisabled());
+            area.setText("Latest");
+            assertFalse(button.isDisabled());
+            button.fire();
+            assertEquals(List.of("send:Latest"), events);
+            assertFalse(view.lookupAll(".plugin-message-bold").isEmpty());
+            renderer.close();
+        });
+    }
+
+    @Test void actionCardsReflowAndRetainNativeButtonActions() {
+        FxTestUtil.runAndWait(() -> {
+            var events = new ArrayList<String>();
+            var renderer = new PluginUiRenderer((id, values) -> events.add(id));
+            var cards = List.of(
+                    new UiNode("improve", UiNode.Kind.ACTION_CARD, "Text verbessern", "Klarer, präziser und stilistisch stimmig.",
+                            true, true, false, 0, 100, List.of("menu.writingAssist", "send"), List.of(), List.of(), List.of()),
+                    UiNode.leaf("structure", UiNode.Kind.ACTION_CARD, "Dokumentstruktur prüfen", "Gliederung, Logik und Leserführung analysieren."),
+                    UiNode.leaf("shorten", UiNode.Kind.ACTION_CARD, "Kürzer formulieren", "Auf das Wesentliche konzentrieren."));
+            var grid = (javafx.scene.layout.GridPane) renderer.render(new UiNode("cards", UiNode.Kind.CARD_GRID, "", "",
+                    true, true, false, 0, 100, List.of(), List.of(), List.of(), cards));
+            var composer = (TextArea) renderer.render(new UiNode("input", UiNode.Kind.COMPOSER, "Instruction", "",
+                    true, true, false, 0, 100, List.of("send"), List.of(), List.of(), List.of()));
+            var root = new VBox(8, renderer.render(UiNode.leaf("welcome", UiNode.Kind.HEADING, "Wie kann ich Ihnen helfen?",
+                    "Wählen Sie eine Schnellaktion.")), grid, composer);
+            var scene = new javafx.scene.Scene(root, 320, 500);
+            scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/de/richmarkdown/ui/app.css")).toExternalForm());
+            var stage = new javafx.stage.Stage();
+            stage.setScene(scene);
+            try {
+                stage.show();
+                root.applyCss();
+                root.layout();
+                var first = (Button) grid.getChildren().get(0);
+                var second = (Button) grid.getChildren().get(1);
+                assertEquals(1, grid.getColumnConstraints().size());
+                assertTrue(second.getLayoutY() > first.getLayoutY());
+                assertTrue(first.getWidth() <= grid.getWidth());
+                assertTrue(first.getAccessibleText().contains("Klarer"));
+                assertTrue(first.isFocusTraversable());
+                first.fire();
+                assertEquals(List.of("improve"), events);
+                assertSame(composer, scene.getFocusOwner());
+                var state = PluginUiRenderer.ViewState.capture(root);
+                composer.setText("Editable prompt");
+                state.restore(root);
+                assertEquals(composer.getLength(), composer.getCaretPosition());
+                grid.resize(740, 400);
+                grid.layout();
+                assertEquals(3, grid.getColumnConstraints().size());
+                assertEquals(first.getLayoutY(), second.getLayoutY(), .5);
+                assertTrue(second.getLayoutX() > first.getLayoutX());
+            } finally {
+                stage.close();
+                renderer.close();
+            }
+        });
+    }
+
     @Test void dateSelectionSendsIsoValuesOnlyWhileTheViewIsActive() {
         FxTestUtil.runAndWait(() -> {
             var events = new ArrayList<String>();

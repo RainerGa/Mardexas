@@ -49,6 +49,25 @@ final class PluginWire {
         return object;
     }
 
+    static final int MAX_ACTIVATION_DIAGNOSTIC = 65536;
+
+    static boolean activationMethod(String method) {
+        return Set.of("activate", "file.formats", "renderers").contains(method);
+    }
+
+    static JsonObject activationFailure(long id, Throwable failure) {
+        var result = failure(id);
+        var text = new java.io.StringWriter();
+        failure.printStackTrace(new java.io.PrintWriter(text));
+        String diagnostic = text.toString();
+        if (diagnostic.length() > MAX_ACTIVATION_DIAGNOSTIC) {
+            String suffix = "\n[Diagnostic truncated]";
+            diagnostic = diagnostic.substring(0, MAX_ACTIVATION_DIAGNOSTIC - suffix.length()) + suffix;
+        }
+        result.addProperty("diagnostic", diagnostic);
+        return result;
+    }
+
     static void fields(JsonObject object, String... fields) throws IOException {
         if (!object.keySet().equals(Set.of(fields))) throw new IOException("Invalid protocol fields");
     }

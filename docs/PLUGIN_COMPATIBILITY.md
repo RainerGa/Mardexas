@@ -2,7 +2,7 @@
 
 ## API v2 foundation / API-v2-Fundament
 
-**English.** The host accepts major 1, revisions 1–10, and major 2, revisions 1–2.
+**English.** The host accepts major 1, revisions 1–10, and major 2, revisions 1–6.
 `PluginApi.VERSION = 1` and `REVISION = 10` retain their v1 meaning;
 `SUPPORTED_VERSIONS` and `V2_REVISION` describe the second contract independently.
 A v2 entry point implements `PluginV2.activate(PluginContextV2, HostCapabilities)`.
@@ -38,7 +38,7 @@ separate v2 record-pattern baseline and sandbox fixture supplement the unchanged
 v1 API descriptor fixture. Negative tests use major 3 as the unknown future major.
 
 **Deutsch.** Der Host akzeptiert Major 1 mit Revisionen 1–10 sowie Major 2 mit
-Revisionen 1–2. `PluginApi.VERSION = 1` und `REVISION = 10` behalten ihre v1-Bedeutung;
+Revisionen 1–6. `PluginApi.VERSION = 1` und `REVISION = 10` behalten ihre v1-Bedeutung;
 `SUPPORTED_VERSIONS` und `V2_REVISION` beschreiben den zweiten Vertrag getrennt.
 Ein v2-Einstiegspunkt implementiert
 `PluginV2.activate(PluginContextV2, HostCapabilities)`. Der Handshake enthält die
@@ -77,6 +77,76 @@ Die [v2-Editorwerkzeuge](PLUGIN_V2_TOOLS.md) ergänzen Darstellung, UI, Live-Mod
 und Kontext-Hooks. Revision 2 ergänzt [Workspace, reichhaltige Renderer und Broker-Dienste](PLUGIN_V2_WORKSPACE_SERVICES.md). Parallele Broker-Lanes bleiben geplant. Eine separate v2-Record-Baseline und Sandbox-Fixture ergänzen die
 unveränderte v1-Deskriptor-Fixture. Negative Tests verwenden Major 3 als unbekannte
 Zukunftsversion.
+
+## V2 revisions 5 and 6 / V2-Revisionen 5 und 6
+
+**English.** Revision 5 adds revision-bound workspace automation, guarded
+multi-document changes and asynchronous, host-configured HTTP requests. Revision
+6 adds native document inspection and typed edits to the same workspace service.
+Declare API major 2 and signed `minimumApiRevision` 5 or 6 according to the
+service used. Existing callbacks and contracts remain available. The new
+workspace request and result records use explicit wire encoding. The existing
+API baselines remain unchanged. The service-specific grants and restrictions are
+described in [workspace services](PLUGIN_V2_WORKSPACE_SERVICES.md#revision-5--vertragsrevision-5).
+
+**Deutsch.** Revision 5 ergänzt revisionsgebundene Workspace-Automation,
+abgesicherte dokumentübergreifende Änderungen und asynchrone, im Host
+konfigurierte HTTP-Anfragen. Revision 6 erweitert denselben Workspace-Dienst
+um native Dokumentinspektion und typisierte Änderungen. API-Major 2 und die
+signierte `minimumApiRevision` 5 oder 6 entsprechend dem genutzten Dienst angeben.
+Bestehende Callbacks und Verträge bleiben verfügbar. Die neuen Workspace-Request-
+und Result-Records verwenden eine explizite Wire-Kodierung. Die bestehenden
+API-Baselines bleiben unverändert. Berechtigungen und Grenzen stehen bei den
+[Workspace-Diensten](PLUGIN_V2_WORKSPACE_SERVICES.md#revision-5--vertragsrevision-5).
+
+## V2 revision 7 / V2-Revision 7
+
+Revision 7 adds optional signed network dialog metadata and a document-scoped,
+nonsecret service parameter read through `PluginExternalServices.httpConfiguration`.
+The original metadata and verified-package record patterns remain compatible.
+See [workspace services](PLUGIN_V2_WORKSPACE_SERVICES.md#revision-7--vertragsrevision-7).
+
+Revision 7 ergänzt optionale signierte Metadaten für den Netzwerkdialog und das
+dokumentgebundene Lesen eines nicht vertraulichen Dienstparameters mittels
+`PluginExternalServices.httpConfiguration`. Die bisherigen Record-Formen
+bleiben kompatibel. Siehe [Workspace-Dienste](PLUGIN_V2_WORKSPACE_SERVICES.md#revision-7--vertragsrevision-7).
+
+## V2 revision 8 / V2-Revision 8
+
+Revision 8 adds native wrapping layouts, message and composer controls,
+trusted network configuration access and a non-committing workspace change preview.
+Packages using these capabilities declare signed minimum revision 8.
+See [tools](PLUGIN_V2_TOOLS.md) and [workspace services](PLUGIN_V2_WORKSPACE_SERVICES.md).
+
+Revision 8 ergänzt umfließende native Layouts, Nachrichten- und Eingabe-Steuerelemente,
+Zugriff auf den vertrauenswürdigen Netzwerkdialog und eine vorbereitende
+Workspace-Änderungsvorschau. Pakete geben dafür die signierte Mindestrevision 8 an.
+Siehe [Werkzeuge](PLUGIN_V2_TOOLS.md) und [Workspace-Dienste](PLUGIN_V2_WORKSPACE_SERVICES.md).
+
+## V2 revision 9 / V2-Revision 9
+
+
+Revision 9 adds configuration-bound asynchronous HTTP requests. Plugins can guard
+against configuration changes by submitting the opaque generation
+returned from `httpConfigurationDetails` with `submitConfiguredHttp`. Existing
+HTTP signatures and wire operations remain compatible. Packages depending on
+the new methods declare signed minimum revision 9.
+
+Revision 9 ergänzt konfigurationsgebundene asynchrone HTTP-Anfragen. Plugins können
+mit `httpConfigurationDetails` die Konfigurationskennung der freigegebenen Konfiguration
+abrufen und bei `submitConfiguredHttp` übergeben. Die vorhandenen HTTP-Signaturen
+und Wire-Operationen bleiben kompatibel. Pakete mit Abhängigkeit von den neuen
+Methoden deklarieren die signierte Mindestrevision 9.
+
+## V2 revision 10 / V2-Revision 10
+
+Revision 10 adds native responsive action cards and section headings.
+Packages using these node kinds declare signed minimum revision 10.
+See [tools](PLUGIN_V2_TOOLS.md#revision-10--vertragsrevision-10).
+
+Revision 10 ergänzt native responsive Aktionskarten und Abschnittsüberschriften.
+Pakete mit diesen Knoten deklarieren die signierte Mindestrevision 10.
+Siehe [Werkzeuge](PLUGIN_V2_TOOLS.md#revision-10--vertragsrevision-10).
 
 ## English
 

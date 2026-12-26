@@ -544,3 +544,81 @@
 .rme-toolbar-button:hover .rme-command-icon-filled,
 .rme-toolbar-button:selected .rme-command-icon-filled { -fx-fill: -rme-icon-color; -fx-stroke: transparent; }
 .context-menu .menu-item:focused { -rme-icon-color: white; }
+
+/* Plugin sidebar */
+.rme-plugin-divider {
+    -fx-background-color: -fx-box-border, -fx-background;
+    -fx-background-insets: 0, 0 1 0 1;
+}
+.rme-plugin-divider:hover, .rme-plugin-divider:focused {
+    -fx-background-color: -fx-accent;
+}
+.rme-plugin-scroll {
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+.rme-plugin-scroll > .viewport {
+    -fx-background-color: -fx-background;
+}
+
+/* Native plugin conversation and primary actions. */
+.plugin-chat-message {
+    -fx-background-color: -fx-control-inner-background;
+    -fx-background-radius: 6;
+    -fx-padding: 10;
+}
+.plugin-message-author {
+    -fx-font-weight: bold;
+    -fx-opacity: 0.85;
+}
+.plugin-primary-action {
+    -fx-background-color: -fx-accent;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+}
+.plugin-primary-action:disabled {
+    -fx-opacity: 0.55;
+}
+
+.plugin-message-outgoing {
+    -fx-background-color: derive(-fx-accent, 80%);
+    -fx-border-color: -fx-accent;
+    -fx-border-radius: 6;
+}
+.plugin-message-outgoing .label { -fx-text-fill: #202020; }
+.plugin-message-before { -fx-border-color: #b85b5b; -fx-border-radius: 6; }
+.plugin-message-after { -fx-border-color: #46835a; -fx-border-radius: 6; }
+.plugin-message-text { -fx-fill: -fx-text-background-color; }
+.plugin-message-bold, .plugin-message-heading .text { -fx-font-weight: bold; }
+.plugin-message-italic { -fx-font-style: italic; }
+.plugin-message-code { -fx-font-family: monospace; }
+.plugin-message-quote { -fx-border-color: transparent transparent transparent -fx-accent; -fx-padding: 0 0 0 8; }
+
+
+/* Responsive action cards use the active JavaFX theme and native button focus. */
+.plugin-section-heading { -fx-padding: 12 4 8 4; }
+.plugin-section-title { -fx-font-size: 1.45em; -fx-font-weight: bold; }
+.plugin-section-description, .plugin-card-description { -fx-text-fill: -fx-text-background-color; -fx-opacity: 0.79; }
+.plugin-action-card {
+    -fx-background-color: -fx-control-inner-background;
+    -fx-background-insets: 0;
+    -fx-background-radius: 9;
+    -fx-border-color: -fx-box-border;
+    -fx-border-radius: 9;
+    -fx-padding: 13;
+    -fx-min-height: 82;
+    -fx-cursor: hand;
+    -rme-icon-color: -fx-accent;
+}
+.plugin-action-card:hover {
+    -fx-background-color: derive(-fx-control-inner-background, -5%);
+    -fx-border-color: -fx-accent;
+}
+.plugin-action-card:focused {
+    -fx-border-color: -fx-focus-color;
+    -fx-border-width: 2;
+    -fx-padding: 12;
+}
+.plugin-action-card:pressed { -fx-background-color: derive(-fx-control-inner-background, -12%); }
+.plugin-card-title { -fx-font-weight: bold; -fx-text-fill: -fx-text-background-color; }
+.plugin-card-description { -fx-font-size: 0.93em; }

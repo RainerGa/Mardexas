@@ -652,6 +652,46 @@ class FindReplaceEngineTest {
     }
 
     @Test
+    void indexedMatchSelectionIncludesPartialEmojiAndPreservesAdjacentBoundaries() {
+        setText("a😀b😀c");
+        FxTestUtil.runAndWait(() -> {
+            int[] revealed = {-1};
+            engine.setRevealHandler(position -> revealed[0] = position);
+            for (int[] range : new int[][] {
+                    {-5, 1, 0, 1}, {1, 2, 1, 2}, {2, 3, 1, 2}, {3, 4, 2, 3},
+                    {2, 5, 1, 4}, {6, 7, 4, 5}, {0, Integer.MAX_VALUE, 0, 5}}) {
+                engine.selectMatch(new FindReplaceEngine.Match(range[0], range[1]), false);
+                assertEquals(range[2], engine.getSelection().getStart());
+                assertEquals(range[3], engine.getSelection().getEnd());
+                assertEquals(range[3], revealed[0]);
+            }
+        });
+    }
+
+    @Test
+    void repeatedSearchTracksSameLengthReplacementsAndUndoRedo() {
+        setText("one two");
+        FxTestUtil.runAndWait(() -> {
+            assertEquals(1, engine.findAll("one", opts()).size());
+            assertEquals(1, engine.applyPreview(engine.getText(), engine.previewReplacements("one", "two", opts())));
+        });
+        flush();
+        assertEquals(2, FxTestUtil.callAndWait(() -> engine.findAll("two", opts()).size()));
+        FxTestUtil.runAndWait(() -> rta.getActionFactory().undo().execute(new ActionEvent()));
+        flush();
+        assertEquals(1, FxTestUtil.callAndWait(() -> engine.findAll("one", opts()).size()));
+        FxTestUtil.runAndWait(() -> rta.getActionFactory().redo().execute(new ActionEvent()));
+        flush();
+        assertEquals(2, FxTestUtil.callAndWait(() -> engine.findAll("two", opts()).size()));
+        FxTestUtil.runAndWait(() -> {
+            engine.selectMatch(engine.findAll("two", opts()).getFirst());
+            assertNotNull(engine.replaceSelection("two", "one", opts()));
+        });
+        flush();
+        assertEquals(1, FxTestUtil.callAndWait(() -> engine.findAll("one", opts()).size()));
+    }
+
+    @Test
     void previewRegexExpansionAndEmojiOffsetsAreCorrect() {
         setText("😀 **one1** one2");
         FxTestUtil.runAndWait(() -> {

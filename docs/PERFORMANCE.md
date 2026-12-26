@@ -1,5 +1,7 @@
 # Performance: Messverfahren, Befunde und Refactoring
 
+Siehe auch [Abnahmekriterien und gepaarte Messungen](PERFORMANCE-CHECKS.md).
+
 Stand: 7. November 2026. JavaFX-Desktopeditor, kein Browser/DOM. Die folgenden
 Benchmarks sind ausführbare JUnit-Integrationstests mit den vorhandenen
 JavaFX-/Monocle-Abhängigkeiten. Sie benötigen keine neue Benchmark-Laufzeit.

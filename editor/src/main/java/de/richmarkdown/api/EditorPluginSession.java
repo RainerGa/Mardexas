@@ -23,6 +23,31 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
             runnable -> { var thread = new Thread(runnable, "plugin-edit-preparation"); thread.setDaemon(true); return thread; });
     static { PREPARATION.allowCoreThreadTimeOut(true); }
     private de.richmarkdown.ui.EditorWindow workspaceWindow;
+    private final WorkspaceAutomationSession automation = new WorkspaceAutomationSession();
+    @Override public CompletionStage<de.richmarkdown.plugins.WorkspaceAutomation.Result> automateWorkspace(
+            de.richmarkdown.plugins.WorkspaceAutomation.Request request) {
+        Runnable authorizeRequest = () -> request.requiredPermissions().forEach(permission -> authorize(request.documentId(), permission));
+        if (request.operation() == de.richmarkdown.plugins.WorkspaceAutomation.Operation.APPLY
+                || request.operation() == de.richmarkdown.plugins.WorkspaceAutomation.Operation.PREVIEW) {
+            if (revoked.get() || !admission.tryAcquire()) return CompletableFuture.failedFuture(
+                    new IllegalStateException("Editor registration closed or busy"));
+            return releaseAfter(dispatchFx(() -> {
+                authorizeRequest.run();
+                return automation.capture(workspaceWindow, request);
+            }).thenCompose(captured -> CompletableFuture.supplyAsync(
+                    () -> WorkspaceAutomationSession.prepare(captured, permissions, pluginId), PREPARATION))
+                    .thenCompose(prepared -> dispatchFx(() -> {
+                        authorizeRequest.run();
+                        return request.operation() == de.richmarkdown.plugins.WorkspaceAutomation.Operation.PREVIEW
+                                ? automation.preview(workspaceWindow, request, prepared)
+                                : automation.apply(workspaceWindow, request, prepared);
+                    })));
+        }
+        return onFx(() -> {
+            authorizeRequest.run();
+            return automation.execute(workspaceWindow, request, pluginId, authorizeRequest);
+        });
+    }
     private volatile java.util.Map<String,java.nio.file.Path> workspaceRoots = java.util.Map.of();
     private final java.util.Map<de.richmarkdown.ui.EditorWindow,String> workspaceIds = new java.util.IdentityHashMap<>();
     synchronized void setWorkspace(de.richmarkdown.ui.EditorWindow window, java.util.Map<String,java.nio.file.Path> roots) {
@@ -974,70 +999,20 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
                 new de.richmarkdown.plugins.DocumentModelV2.Annotation(a.id(), a.start(), a.end(), a.kind(), a.text(), a.tags())).toList());
     }
     @Override public CompletionStage<Long> editLayout(de.richmarkdown.plugins.DocumentModelV2.LayoutEdit edit) {
-        return writeLive(edit.query(), "document.layout", source -> new Document(source.getText(), source.getDecorations(), source.getCaretPosition(),
-                PluginLiveDocuments.page(edit.layout()), PluginLiveDocuments.headers(edit.layout()), source.getAttributes()));
+        return writeLive(edit.query(), "document.layout", source -> PluginLiveDocuments.layout(source, edit));
     }
     @Override public CompletionStage<Long> editMetadata(de.richmarkdown.plugins.DocumentModelV2.MetadataEdit edit) {
-        return writeLive(edit.query(), "document.metadata", source -> new Document(source.getText(), source.getDecorations(), source.getCaretPosition(),
-                source.getPageFormat(), source.getHeadersFooters(), new com.gluonhq.richtextarea.model.DocumentAttributes(edit.properties(), source.getAttributes().annotations())));
+        return writeLive(edit.query(), "document.metadata", source -> PluginLiveDocuments.metadata(source, edit));
     }
     @Override public CompletionStage<Long> editAnnotations(de.richmarkdown.plugins.DocumentModelV2.AnnotationsEdit edit) {
-        return writeLive(edit.query(), "document.annotations", source -> {
-            var ids = new java.util.HashSet<String>();
-            for (var annotation : edit.annotations()) {
-                if (annotation.end() > source.getText().length() || !ids.add(annotation.id())) throw new IllegalArgumentException("Invalid annotation anchor");
-                validateAtomicBoundaries(source, new DocumentEdit(edit.query().documentId(), edit.query().revision(), java.util.List.of(new de.richmarkdown.plugins.TextEdit(annotation.start(), annotation.end(), ""))));
-            }
-            return new Document(source.getText(), source.getDecorations(), source.getCaretPosition(), source.getPageFormat(), source.getHeadersFooters(),
-                    PluginLiveDocuments.attributes(source.getAttributes().properties(), edit.annotations()));
-        });
+        return writeLive(edit.query(), "document.annotations", source -> PluginLiveDocuments.annotations(source, edit));
     }
     @Override public CompletionStage<Long> importDocumentModel(de.richmarkdown.plugins.DocumentModelV2.Transaction edit) {
         var query = new de.richmarkdown.plugins.DocumentModelV2.Query(edit.documentId(), edit.revision());
-        return writeLive(query, "document.model.import", source -> {
-            var imported = PluginLiveDocuments.convert(edit.model(), pluginId);
-            if (edit.mode() == de.richmarkdown.plugins.DocumentModelV2.ImportMode.REPLACE_DOCUMENT) return imported;
-            int start = edit.mode() == de.richmarkdown.plugins.DocumentModelV2.ImportMode.INSERT_AT_CARET ? source.getCaretPosition() : edit.start();
-            int end = edit.mode() == de.richmarkdown.plugins.DocumentModelV2.ImportMode.INSERT_AT_CARET ? start : edit.end();
-            var boundary = new DocumentEdit(edit.documentId(), edit.revision(), java.util.List.of(new de.richmarkdown.plugins.TextEdit(start, end, "")));
-            boundary.validateAgainst(new DocumentSnapshot(edit.documentId(), edit.revision(), source.getText(), false)); validateAtomicBoundaries(source, boundary);
-            var result = DocumentEdits.replace(source, start, end, imported);
-            var attributes = source.getAttributes().edited(start, end - start, imported.getText().length());
-            var annotations = new java.util.ArrayList<>(attributes.annotations());
-            for (var a : imported.getAttributes().annotations()) annotations.add(new com.gluonhq.richtextarea.model.DocumentAttributes.Annotation(
-                    a.id(), start + a.start(), start + a.end(), a.kind(), a.text(), a.tags()));
-            if (annotations.stream().map(com.gluonhq.richtextarea.model.DocumentAttributes.Annotation::id).distinct().count() != annotations.size()) throw new IllegalArgumentException("Duplicate annotation ID");
-            return new Document(result.getText(), result.getDecorations(), result.getCaretPosition(), result.getPageFormat(), result.getHeadersFooters(),
-                    new com.gluonhq.richtextarea.model.DocumentAttributes(attributes.properties(), annotations));
-        });
+        return writeLive(query, "document.model.import", source -> PluginLiveDocuments.importModel(source, edit, pluginId));
     }
     @Override public CompletionStage<Long> editField(de.richmarkdown.plugins.DocumentModelV2.FieldEdit edit) {
-        return writeLive(edit.query(), "document.fields", source -> {
-            var boundary = new DocumentEdit(edit.query().documentId(), edit.query().revision(), java.util.List.of(new de.richmarkdown.plugins.TextEdit(edit.start(), edit.end(), "")));
-            boundary.validateAgainst(new DocumentSnapshot(edit.query().documentId(), edit.query().revision(), source.getText(), false)); validateAtomicBoundaries(source, boundary);
-            com.gluonhq.richtextarea.model.DecorationModel previousField = null;
-            if (edit.operation() != de.richmarkdown.plugins.DocumentModelV2.FieldOperation.INSERT) {
-                var old = source.getDecorations().stream().filter(run -> run.getStart() == edit.start() && run.getStart() + run.getLength() == edit.end()
-                        && run.getDecoration() instanceof com.gluonhq.richtextarea.model.FieldDecoration).findFirst().orElseThrow(() -> new IllegalArgumentException("Range must identify a field"));
-                previousField = old;
-                var field = ((com.gluonhq.richtextarea.model.FieldDecoration) old.getDecoration()).getField();
-                if (field instanceof com.gluonhq.richtextarea.model.Fields.PluginField custom && !custom.getPluginId().equals(pluginId)) throw new SecurityException("Field belongs to another plugin");
-            } else if (edit.start() != edit.end()) throw new IllegalArgumentException("Field insertion must be a point");
-            String value = edit.operation() == de.richmarkdown.plugins.DocumentModelV2.FieldOperation.REMOVE ? "" : edit.field().value();
-            if (value.isEmpty() && edit.operation() != de.richmarkdown.plugins.DocumentModelV2.FieldOperation.REMOVE) value = "\u200b";
-            Document insertion;
-            if (edit.operation() == de.richmarkdown.plugins.DocumentModelV2.FieldOperation.REMOVE) insertion = new Document("");
-            else {
-                var style = previousField == null ? com.gluonhq.richtextarea.model.TextDecoration.builder().presets().build()
-                        : ((com.gluonhq.richtextarea.model.FieldDecoration)previousField.getDecoration()).textStyle();
-                var decoration = com.gluonhq.richtextarea.model.FieldDecoration.styled(PluginLiveDocuments.field(edit.field(), pluginId), style);
-                insertion = new Document(value, java.util.List.of(new com.gluonhq.richtextarea.model.DecorationModel(0, value.length(), decoration,
-                        previousField == null ? com.gluonhq.richtextarea.model.ParagraphDecoration.builder().presets().build() : previousField.getParagraphDecoration())), 0);
-            }
-            var result = DocumentEdits.replace(source, edit.start(), edit.end(), insertion);
-            return new Document(result.getText(), result.getDecorations(), result.getCaretPosition(), result.getPageFormat(), result.getHeadersFooters(),
-                    source.getAttributes().edited(edit.start(), edit.end() - edit.start(), value.length()));
-        });
+        return writeLive(edit.query(), "document.fields", source -> PluginLiveDocuments.editField(source, edit, pluginId));
     }
 
     private record ReadSource(Document document, boolean readOnly) { }
@@ -1123,6 +1098,10 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
     }
 
     static Document replacement(Document original, DocumentEdit edit) {
+        return replacement(original, edit, false);
+    }
+
+    static Document replacement(Document original, DocumentEdit edit, boolean preserveStyle) {
         validateAtomicBoundaries(original, edit);
         var parts = new java.util.ArrayList<Document>();
         int position = 0;
@@ -1134,6 +1113,12 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
                 var paragraph = PluginDocumentStructure.decorationAt(original, context).getParagraphDecoration();
                 var normal = com.gluonhq.richtextarea.model.TextDecoration.builder().presets().build();
                 var run = new com.gluonhq.richtextarea.model.DecorationModel(0, change.text().length(), normal, paragraph);
+                parts.add(new Document(change.text(), java.util.List.of(run), 0));
+            } else if (preserveStyle && !change.text().isEmpty()) {
+                var context = PluginDocumentStructure.decorationAt(original, Math.min(change.start(), Math.max(0, original.getText().length() - 1)));
+                var style = context.getDecoration() instanceof com.gluonhq.richtextarea.model.TextDecoration text
+                        ? text : com.gluonhq.richtextarea.model.TextDecoration.builder().presets().build();
+                var run = new com.gluonhq.richtextarea.model.DecorationModel(0, change.text().length(), style, context.getParagraphDecoration());
                 parts.add(new Document(change.text(), java.util.List.of(run), 0));
             } else {
                 parts.add(new Document(change.text()));
@@ -1245,7 +1230,32 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
                 timeout.stop(); timeout.setOnFinished(null); renderer.close(); dialogs.remove(dialog);
                 result.complete(java.util.Objects.requireNonNullElseGet(dialog.getResult(), () -> new de.richmarkdown.plugins.DialogResult(false, java.util.Map.of())));
             });
-            dialogs.add(dialog); dialog.show(); timeout.play(); return null;
+            var acceptButton = (javafx.scene.control.Button) dialog.getDialogPane().lookupButton(confirm);
+            var cancelButton = (javafx.scene.control.Button) dialog.getDialogPane().lookupButton(cancel);
+            boolean confirmationOnly = renderer.values().isEmpty();
+            if (confirmationOnly) {
+                acceptButton.setDefaultButton(false);
+                cancelButton.setDefaultButton(true);
+            }
+            dialogs.add(dialog);
+            dialog.show();
+            Platform.runLater(() -> {
+                if (!dialog.isShowing()) return;
+                if (confirmationOnly) {
+                    cancelButton.requestFocus();
+                } else {
+                    dialog.getDialogPane().getContent().lookupAll(".text-input").stream()
+                            .filter(node -> node instanceof javafx.scene.control.TextInputControl input
+                                    && input.isEditable() && !input.isDisabled() && input.isVisible())
+                            .findFirst().ifPresent(node -> {
+                                var input = (javafx.scene.control.TextInputControl) node;
+                                input.requestFocus();
+                                input.selectAll();
+                            });
+                }
+            });
+            timeout.play();
+            return null;
         }).whenComplete((value, failure) -> { if (failure != null) result.completeExceptionally(failure); });
         return result;
     }
@@ -1432,6 +1442,7 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
         imageUploads.clear(); activeResources = null; activeOutput = null; exportAssets = java.util.Map.of();
         Runnable cleanup = () -> {
             workspaceIds.clear();
+            automation.clear();
             for (var preview : java.util.List.copyOf(interactivePreviews)) preview.close();
         };
         if (Platform.isFxApplicationThread()) cleanup.run(); else Platform.runLater(cleanup);

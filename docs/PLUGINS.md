@@ -7,7 +7,8 @@ optional permissions, bounded frame chunking and controlled runner recycling.
 The following legacy limits and manifest examples describe API major 1 unless
 explicitly stated otherwise. See [compatibility and migration](PLUGIN_COMPATIBILITY.md#api-v2-foundation--api-v2-fundament)
 for the v2 budgets, lifecycle and currently implemented scope. The implemented presentation, UI, live-model and hook contracts are described in
-[API v2 editor tools](PLUGIN_V2_TOOLS.md). Workspace bridges and broker services are available in [API v2 revision 2](PLUGIN_V2_WORKSPACE_SERVICES.md).
+[API v2 editor tools](PLUGIN_V2_TOOLS.md). Workspace bridges and broker services
+are described in [API v2 workspace services (revisions 2, 5, 6, 7 and 8)](PLUGIN_V2_WORKSPACE_SERVICES.md).
 
 **Deutsch.** Signierte Pakete der API-Hauptversion 2 besitzen jetzt einen eigenen
 Capability-Handshake, optionale Rechte, begrenztes Frame-Chunking und kontrollierte
@@ -16,7 +17,8 @@ sich auf API-Hauptversion 1, sofern nicht anders angegeben. Der
 [Kompatibilitäts- und Migrationsleitfaden](PLUGIN_COMPATIBILITY.md#api-v2-foundation--api-v2-fundament)
 beschreibt v2-Budgets, Lebenszyklus und den derzeit implementierten Umfang.
 Die umgesetzten Verträge für Darstellung, UI, Live-Modell und Hooks beschreibt
-[API-v2-Editorwerkzeuge](PLUGIN_V2_TOOLS.md). Workspace-Bridges und Broker-Dienste sind in [API v2 Revision 2](PLUGIN_V2_WORKSPACE_SERVICES.md) verfügbar.
+[API-v2-Editorwerkzeuge](PLUGIN_V2_TOOLS.md). Workspace-Bridges und Broker-Dienste
+beschreibt [API v2 Workspace-Dienste (Revisionen 2, 5, 6, 7 und 8)](PLUGIN_V2_WORKSPACE_SERVICES.md).
 
 ## English
 
@@ -24,7 +26,28 @@ Mardexas has an **experimental Java 25 plugin API**. `plugin-sdk` defines the
 public contracts; `plugin-runtime` verifies packages and brokers a separate JVM
 for each plugin. `EditorPlugins` opts a standalone `MarkdownEditor` or `EditorPane`
 into these services. The desktop exposes **Extras → Manage plugins**. Installing
-an archive does not activate it. Existing embedding constructors remain opt-out.
+an archive does not activate it. The manager displays whether each package is active
+in the current editor and enables the corresponding activation or deactivation action.
+During activation, the manager displays a wait cursor and temporarily disables
+management actions. A failure opens a resizable dialog with selectable exception
+details, including cause chains and available diagnostics from the isolated runner.
+Runner diagnostics are bounded to 65,536 characters and explicitly marked if shortened.
+The Plugins menu appears when the editor has an active plugin registration and
+disappears when the last plugin is unloaded. Manage plugins remains available under Extras.
+Existing embedding constructors remain opt-out.
+
+Double-click a plugin, press Enter or use its context menu to open its configuration.
+The dialog shows the selected package's permissions and available actions. Network
+profiles, folder access, editable settings and personal approval are specific to
+that plugin. Editable settings and folder grants require an active plugin.
+Resetting network access deletes all profiles and saved credentials for that plugin.
+Deleting a single profile affects only that profile. Both actions require confirmation.
+The manager checks for policy changes every five seconds, without a restart.
+
+The desktop remembers successful manual activation in the user profile. On restart
+it rechecks package trust and permissions and starts the same plugins in the
+selected tab. Installation alone does not enable a plugin. Disabling, removing,
+revoking personal approval or installing an update clears the startup choice.
 
 This is a Mardexas API inspired by isolated extensibility. It is not binary or
 source compatible with Visual Studio extensions. Plugins are ordinary Java JARs.
@@ -96,8 +119,11 @@ The desktop has two trust modes.
   key, approved permissions and SHA-256 digest of the exact verified MPX bytes.
   Any change to the package requires renewed approval, even with the same signing
   key. Grants are stored in the user's configuration profile and can be revoked
-  in the plugin manager. Broker HTTP destinations
-  require administrator policy and cannot be granted by personal trust alone.
+  in the plugin manager. The `net.http` grant requires an administrator endpoint
+  policy. Revision 5 `net.http.async` supports a user-configured endpoint
+  in personal mode, subject to the central allowlist when managed.
+  Profile and parameter lists accept arrow keys on opening. The profile name
+  and endpoint fields start with their contents selected so typing replaces them.
 - **Managed trust.** A system-wide policy takes precedence over all personal
   grants. On Linux, `/etc/mardexas/plugins/policy.json` and every ancestor must be
   root-owned, free of symbolic links and protected from group/other write access.
@@ -298,6 +324,9 @@ and never evaluates panel markup or loads resources. Messages and panel titles/t
 share an aggregate limit of 131,072 UTF-16 code units, including when individually
 valid elements are combined. Bare hosts place `getSidePanel()` themselves;
 embedded and standalone window registrations attach it to the editor's side area.
+Plugins with right-side contributions receive individual labeled tabs.
+The divider adjusts the sidebar width and the application profile restores
+the preferred width after a restart.
 
 Diagnostics also appear as host-owned margin markers. A marker groups diagnostics
 whose starts belong to the same visible native paragraph, shows the highest severity
@@ -657,8 +686,31 @@ Mardexas erhält eine **experimentelle Java-25-Plugin-API**. `plugin-sdk` defini
 die öffentlichen Verträge; `plugin-runtime` prüft Pakete und vermittelt die
 Kommunikation mit einer eigenen JVM je Plugin. `EditorPlugins` schaltet diese
 Dienste ausdrücklich für `MarkdownEditor` oder `EditorPane` frei. Im Desktop gibt
-es **Extras → Plugins verwalten**. Installation aktiviert kein Plugin. Bestehende
+es **Extras → Plugins verwalten**. Installation aktiviert kein Plugin. Der Manager zeigt den Aktivierungszustand
+im aktuellen Editor an und schaltet die passende Aktivierungs- oder
+Deaktivierungsaktion frei. Während der Aktivierung zeigt der Manager einen
+Wartecursor und sperrt vorübergehend die Verwaltungsaktionen. Bei Fehlern öffnet
+sich ein vergrößerbarer Dialog mit markierbaren Fehlerdetails einschließlich
+Ursachenkette und verfügbaren Diagnosen des isolierten Prozesses. Die Prozessdiagnose
+ist auf 65.536 Zeichen begrenzt und eine Kürzung wird ausdrücklich gekennzeichnet. Das Menü **Plugins** erscheint, sobald ein Plugin im
+Editor aktiv ist, und verschwindet nach dem Entladen des letzten Plugins.
+Die Plugin-Verwaltung bleibt unter **Extras** erreichbar. Bestehende
 Einbettungskonstruktoren aktivieren die Schnittstelle nicht automatisch.
+
+Doppelklick, Eingabetaste oder das Kontextmenü öffnen die Konfiguration des
+ausgewählten Plugins. Dort stehen die Berechtigungen und die verfügbaren Aktionen
+für Netzwerkprofile, Projektordner, Einstellungen und persönliche Freigaben.
+Bearbeitbare Einstellungen und Ordnerfreigaben setzen ein aktives Plugin voraus.
+Das Zurücksetzen des Netzwerkzugangs löscht alle Profile und gespeicherten Zugangsdaten
+des Plugins. „Profil löschen“ betrifft nur das ausgewählte Profil. Beide Aktionen
+erfordern eine Bestätigung.
+Die Verwaltung prüft die Richtlinie alle fünf Sekunden. Ein Neustart entfällt.
+
+Mardexas merkt sich die erfolgreiche manuelle Aktivierung im Benutzerprofil.
+Beim Neustart prüft es Paketvertrauen und Berechtigungen erneut und startet die
+Plugins im ausgewählten Tab. Die Installation allein aktiviert kein Plugin.
+Deaktivieren, Entfernen, Widerrufen der persönlichen Freigabe und das Installieren
+eines Updates löschen die Startauswahl für das jeweilige Plugin.
 
 Die Mardexas-API orientiert sich an isolierter Erweiterbarkeit. Sie ist weder
 binär- noch quelltextkompatibel zu Visual-Studio-Erweiterungen. Plugins sind Java-
@@ -738,8 +790,13 @@ Der Desktop unterstützt zwei Vertrauensmodi.
   bewilligte Rechte und den SHA-256-Prüfwert der konkret geprüften MPX-Datei gebunden.
   Jede Änderung am Paket erfordert eine neue Freigabe, auch bei gleichem
   Signaturschlüssel. Die Freigaben werden im Benutzerprofil gespeichert und können
-  in der Plugin-Verwaltung widerrufen werden. HTTP-Ziele des
-  Brokers benötigen eine Administratorrichtlinie.
+  in der Plugin-Verwaltung widerrufen werden. `net.http` benötigt eine
+  Administratorrichtlinie. Ab Vertragsrevision 5 erlaubt `net.http.async` im
+  persönlichen Modus einen benutzerkonfigurierten Endpunkt. Im zentral
+  verwalteten Modus gilt die administrative Freigabeliste.
+  In der Profil- und Parameterauswahl funktionieren die Pfeiltasten sofort.
+  Profilname und Endpunkt sind beim Öffnen jeweils vollständig markiert,
+  sodass die erste Eingabe den bisherigen Wert ersetzt.
 - **Zentrale Administration.** Eine systemweite Richtlinie hat Vorrang vor allen
   persönlichen Freigaben. Unter Linux müssen `/etc/mardexas/plugins/policy.json`
   und alle übergeordneten Verzeichnisse root gehören, frei von symbolischen Links
@@ -961,7 +1018,10 @@ Markup aus und lädt keine Ressourcen. Meldungen sowie Paneltitel und -texte tei
 sich eine Gesamtgrenze von 131.072 UTF-16-Codeeinheiten, auch bei der Kombination
 einzeln gültiger Elemente. Bei einzelnen Editoren platziert der Host
 `getSidePanel()` selbst; Fenster- und EditorPane-Registrierungen binden es im
-Seitenbereich des Editors ein.
+Seitenbereich des Editors ein. Plugins mit Beiträgen im rechten Seitenbereich
+erhalten jeweils einen beschrifteten Tab. Die Trennleiste ändert die Breite
+des Seitenbereichs. Das Anwendungsprofil stellt die bevorzugte Breite nach
+einem Neustart wieder her.
 
 Diagnosen erscheinen zusätzlich als vom Host erzeugte Randmarkierungen. Eine
 Markierung bündelt Diagnosen mit Start im selben sichtbaren nativen Absatz, zeigt
@@ -1697,4 +1757,4 @@ Aliase. Ältere Callbacks behalten ihre bisherigen Ausgabegrenzen einschließlic
 
 ## Workspace and services / Workspace und Dienste
 
-API v2 revision 2: [contracts, limits and reference / Verträge, Grenzen und Referenz](PLUGIN_V2_WORKSPACE_SERVICES.md).
+API v2 [contracts, limits and reference / Verträge, Grenzen und Referenz](PLUGIN_V2_WORKSPACE_SERVICES.md) (2, 5, 6, 7, 8).

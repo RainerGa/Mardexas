@@ -92,7 +92,7 @@ final class PluginTableEdits {
                 new DocumentTable(rows), readOnly);
     }
 
-    private static String color(String value) {
+    static String color(String value) {
         var color = javafx.scene.paint.Color.web(value);
         return String.format(java.util.Locale.ROOT, "#%02x%02x%02x%02x", Math.round(color.getRed() * 255),
                 Math.round(color.getGreen() * 255), Math.round(color.getBlue() * 255), Math.round(color.getOpacity() * 255));

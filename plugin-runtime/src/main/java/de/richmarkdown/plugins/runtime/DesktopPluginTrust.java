@@ -105,6 +105,11 @@ public final class DesktopPluginTrust {
             return !managed() || central.allowInstallation() && !grantedIds().isEmpty() && !central.services().trust().publishers().isEmpty();
         }
 
+        /** Administrator-approved HTTP origins and path prefixes for this plugin. */
+        public Set<PluginServicePolicy.Endpoint> httpEndpoints(String id) {
+            return managed() ? central.services().http().getOrDefault(id, Set.of()) : Set.of();
+        }
+
         PluginServicePolicy central() { return central == null ? null : central.services(); }
 
         @Override public boolean equals(Object other) {

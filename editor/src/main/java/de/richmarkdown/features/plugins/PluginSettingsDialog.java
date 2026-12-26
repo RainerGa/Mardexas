@@ -24,6 +24,7 @@ public final class PluginSettingsDialog extends Dialog<Void> {
     private final PluginSettings.Schema schema;
     private final Supplier<CompletionStage<PluginSettings.Snapshot>> read;
     private final Function<PluginSettings.Update, CompletionStage<PluginSettings.Snapshot>> write;
+    private final Map<String, String> dataFields = new HashMap<>();
     private final Map<String, Supplier<String>> readers = new HashMap<>();
     private final Map<String, Consumer<String>> writers = new HashMap<>();
     private final GridPane form = new GridPane();
@@ -51,6 +52,7 @@ public final class PluginSettingsDialog extends Dialog<Void> {
         form.setHgap(12); form.setVgap(10);
         int row = 0;
         for (var field : schema.fields()) {
+            if (field.type() == PluginSettings.Type.DATA) continue;
             Node control = control(field);
             control.setId("plugin-setting-" + field.key());
             var label = new Label(field.title());
@@ -97,7 +99,7 @@ public final class PluginSettingsDialog extends Dialog<Void> {
     }
 
     private Map<String, String> values() {
-        var values = new HashMap<String, String>(); readers.forEach((key, reader) -> values.put(key, reader.get()));
+        var values = new HashMap<>(dataFields); readers.forEach((key, reader) -> values.put(key, reader.get()));
         schema.validate(values);
         return Map.copyOf(values);
     }
@@ -130,7 +132,11 @@ public final class PluginSettingsDialog extends Dialog<Void> {
                 if (failure != null || snapshot == null) { unavailable(); return; }
                 try {
                     schema.validate(snapshot.values());
-                    revision = snapshot.revision(); setValues(snapshot.values());
+                    revision = snapshot.revision();
+                    for (var field : schema.fields()) {
+                        if (field.type() == PluginSettings.Type.DATA) dataFields.put(field.key(), snapshot.values().get(field.key()));
+                    }
+                    setValues(snapshot.values());
                     setLoading(false); validateForm();
                 } catch (IllegalArgumentException invalid) { unavailable(); }
             }));

@@ -8,6 +8,13 @@ central policy exists. A centrally managed installation always uses the
 administrator's policy. All personal grants remain ineffective while that policy
 is present. An invalid or inaccessible policy blocks plugin use.
 
+When a signed package is rejected by the effective central policy, the plugin
+manager reports the administrator-policy rejection and displays the policy
+location. The administrator must approve its plugin ID, publisher key and
+required permissions. A separate security error indicates a failed signature or
+another denied security check. Once a package is installed, enable it explicitly
+in the current editor window.
+
 Revision 5 `content.model` is separate consent to disclose the supported stored
 editor model, including formatting, page/header/footer metadata and literal
 resource references. Review it together with `file.export` and `document.read`;
@@ -93,8 +100,26 @@ those bytes requires fresh approval in the manager, even when the version,
 signing key and requested permissions are identical. Revoke a personal grant in
 the plugin manager whenever you wish
 to withdraw trust. The package still needs a working platform sandbox and the
-explicit consent of its editor registration. Brokered HTTP endpoints require
-central administrator approval and remain unavailable through personal trust alone.
+explicit consent of its editor registration. The legacy `net.http` grant requires
+an administrator endpoint policy. With revision 5, `net.http.async` allows the
+user to explicitly configure an endpoint for its own desktop profile
+in personal mode. Under central management the administrator's endpoint
+allowlist and permission grants remain authoritative. The network configuration
+button is available for installed, authorized plugins with the `net.http.async`
+capability and, in managed mode, at least one approved endpoint. The dialog
+shows the saved URL, whether a credential is stored, and the
+administrator-approved addresses and paths. A single approved address is
+preselected for a new configuration. Enter a complete service URL and confirm it;
+private IPv4 LAN HTTP requires an empty credential field. Existing credentials
+stay in the host and are retained only for an unchanged URL when the credential
+field is left empty. The reset button deletes the saved configuration.
+Configuration is restored after restart, scoped to the verified plugin ID and
+publisher signing key. The URL and optional credential are stored locally in the
+broker-owned profile directory. The credential is stored in plaintext. On POSIX
+systems the file is restricted to the user. The host revalidates the configuration
+against current grants and administrator endpoint rules. Signed revision 7
+metadata may supply a service-specific dialog title, an example URL and a
+required nonsecret service parameter with its own example.
 
 ### System-wide administration and enterprise deployment
 
@@ -230,8 +255,14 @@ are ordinary user preferences, not a secret store. See the settings contract in
 Open **Extras → Manage plugins**, install the `.mpx` and enable it for the current
 editor. The example's **Append greeting** command adds ` Hello!` as one undoable
 edit. Typing `:hello:` adds the literal suffix ` Hello!` without calling plugin code
-on the input path. The manager does not automatically enable installed plugins or
-persist activation across launches. Processes currently have a five-minute maximum
+on the input path.
+
+The desktop remembers successful manual activation in the user profile. On restart
+it rechecks package trust and permissions and starts the same plugins in the
+selected tab. Installation alone does not enable a plugin. Disabling, removing,
+revoking personal approval or installing an update clears the startup choice.
+
+Processes currently have a five-minute maximum
 lifetime; re-enable after expiry when continuing development evaluation.
 
 To revoke trust in a managed installation, put the ID in `blockedIds`, remove it
@@ -266,6 +297,13 @@ Mardexas das Fehlen einer zentralen Richtlinie sicher feststellen kann. Bei eine
 zentral verwalteten Installation gilt ausschließlich die Administratorrichtlinie.
 Persönliche Freigaben sind unwirksam, solange diese Richtlinie vorhanden ist.
 Eine ungültige oder unzugängliche Richtlinie sperrt die Plugin-Nutzung.
+
+Lehnt die zentrale Richtlinie ein signiertes Paket ab, zeigt der Plugin-Manager
+die Ablehnung und den Speicherort der Administratorrichtlinie an. Der
+Administrator muss Plugin-ID, Herausgeberschlüssel und benötigte Rechte
+freigeben. Ein separater Sicherheitsfehler weist auf eine fehlgeschlagene
+Signaturprüfung oder eine andere verweigerte Sicherheitsprüfung hin. Nach der
+Installation muss das Paket im aktuellen Editorfenster aktiviert werden.
 
 `markdown.render`, `preview.render` und `print.render` getrennt prüfen. Jedes
 Recht benötigt Dokument-Lesezustimmung; Markdown-Übernahme zusätzlich Änderungs-,
@@ -337,8 +375,27 @@ Verwaltung, auch bei identischer Version, gleichem Signaturschlüssel und identi
 angeforderten Rechten. Dort kann auch eine persönliche Vertrauensfreigabe
 widerrufen werden. Das Paket benötigt weiterhin eine funktionierende
 Plattform-Sandbox und die ausdrückliche Zustimmung seiner Editorregistrierung.
-HTTP-Ziele des Brokers erfordern eine zentrale Administratorfreigabe und können
-über die persönliche Vertrauensverwaltung allein nicht freigegeben werden.
+Das bisherige Recht `net.http` benötigt eine zentrale Endpunktrichtlinie.
+Ab Vertragsrevision 5 erlaubt `net.http.async` in der persönlichen Verwaltung
+die explizite Konfiguration eines Endpunkts im eigenen Benutzerprofil. Bei
+zentraler Verwaltung sind die Endpunkt- und Berechtigungsfreigaben des
+Administrators verbindlich. Die Netzwerkkonfiguration ist für installierte,
+freigegebene Plugins mit der Fähigkeit `net.http.async` verfügbar. Bei zentraler
+Verwaltung muss mindestens ein Endpunkt erlaubt sein. Der Dialog zeigt die
+gespeicherte Adresse, den Status des Zugangsschlüssels und die administrativ
+zugelassenen Adressen und Pfade. Ist genau eine Adresse freigegeben, wird sie in
+einer neuen Konfiguration vorausgefüllt. Die vollständige Dienstadresse muss bestätigt
+werden. HTTP im privaten IPv4-LAN erfordert ein leeres Schlüsselfeld.
+Hinterlegte Schlüssel verbleiben im Host und werden bei unveränderter Adresse
+und leerem Schlüsselfeld beibehalten. Über „Netzwerkzugang zurücksetzen“ wird
+die gespeicherte Konfiguration entfernt. Die Einstellungen bleiben über
+Neustarts hinweg im Broker gespeichert, gebunden an die geprüfte Plugin-ID und
+den Signaturschlüssel des Herausgebers. Ein optionaler Zugangsschlüssel wird
+lokal im Klartext gespeichert. Unter POSIX ist die Datei auf den Benutzer
+beschränkt. Der Host prüft die Werte erneut gegen aktuelle Freigaben und zentrale
+Endpunktrichtlinien. Signierte Metadaten ab Vertragsrevision 7 können einen
+dienstspezifischen Dialogtitel, eine Beispiel-URL sowie einen erforderlichen,
+nicht vertraulichen Dienstparameter mit Beispiel vorgeben.
 
 ### Systemweite Administration und Unternehmensinstallation
 
@@ -407,9 +464,15 @@ anderer Editor Einstellungszugriff gewährt.
 Unter **Extras → Plugins verwalten** das `.mpx` installieren und für den aktuellen
 Editor aktivieren. Der Beispielbefehl **Append greeting** ergänzt ` Hello!` als
 einen Undo-Schritt. Die Eingabe `:hello:` ergänzt denselben literalen Text ohne
-Plugin-Aufruf im Eingabepfad. Installierte Plugins werden nicht automatisch
-aktiviert; Aktivierung wird nicht über Anwendungsstarts gespeichert. Derzeit
-endet ein Prozess nach spätestens fünf Minuten. Für weitere Entwicklungsprüfung
+Plugin-Aufruf im Eingabepfad.
+
+Mardexas merkt sich die erfolgreiche manuelle Aktivierung im Benutzerprofil.
+Beim Neustart prüft es Paketvertrauen und Berechtigungen erneut und startet die
+Plugins im ausgewählten Tab. Die Installation allein aktiviert kein Plugin.
+Deaktivieren, Entfernen, Widerrufen der persönlichen Freigabe und das Installieren
+eines Updates löschen die Startauswahl für das jeweilige Plugin.
+
+Derzeit endet ein Prozess nach spätestens fünf Minuten. Für weitere Entwicklungsprüfung
 anschließend erneut aktivieren.
 
 Zum Widerruf in einer zentral verwalteten Installation die ID in `blockedIds`

@@ -228,6 +228,52 @@ class EditorPluginDiagnosticsTest {
                 false, false, false, false));
     }
 
+    @Test void pluginMenuAppearsOnlyWhilePluginsAreLoaded() throws Exception {
+        FxTestUtil.runAndWait(() -> { plugins.close(); stage.hide(); });
+        var pane = FxTestUtil.callAndWait(EditorPane::new);
+        try {
+            FxTestUtil.runAndWait(() -> {
+                editor = pane.getEditor(); plugins = new EditorPlugins(pane, registry, PERMISSIONS);
+                stage.setScene(new Scene(pane, 900, 500)); stage.show();
+            });
+            assertPluginMenuVisible(pane, false);
+
+            var missing = FxTestUtil.callAndWait(() -> plugins.enable("example.missing"));
+            assertThrows(ExecutionException.class, () -> missing.toCompletableFuture().get(5, TimeUnit.SECONDS));
+            assertPluginMenuVisible(pane, false);
+
+            var activation = FxTestUtil.callAndWait(() -> {
+                var pending = plugins.enable("example.first");
+                assertFalse(plugins.getMenu().isVisible());
+                return pending;
+            });
+            var first = activation.toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertPluginMenuVisible(pane, true);
+            FxTestUtil.runAndWait(() -> plugins.disable("example.first"));
+            assertPluginMenuVisible(pane, false);
+            first.termination().toCompletableFuture().get(5, TimeUnit.SECONDS);
+
+            enable("example.first"); enable("example.second");
+            assertPluginMenuVisible(pane, true);
+            FxTestUtil.runAndWait(() -> plugins.disable("example.first"));
+            assertPluginMenuVisible(pane, true);
+            registry.updatePolicy(new PluginPolicy(Map.of(), Set.of(), Set.of(), Set.of()));
+            GuiTestSupport.awaitCondition(() -> !plugins.getMenu().isVisible(), "Revocation must hide the last plugin menu");
+            assertPluginMenuVisible(pane, false);
+        } finally { FxTestUtil.runAndWait(() -> { plugins.close(); pane.close(); stage.hide(); }); }
+    }
+
+    private void assertPluginMenuVisible(EditorPane pane, boolean visible) throws InterruptedException {
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            assertEquals(visible, plugins.getMenu().isVisible());
+            var menuBar = pane.menuSource();
+            assertEquals(visible, menuBar.lookupAll(".menu-button").stream()
+                    .filter(MenuButton.class::isInstance).map(MenuButton.class::cast)
+                    .anyMatch(button -> button.isVisible() && plugins.getMenu().getText().equals(button.getText())));
+        });
+    }
+
     @Test void paneAttachesMarginAndRestoresItsOriginalEditorContainerOnDisposal() throws Exception {
         diagnostics.add(diagnostic(0, 1, PluginView.Severity.ERROR, "Example"));
         FxTestUtil.runAndWait(() -> { plugins.close(); stage.hide(); });
@@ -236,6 +282,9 @@ class EditorPluginDiagnosticsTest {
         try {
             FxTestUtil.runAndWait(() -> {
                 editor = pane.getEditor(); plugins = new EditorPlugins(pane, registry, PERMISSIONS);
+                var roots = pane.menuSource().getMenus().stream().map(javafx.scene.control.Menu::getId).toList();
+                assertEquals(List.of("menu.pluginContributions", "menu.window", "menu.help"),
+                        roots.subList(roots.size() - 3, roots.size()));
                 stage.setScene(new Scene(pane, 900, 500)); stage.show();
             });
             GuiTestSupport.pulses();

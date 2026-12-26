@@ -753,11 +753,19 @@ public class MarkdownParser {
     }
 
     private boolean isBlockStart(String line) {
-        return HEADING.matcher(line).matches()
-                || isHorizontalRule(line)
-                || LIST_ITEM.matcher(line).matches()
-                || matchQuoteLine(line) != null
-                || CODE_FENCE.matcher(line).find();
+        int first = skipWhitespace(line, 0);
+        if (first == line.length()) return false;
+        // Only construct matchers for plausible prefixes. The original patterns
+        // still decide indentation, punctuation and whitespace semantics.
+        return switch (line.charAt(first)) {
+            case '#' -> first == 0 && HEADING.matcher(line).matches();
+            case '-', '*' -> isHorizontalRule(line) || LIST_ITEM.matcher(line).matches();
+            case '_' -> isHorizontalRule(line);
+            case '+', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> LIST_ITEM.matcher(line).matches();
+            case '>' -> matchQuoteLine(line) != null;
+            case '`', '~' -> CODE_FENCE.matcher(line).find();
+            default -> false;
+        };
     }
 
     private int collectParagraph(List<String> lines, int start, List<Block> blocks) {
@@ -805,7 +813,7 @@ public class MarkdownParser {
 
     private List<Inline> parseInlines(String text) {
         List<Inline> inlines = scan(text, Format.PLAIN);
-        return mergeInlines(inlines);
+        return Inline.mergeAdjacent(inlines);
     }
 
     private record ScanFrame(String text, Format format, int offset, int end) { }
@@ -1052,29 +1060,6 @@ public class MarkdownParser {
         }
     }
 
-    private List<Inline> mergeInlines(List<Inline> inlines) {
-        List<Inline> merged = new ArrayList<>();
-        for (int i = 0; i < inlines.size();) {
-            Inline first = inlines.get(i++);
-            StringBuilder text = new StringBuilder(first.getText());
-            while (i < inlines.size() && sameFormat(first, inlines.get(i))) {
-                text.append(inlines.get(i++).getText());
-            }
-            merged.add(Inline.builder(text.toString())
-                    .bold(first.isBold()).italic(first.isItalic()).underline(first.isUnderline())
-                    .strikethrough(first.isStrikethrough()).code(first.isCode()).url(first.getUrl()).build());
-        }
-        return merged;
-    }
-
-    private boolean sameFormat(Inline a, Inline b) {
-        return a.isBold() == b.isBold()
-                && a.isItalic() == b.isItalic()
-                && a.isUnderline() == b.isUnderline()
-                && a.isStrikethrough() == b.isStrikethrough()
-                && a.isCode() == b.isCode()
-                && java.util.Objects.equals(a.getUrl(), b.getUrl());
-    }
 
     /** Formatierungszustand beim Inline-Scan. */
     private static final class Format {

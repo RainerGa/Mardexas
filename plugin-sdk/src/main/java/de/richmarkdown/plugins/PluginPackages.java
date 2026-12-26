@@ -115,13 +115,23 @@ public final class PluginPackages {
     /** Verifies signature and retains v2 optional permission declarations. */
     public static VerifiedPackage verifyPackage(byte[] archive, PluginPolicy policy)
             throws IOException, GeneralSecurityException {
+        return verifyPackageDetails(archive, policy).verified();
+    }
+
+    /** Additional signed metadata without changing existing record patterns. */
+    public record VerifiedPackageDetails(VerifiedPackage verified, PluginPackageMetadata.NetworkConfiguration networkConfiguration) { }
+
+    public static VerifiedPackageDetails verifyPackageDetails(byte[] archive, PluginPolicy policy)
+            throws IOException, GeneralSecurityException {
         var files = readFiles(archive);
-        var metadata = readMetadata(files.get("manifest.json"));
+        var details = readManifestDetails(files.get("manifest.json"));
+        var metadata = details.metadata();
         var manifest = metadata.manifest();
         policy.authorize(manifest);
         var publisherKey = resolvePublisherKey(files, policy.publishers().get(manifest.publisher()));
         verifySignature(files, publisherKey);
-        return new VerifiedPackage(new Verified(manifest, files.get("plugin.jar")), metadata);
+        return new VerifiedPackageDetails(new VerifiedPackage(new Verified(manifest, files.get("plugin.jar")), metadata),
+                details.networkConfiguration());
     }
 
     private static Map<String, byte[]> readFiles(byte[] archive) throws IOException {
@@ -175,11 +185,18 @@ public final class PluginPackages {
 
     /** Parses both signed contracts while preserving the original v1 record layout. */
     public static PluginPackageMetadata readMetadata(byte[] metadata) throws IOException {
+        return readManifestDetails(metadata).metadata();
+    }
+
+    private record ManifestDetails(PluginPackageMetadata metadata, PluginPackageMetadata.NetworkConfiguration networkConfiguration) { }
+
+    private static ManifestDetails readManifestDetails(byte[] metadata) throws IOException {
         if (metadata.length > 65536) throw new IOException("Manifest too large");
         String json = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(metadata)).toString();
         PluginManifest manifest;
         Set<String> optionalPermissions = new java.util.HashSet<>();
+        PluginPackageMetadata.NetworkConfiguration networkConfiguration = null;
         try (var reader = new JsonReader(new InputStreamReader(
                 new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8))) {
             reader.setStrictness(Strictness.STRICT);
@@ -205,6 +222,19 @@ public final class PluginPackages {
                         if (name.equals("apiVersion")) apiVersion = Integer.parseInt(number);
                         else minimumApiRevision = Integer.parseInt(number);
                     }
+                    case "networkConfiguration" -> {
+                        Map<String, String> description = new HashMap<>();
+                        reader.beginObject();
+                        while (reader.hasNext()) {
+                            String key = reader.nextName();
+                            if (!Set.of("title", "endpointExample", "parameterLabel", "parameterExample").contains(key)
+                                    || reader.peek() != JsonToken.STRING || description.putIfAbsent(key, reader.nextString()) != null)
+                                throw new IOException("Invalid network configuration field");
+                        }
+                        reader.endObject();
+                        networkConfiguration = new PluginPackageMetadata.NetworkConfiguration(description.get("title"),
+                                description.get("endpointExample"), description.get("parameterLabel"), description.get("parameterExample"));
+                    }
                     case "permissions", "optionalPermissions" -> {
                         Set<String> target = name.equals("permissions") ? permissions : optionalPermissions;
                         reader.beginArray();
@@ -222,6 +252,8 @@ public final class PluginPackages {
                     || reader.peek() != JsonToken.END_DOCUMENT) throw new IOException("Incomplete manifest");
             if (!PluginApi.supports(apiVersion, minimumApiRevision)) throw new UnsupportedApiException(apiVersion, minimumApiRevision);
             if (apiVersion == 1 && seen.contains("optionalPermissions")) throw new IOException("Optional permissions require API v2");
+            if (networkConfiguration != null && (apiVersion != 2 || minimumApiRevision < 7))
+                throw new IOException("Network configuration metadata requires v2 revision 7");
             // v2 revision 1 inherits all v1 revision 10 services.
             int serviceRevision = apiVersion == 2 ? PluginApi.REVISION : minimumApiRevision;
             if (serviceRevision < 9 && permissions.contains("document.caret.read")) {
@@ -255,7 +287,9 @@ public final class PluginPackages {
             }
             manifest = new PluginManifest(fields.get("id"), fields.get("version"), apiVersion,
                     fields.get("publisher"), fields.get("entryPoint"), permissions);
-            return new PluginPackageMetadata(manifest, optionalPermissions);
+            if (networkConfiguration != null && !permissions.contains("net.http.async") && !optionalPermissions.contains("net.http.async"))
+                throw new IOException("Network configuration requires asynchronous HTTP");
+            return new ManifestDetails(new PluginPackageMetadata(manifest, optionalPermissions), networkConfiguration);
         } catch (RuntimeException invalid) {
             throw new IOException("Invalid manifest", invalid);
         }

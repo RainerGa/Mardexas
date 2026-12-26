@@ -68,6 +68,7 @@ public class RichMarkDownEditorApp extends Application {
         de.richmarkdown.ui.WorkspaceWindow window = new de.richmarkdown.ui.WorkspaceWindow();
         window.restoreSession();
         window.show();
+        de.richmarkdown.features.plugins.PluginManager.restoreAtStartup(window.activeDocument());
         de.richmarkdown.ui.dialogs.CreditsDialog.showOnFirstStart(window);
         if (Boolean.getBoolean("mardexas.trace.exit-after-start")) {
             PauseTransition traceDuration = new PauseTransition(Duration.seconds(3));

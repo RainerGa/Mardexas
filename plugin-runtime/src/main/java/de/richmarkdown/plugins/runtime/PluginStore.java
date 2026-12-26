@@ -22,6 +22,7 @@ public final class PluginStore {
     private static final int MAX_PACKAGE = 16 * 1024 * 1024 + 131072;
     private final Path directory;
     private final PluginSettingsStore settings;
+    private final PluginNetworkProfileStore networkProfiles;
 
     /** Uses a host-owned directory. Its parent must be protected from untrusted writers. */
     public PluginStore(Path directory) throws IOException {
@@ -30,7 +31,10 @@ public final class PluginStore {
         if (Files.isSymbolicLink(directory)) throw new IOException("Plugin store must not be a symbolic link");
         this.directory = directory.toRealPath();
         this.settings = new PluginSettingsStore(this.directory.resolve(".settings"));
+        this.networkProfiles = new PluginNetworkProfileStore(this.directory.resolve(".network"));
     }
+
+    PluginNetworkProfileStore networkProfiles() { return networkProfiles; }
 
     PluginSettingsStore settings() { return settings; }
 
@@ -73,9 +77,14 @@ public final class PluginStore {
     /** Re-verifies and retains versioned optional permission declarations. */
     public synchronized PluginPackages.VerifiedPackage loadPackage(String id, PluginPolicy policy)
             throws IOException, GeneralSecurityException {
-        var verified = PluginPackages.verifyPackage(readArchive(packagePath(id)), policy);
-        if (!id.equals(verified.plugin().manifest().id())) throw new SecurityException("Package identity mismatch");
-        return verified;
+        return loadPackageDetails(id, policy).verified();
+    }
+
+    public synchronized PluginPackages.VerifiedPackageDetails loadPackageDetails(String id, PluginPolicy policy)
+            throws IOException, GeneralSecurityException {
+        var details = PluginPackages.verifyPackageDetails(readArchive(packagePath(id)), policy);
+        if (!id.equals(details.verified().plugin().manifest().id())) throw new SecurityException("Package identity mismatch");
+        return details;
     }
 
     /** Re-verifies an installed package against the effective desktop trust including its approved bytes. */
@@ -87,11 +96,16 @@ public final class PluginStore {
     /** Re-verifies installed bytes and retains metadata using the desktop trust snapshot. */
     public synchronized PluginPackages.VerifiedPackage loadPackage(String id, DesktopPluginTrust.Snapshot snapshot)
             throws IOException, GeneralSecurityException {
+        return loadPackageDetails(id, snapshot).verified();
+    }
+
+    public synchronized PluginPackages.VerifiedPackageDetails loadPackageDetails(String id, DesktopPluginTrust.Snapshot snapshot)
+            throws IOException, GeneralSecurityException {
         byte[] bytes = readArchive(packagePath(id));
         snapshot.requireArchive(id, bytes);
-        var verified = PluginPackages.verifyPackage(bytes, snapshot.policy(id));
-        if (!id.equals(verified.plugin().manifest().id())) throw new SecurityException("Package identity mismatch");
-        return verified;
+        var details = PluginPackages.verifyPackageDetails(bytes, snapshot.policy(id));
+        if (!id.equals(details.verified().plugin().manifest().id())) throw new SecurityException("Package identity mismatch");
+        return details;
     }
 
     /** Returns installed identities without trusting their unsigned filenames as metadata. */

@@ -46,6 +46,59 @@ class PluginSharedSessionTest {
         JsonFrames.write(output, PluginWire.response(id, contributions()));
     }
 
+    @Test void configuredHttpRejectsTheOldGenerationWhenAnIdenticallyNamedServiceChanges() throws Exception {
+        var fixture = new TestPackages(Set.of());
+        var grants = Set.of("commands", "net.http.async");
+        var policy = new PluginPolicy(fixture.policy.publishers(), Set.of("test.plugin"), Set.of(), grants);
+        var store = new PluginStore(temporary.resolve("network"));
+        store.install(fixture.archive("""
+                {"id":"test.plugin","version":"2","apiVersion":2,"minimumApiRevision":9,
+                 "publisher":"test","entryPoint":"example.Tools","permissions":["commands","net.http.async"],
+                 "networkConfiguration":{"title":"Service settings","endpointExample":"https://example.org/api",
+                 "parameterLabel":"Service ID","parameterExample":"model"}}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "test.plugin", policy);
+        var firstConfiguration = new CompletableFuture<PluginExternalServices.HttpConfiguration>();
+        var nextConfiguration = new CompletableFuture<PluginExternalServices.HttpConfiguration>();
+        try (var registry = new PluginRegistry(store, policy, _ -> new Script((input, output) -> {
+            long activation = PluginWire.id(JsonFrames.read(input).getAsJsonObject());
+            JsonFrames.write(output, PluginWire.response(activation, new PluginContributions(List.of(
+                    new PluginContributions.Command("probe", "Probe", Set.of(PluginContributions.Location.MENU))))));
+            var first = JsonFrames.read(input).getAsJsonObject();
+            JsonFrames.write(output, PluginWire.request(1, "net.http.configuration.details", "doc"));
+            var old = PluginWire.JSON.fromJson(JsonFrames.read(input).getAsJsonObject().get("result"),
+                    PluginExternalServices.HttpConfiguration.class);
+            firstConfiguration.complete(old);
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(first), true));
+            var second = JsonFrames.read(input).getAsJsonObject();
+            var request = new PluginExternalServices.ConfiguredHttpRequest(
+                    new PluginExternalServices.AsyncHttpRequest("doc", "test", "e30="), old.generation());
+            JsonFrames.write(output, PluginWire.request(2, "net.http.async.configured", request));
+            assertTrue(JsonFrames.read(input).getAsJsonObject().get("failed").getAsBoolean());
+            JsonFrames.write(output, PluginWire.request(3, "net.http.configuration.details", "doc"));
+            nextConfiguration.complete(PluginWire.JSON.fromJson(JsonFrames.read(input).getAsJsonObject().get("result"),
+                    PluginExternalServices.HttpConfiguration.class));
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(second), true));
+            while (JsonFrames.read(input) != null) { }
+        }), _ -> { }, Duration.ofSeconds(3))) {
+            registry.updateServicePolicy(policy.withExternalServices(Map.of("test.plugin",
+                    Set.of(new PluginServicePolicy.Endpoint("https://example.org", "/api")))));
+            registry.configureHttpEndpoint("test.plugin", "https://example.org/api/first", "", false, "same-model");
+            var registration = registry.registerDocument("test.plugin", "doc", context("doc", new AtomicInteger()),
+                    () -> {}, grants).toCompletableFuture().get(3, TimeUnit.SECONDS);
+            try {
+                var handle = registration.handle();
+                handle.execute(new PluginCommand("probe", "doc")).toCompletableFuture().get(3, TimeUnit.SECONDS);
+                var old = firstConfiguration.get(3, TimeUnit.SECONDS);
+                assertEquals("same-model", old.parameter());
+                registry.configureHttpEndpoint("test.plugin", "https://example.org/api/second", "", false, "same-model");
+                handle.execute(new PluginCommand("probe", "doc")).toCompletableFuture().get(3, TimeUnit.SECONDS);
+                var current = nextConfiguration.get(3, TimeUnit.SECONDS);
+                assertEquals(old.parameter(), current.parameter());
+                assertNotEquals(old.generation(), current.generation());
+            } finally { registration.close(); }
+        }
+    }
+
     @Test void closingOneDocumentDiscardsItsPendingFullAndRangeReadWithoutStoppingItsSibling() throws Exception {
         for (boolean ranged : List.of(false, true)) {
             var fixture = new TestPackages();

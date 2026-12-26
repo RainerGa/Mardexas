@@ -25,6 +25,11 @@ public interface PluginV2 extends Plugin {
         return CompletableFuture.completedFuture(new PluginRenderersV2.Result(false, java.util.List.of()));
     }
 
+    /** Receives the result of a broker-owned asynchronous HTTP request. */
+    default CompletionStage<Void> onHttpResult(PluginExternalServices.AsyncHttpResult result) {
+        return CompletableFuture.completedFuture(null);
+    }
+
     /** Receives only bounded broker-attributed requests from active signed peers. */
     default CompletionStage<PluginExternalServices.Reply> onServiceCall(PluginExternalServices.Invocation request) {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Service unavailable"));

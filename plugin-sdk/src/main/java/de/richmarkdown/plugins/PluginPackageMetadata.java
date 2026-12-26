@@ -6,6 +6,18 @@ import java.util.Set;
 
 /** Versioned signed metadata without changing the frozen v1 manifest record shape. */
 public record PluginPackageMetadata(PluginManifest manifest, Set<String> optionalPermissions) {
+    /** Signed labels and examples for the host's network configuration dialog.
+     * The service parameter is visible to the plugin; credentials are broker-only. */
+    public record NetworkConfiguration(String title, String endpointExample, String parameterLabel, String parameterExample) {
+        public NetworkConfiguration {
+            for (String value : java.util.List.of(title, endpointExample, parameterLabel, parameterExample)) {
+                if (value.isBlank() || value.length() > 256 || value.codePoints().anyMatch(Character::isISOControl))
+                    throw new IllegalArgumentException("Invalid network configuration description");
+            }
+            new PluginExternalServices.HttpRequest("host", endpointExample, "POST", "application/json", "");
+        }
+    }
+
     /** Validates optional, independently consented permissions. */
     public PluginPackageMetadata {
         java.util.Objects.requireNonNull(manifest);

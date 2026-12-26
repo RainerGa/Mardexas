@@ -3,14 +3,11 @@ package de.richmarkdown.findreplace;
 import com.gluonhq.richtextarea.RichTextArea;
 import com.gluonhq.richtextarea.RichTextAreaSkin;
 import com.gluonhq.richtextarea.Selection;
-import com.gluonhq.richtextarea.model.Decoration;
 import com.gluonhq.richtextarea.model.DecorationModel;
 import com.gluonhq.richtextarea.model.Document;
 import com.gluonhq.richtextarea.model.ParagraphDecoration;
 import com.gluonhq.richtextarea.model.TextBuffer;
 import com.gluonhq.richtextarea.model.TextDecoration;
-import com.gluonhq.richtextarea.model.TextUnit;
-import com.gluonhq.richtextarea.model.Unit;
 import com.gluonhq.richtextarea.viewmodel.RichTextAreaViewModel;
 import javafx.event.ActionEvent;
 
@@ -179,47 +176,25 @@ public class FindReplaceEngine {
     private int toTextPosition(int editorPosition) {
         TextBuffer textBuffer = viewModel.getTextBuffer();
         int position = Math.max(0, Math.min(editorPosition, textBuffer.getTextLength()));
-        return textBuffer.getText(0, position).length();
+        return textBuffer.getExportedPosition(position);
     }
 
     private Selection toEditorSelection(int textStart, int textEnd) {
-        String text = getText();
-        int start = Math.max(0, Math.min(textStart, text.length()));
-        int end = Math.max(start, Math.min(textEnd, text.length()));
-        return new Selection(toEditorPosition(start, false, text.length()),
-                toEditorPosition(end, true, text.length()));
+        TextBuffer buffer = viewModel.getTextBuffer();
+        int start = Math.max(0, textStart);
+        return new Selection(toEditorPosition(buffer, start, false),
+                toEditorPosition(buffer, Math.max(start, textEnd), true));
     }
 
-    private int toEditorPosition(int textPosition, boolean selectionEnd, int totalTextLength) {
-        TextBuffer textBuffer = viewModel.getTextBuffer();
-        int target = Math.max(0, Math.min(textPosition, totalTextLength));
-        int[] currentTextPosition = {0};
-        int[] currentEditorPosition = {0};
-        int[] editorPosition = {-1};
-        textBuffer.walkFragments((Unit unit, Decoration decoration) -> {
-            if (editorPosition[0] >= 0) {
-                return;
-            }
-            String unitText = unit.getText();
-            int textLength = unitText.length();
-            if (target <= currentTextPosition[0] + textLength) {
-                int offset = target - currentTextPosition[0];
-                if (unit instanceof TextUnit) {
-                    editorPosition[0] = currentEditorPosition[0] + offset;
-                } else if (offset == 0) {
-                    editorPosition[0] = currentEditorPosition[0];
-                } else if (offset == textLength || selectionEnd) {
-                    editorPosition[0] = currentEditorPosition[0] + unit.length();
-                } else {
-                    // Serialized image/emoji text can be wider than its editor position.
-                    editorPosition[0] = currentEditorPosition[0];
-                }
-            } else {
-                currentTextPosition[0] += textLength;
-                currentEditorPosition[0] += unit.length();
-            }
-        }, 0, textBuffer.getTextLength());
-        return editorPosition[0] >= 0 ? editorPosition[0] : textBuffer.getTextLength();
+    private static int toEditorPosition(TextBuffer buffer, int target, boolean selectionEnd) {
+        int position = buffer.getInternalPosition(target);
+        if (position < 0) return buffer.getTextLength();
+        // An offset inside an emoji, image or block maps to its leading edge.
+        // Include that whole unit at the end of a selection, but never the next one.
+        if (selectionEnd && buffer.getExportedPosition(position) < target) {
+            return Math.min(position + 1, buffer.getTextLength());
+        }
+        return position;
     }
 
     public Selection getSelection() {
@@ -559,7 +534,7 @@ public class FindReplaceEngine {
                     replaced = true;
                     // Caret ans Ende des Ersatztexts setzen, damit die Folgesuche
                     // hinter dem Ersatz weiterlaeuft (LO-Verhalten).
-                    viewModel.setCaretPosition(toEditorPosition(start + resolved.length(), true, getText().length()));
+                    viewModel.setCaretPosition(toEditorPosition(viewModel.getTextBuffer(), start + resolved.length(), true));
                     viewModel.clearSelection();
                 }
             }

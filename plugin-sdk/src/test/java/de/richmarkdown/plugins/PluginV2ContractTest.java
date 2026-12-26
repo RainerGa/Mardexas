@@ -72,6 +72,20 @@ class PluginV2ContractTest {
         assertEquals(future, failure.revision());
     }
 
+    @Test void networkDescriptionRequiresSignedRevisionAndNetworkPermission() throws Exception {
+        String metadata = """
+                {"id":"example.tools","version":"1","apiVersion":2,"minimumApiRevision":7,"publisher":"test",
+                "entryPoint":"example.Tools","permissions":["net.http.async"],
+                "networkConfiguration":{"title":"Service settings","endpointExample":"https://example.org/api",
+                "parameterLabel":"Service ID","parameterExample":"example-service"}}
+                """;
+        assertEquals(Set.of("net.http.async"), parse(metadata).manifest().permissions());
+        assertThrows(IOException.class, () -> parse(metadata.replace("\"minimumApiRevision\":7", "\"minimumApiRevision\":6")));
+        assertThrows(IOException.class, () -> parse(metadata.replace("net.http.async", "commands")));
+        assertThrows(IOException.class, () -> parse(metadata.replace("parameterExample", "unknown")));
+        assertThrows(IOException.class, () -> parse(metadata.replace("https://example.org/api", "file:///example")));
+    }
+
     @Test void optionalPermissionsNeedBothPolicyAndHostConsent() throws Exception {
         var metadata = parse(METADATA);
         var key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic();

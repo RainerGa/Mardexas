@@ -30,6 +30,9 @@ final class ScopedPluginContext implements PluginContext, PluginWorkspace, Edito
     @Override public CompletionStage<PluginWorkspace.Result> workspace(PluginWorkspace.Request request) {
         return call(request.documentId(), context -> workspace(context).workspace(request));
     }
+    @Override public CompletionStage<WorkspaceAutomation.Result> automateWorkspace(WorkspaceAutomation.Request request) {
+        return call(request.documentId(), context -> workspace(context).automateWorkspace(request));
+    }
     @Override public CompletionStage<Boolean> executeHostCommand(HostCommand request) {
         return call(request.documentId(), context -> workspace(context).executeHostCommand(request));
     }

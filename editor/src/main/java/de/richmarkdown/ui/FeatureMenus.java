@@ -10,6 +10,8 @@ import de.richmarkdown.markdown.MarkdownWriter;
 import de.richmarkdown.ui.dialogs.WritingAssistActions;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 
@@ -108,8 +110,53 @@ public final class FeatureMenus {
         javafx.beans.value.ChangeListener<Number> lengthChanged = (observable, oldValue, value) -> live.request();
         editor.getControl().textLengthProperty().addListener(lengthChanged);
         window.addFeatureDisposer(() -> { editor.removeChangeListener(changed); editor.getControl().textLengthProperty().removeListener(lengthChanged); live.close(); });
+        // Capture the original positional aliases before grouping the contributed commands.
         CommandIdentity.assign(menus);
+        var file = CommandIdentity.menu(menus, "menu.file");
+        moveBefore(file, "file.printLayout", "menu.print");
+        separateBefore(file, "file.printLayout");
+
+        var insert = CommandIdentity.menu(menus, "menu.insert");
+        moveBefore(insert, "insert.codeAssistant", "menu.writingAssist");
+        separateBefore(insert, "menu.codeBlock");
+        separateBefore(insert, "menu.writingAssist");
+
+        var tools = CommandIdentity.menu(menus, "menu.extras");
+        moveBefore(tools, "tools.writingDashboard", "menu.tools.checkIssues");
+        moveBefore(tools, "menu.links", "tools.accessibility");
+        separateBefore(tools, "menu.tools.checkIssues");
+        separateBefore(tools, "tools.accessibility");
+        separateBefore(tools, "search.folder");
+
+        var windows = CommandIdentity.menu(menus, "menu.window");
+        moveBefore(windows, "menu.documentTabs", "menu.closeAll");
+        separateBefore(windows, "menu.documentTabs");
+        separateBefore(windows, "menu.closeAll");
+
+        var help = CommandIdentity.menu(menus, "menu.help");
+        moveBefore(help, "menu.language", "menu.licensing");
+        var about = command(help, "menu.about");
+        help.getItems().remove(about);
+        help.getItems().addAll(new SeparatorMenuItem(), about);
+        separateBefore(help, "menu.licensing");
     }
+
+    private static MenuItem command(Menu menu, String id) {
+        return menu.getItems().stream().filter(entry -> id.equals(entry.getId())).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Missing menu command: " + id));
+    }
+
+    private static void moveBefore(Menu menu, String id, String anchor) {
+        var items = menu.getItems();
+        var entry = command(menu, id);
+        items.remove(entry);
+        items.add(items.indexOf(command(menu, anchor)), entry);
+    }
+
+    private static void separateBefore(Menu menu, String id) {
+        menu.getItems().add(menu.getItems().indexOf(command(menu, id)), new SeparatorMenuItem());
+    }
+
     private static javafx.scene.control.MenuItem item(String id, String label, Runnable action) {
         var item = FeatureUi.item(label, action);
         item.setId(id);

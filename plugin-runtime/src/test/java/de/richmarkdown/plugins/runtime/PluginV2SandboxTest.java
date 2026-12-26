@@ -67,4 +67,74 @@ class PluginV2SandboxTest {
         }
     }
 
+    @Test void startupFailureIncludesRemoteAndHostCauses() throws Exception {
+        var fixture = new TestPackages(Set.of("document.read"));
+        for (Class<?> entry : java.util.List.of(BrokenConstructor.class, BrokenActivation.class, BrokenHostService.class)) {
+            byte[] metadata = ("""
+                    {"id":"test.plugin","version":"2","apiVersion":2,"publisher":"test",
+                     "entryPoint":"%s","permissions":["document.read"]}
+                    """).formatted(entry.getName()).getBytes(StandardCharsets.UTF_8);
+            var jarBytes = new ByteArrayOutputStream();
+            String resource = entry.getName().replace('.', '/') + ".class";
+            try (var jar = new JarOutputStream(jarBytes); var input = entry.getResourceAsStream("/" + resource)) {
+                jar.putNextEntry(new JarEntry(resource));
+                java.util.Objects.requireNonNull(input).transferTo(jar);
+                jar.closeEntry();
+            }
+            Path directory = Files.createDirectory(temporary.resolve(entry.getSimpleName()));
+            Path archive = directory.resolve("failure.mpx");
+            Files.write(archive, PluginPackager.sign(metadata, jarBytes.toByteArray(), fixture.key.getPrivate()));
+            var store = new PluginStore(directory.resolve("store"));
+            store.install(archive, fixture.policy);
+            var launcher = SandboxLaunchers.fromInstallation(directory.resolve("work"));
+            PluginContext context = new PluginContext() {
+                @Override public CompletionStage<DocumentSnapshot> readDocument(String id) {
+                    return CompletableFuture.failedFuture(new java.io.IOException("Missing startup configuration"));
+                }
+                @Override public CompletionStage<Long> applyEdit(DocumentEdit edit) {
+                    return CompletableFuture.failedFuture(new UnsupportedOperationException());
+                }
+            };
+            try (var registry = new PluginRegistry(store, fixture.policy, launcher, event -> { }, Duration.ofSeconds(15))) {
+                var failure = assertThrows(java.util.concurrent.ExecutionException.class, () ->
+                        registry.start("test.plugin", Set.of("doc"), context, () -> { }, Set.of("document.read"))
+                                .toCompletableFuture().get(20, TimeUnit.SECONDS));
+                var trace = new java.io.StringWriter();
+                failure.printStackTrace(new java.io.PrintWriter(trace));
+                assertTrue(trace.toString().contains("Missing startup configuration"), trace.toString());
+                assertTrue(trace.toString().contains("Caused by: java.io.IOException"), trace.toString());
+                if (entry == BrokenHostService.class) {
+                    assertTrue(trace.toString().contains("Host service document.read failed"), trace.toString());
+                    assertTrue(trace.toString().contains("Host denied service request"), trace.toString());
+                }
+            }
+        }
+    }
+
+    public static final class BrokenConstructor implements PluginV2 {
+        public BrokenConstructor() {
+            throw new IllegalStateException("Initialization failed", new java.io.IOException("Missing startup configuration"));
+        }
+        @Override public CompletionStage<Void> activate(PluginContextV2 context, HostCapabilities capabilities) {
+            return CompletableFuture.completedFuture(null);
+        }
+        @Override public void close() { }
+    }
+
+    public static final class BrokenActivation implements PluginV2 {
+        @Override public CompletionStage<Void> activate(PluginContextV2 context, HostCapabilities capabilities) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Activation failed",
+                    new java.io.IOException("Missing startup configuration")));
+        }
+        @Override public void close() { }
+    }
+
+
+    public static final class BrokenHostService implements PluginV2 {
+        @Override public CompletionStage<Void> activate(PluginContextV2 context, HostCapabilities capabilities) {
+            return context.readDocument("doc").thenAccept(_ -> { });
+        }
+        @Override public void close() { }
+    }
+
 }

@@ -216,6 +216,7 @@ int wmain(int argc, wchar_t **argv) {
     if (argc == 2 && wcscmp(argv[1], L"--system-policy") == 0) return read_system_policy();
     if (argc != 3 && argc != 4 && argc != 6) return 2;
     if (argc == 3 && wcscmp(argv[1], L"--policy") == 0) return read_policy(argv[2], FALSE);
+    wchar_t name[128];
     if (!job_name(argv[2], name, 128)) return 2;
     if (argc == 4 && wcscmp(argv[1], L"--stop") == 0) {
         wchar_t *tail = NULL;

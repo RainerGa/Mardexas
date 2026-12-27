@@ -484,6 +484,36 @@ public final class PluginRegistry implements AutoCloseable {
         return installPackage(archive, id, false);
     }
 
+    /** Commits personal approval and installation together, restoring the prior grant on failure. */
+    public CompletionStage<PluginManifest> installApproved(byte[] archive, String id, java.security.PublicKey key, Set<String> optional, boolean online) {
+        byte[] bytes = archive.clone();
+        Set<String> selected = Set.copyOf(optional);
+        return submit(() -> {
+            synchronized (this) {
+                requireOpen();
+                var previous = refreshDesktopTrust();
+                if (previous.managed() || online && !previous.allowsGitHub()) throw new SecurityException("Source denied");
+                var inspection = de.richmarkdown.plugins.PluginPackages.inspect(bytes, key);
+                if (!inspection.metadata().manifest().id().equals(id)) throw new SecurityException("Package mismatch");
+                var approved = desktopTrust.approve(bytes, inspection.publisherKey(), selected);
+                PluginManifest manifest;
+                try {
+                    var current = desktopTrust.load();
+                    if (current.managed() || online && !current.allowsGitHub()) throw new SecurityException("Source denied");
+                    current.requireArchive(id, bytes);
+                    manifest = store.install(bytes, id, current.policy(id));
+                } catch (IOException | GeneralSecurityException | RuntimeException failure) {
+                    desktopTrust.restoreApproval(id, previous, approved);
+                    throw failure;
+                }
+                replaceDesktopSnapshot(approved);
+                stop(id, PluginAudit.Kind.STOPPED);
+                event(id, PluginAudit.Kind.INSTALLED);
+                return manifest;
+            }
+        });
+    }
+
     /** Rechecks the source policy under the installation lock. */
     public CompletionStage<PluginManifest> installGitHub(byte[] archive, String id) {
         return installPackage(archive, id, true);

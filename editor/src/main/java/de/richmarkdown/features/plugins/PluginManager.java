@@ -517,14 +517,8 @@ public final class PluginManager implements AutoCloseable {
         if (selection.isEmpty()) { setBusy(false); return; }
         worker.execute(() -> {
             try {
-                if (online && !registry.refreshDesktopTrust().allowsGitHub()) throw new SecurityException("GitHub disabled");
-                trust.approve(archive, inspection.publisherKey(), selection.get());
-                snapshot = registry.refreshDesktopTrust();
-                if (online) {
-                    installOnline(archive, manifest.id());
-                    return;
-                }
-                registry.install(archive, manifest.id()).thenAccept(installed -> PluginActivationPreferences.forget(installed.id()))
+                registry.installApproved(archive, manifest.id(), inspection.publisherKey(), selection.get(), online)
+                        .thenAccept(installed -> PluginActivationPreferences.forget(installed.id()))
                         .whenComplete((value, failure) -> finishInstallation(failure));
             } catch (IOException | GeneralSecurityException | RuntimeException failure) { finishInstallation(failure); }
         });

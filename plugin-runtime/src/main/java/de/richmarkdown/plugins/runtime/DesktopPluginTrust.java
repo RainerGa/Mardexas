@@ -167,6 +167,10 @@ public final class DesktopPluginTrust {
         return change(manifest.id(), new Grant(grant, hash(bytes)), expected);
     }
 
+    void restoreApproval(String id, Snapshot previous, Snapshot approved) throws IOException, GeneralSecurityException {
+        change(id, previous.local.get(id), approved);
+    }
+
     /** Removes local consent for the selected plugin ID. */
     public Snapshot revoke(String id) throws IOException, GeneralSecurityException {
         requireId(id);

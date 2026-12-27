@@ -10,6 +10,23 @@ Document reads additionally require `document.read`; mutations require
 exported UTF-16 units. Object boundaries are indivisible. No plugin classes or
 JavaFX nodes enter the editor process.
 
+
+If the package requires an unsupported API version or revision, the plugin
+manager displays both requirements and rejects the installation. Use a
+compatible editor build with the original signed package.
+
+Revision 3 adds `DocumentStructure.Paragraph.codeBlock()` and
+`DocumentEventV2.baseRevision()`. The latter identifies the document state
+before the ordered deltas. A consumer that missed that state must refresh its
+index. Both SDK types retain their previous constructor. A host-confirmed v2 UI
+action can read the caret of its originating document with `document.caret.read`.
+
+Revision 4 adds the native calendar control `UiNode.Kind.DATE_PICKER`.
+Declare `"minimumApiRevision": 4` when using it. The initial value is empty
+or an ISO date such as `2028-02-29`. The control shows a localized date and
+sends the ISO value under its control ID on selection. A required date must
+be selected before submission.
+
 ### Presentation and UI
 
 - `editor.overlays`: `replaceOverlays(EditorOverlays)` updates a named ephemeral
@@ -46,6 +63,16 @@ Bare hosts attach the bottom dock and status slots using
 closing the registration detaches these contributions. `forWindow` and the `EditorPane` adapter attach
 them automatically. Disable, revoke or close removes controls, listeners, command
 registrations, presentation and pending dialogs.
+
+In the editor window and the EditorPane adapter, right-docked plugin views
+are grouped by plugin into labeled tabs. A plugin with several views has a
+single tab. Drag the divider to adjust the sidebar width, or focus it and use
+the left/right arrow keys. The width is saved in the application profile and
+restored on restart. Open editor documents share the preferred width. A temporarily smaller window limits the displayed width
+to leave room for the editor. Bare hosts retain control of their own layout.
+The workspace sidebar defines its own default command icon color because it
+sits outside the document's style hierarchy. Hosts can override
+`-rme-icon-color` on `.rme-workspace-sidebar`.
 
 ### Live document model
 
@@ -130,6 +157,24 @@ Host-Einwilligung. Lesen benötigt zusätzlich `document.read`, Schreiben
 exportierte UTF-16-Einheiten; Objekte bleiben atomar. Plugin-Klassen und
 JavaFX-Nodes gelangen nicht in den Editorprozess.
 
+
+Verlangt ein Paket eine nicht unterstützte API-Version oder Revision, zeigt
+der Plugin-Manager beide Anforderungen an und lehnt die Installation ab.
+Starte eine kompatible Editorversion mit dem unveränderten signierten Paket.
+
+Revision 3 ergänzt `DocumentStructure.Paragraph.codeBlock()` und
+`DocumentEventV2.baseRevision()`. Die Basisrevision bezeichnet den Zustand
+vor den geordneten Änderungen. Wenn dem Plugin dieser Stand fehlt, muss es
+seinen Index aktualisieren. Beide SDK-Typen behalten ihre bisherigen
+Konstruktoren. Eine vom Host ausgelöste v2-UI-Aktion darf mit
+`document.caret.read` den Cursor ihres Ursprungsdokuments lesen.
+
+Revision 4 ergänzt den Kalender `UiNode.Kind.DATE_PICKER`. Pakete mit diesem
+Steuerelement geben `"minimumApiRevision": 4` an. Der Startwert ist leer
+oder ein ISO-Datum wie `2028-02-29`. Der Kalender zeigt das lokale Datumsformat
+und übermittelt bei der Auswahl das ISO-Datum unter der Feld-ID. Ein Pflichtfeld
+erfordert vor dem Absenden eine Auswahl.
+
 ### Darstellung und UI
 
 - `editor.overlays`: `replaceOverlays` ersetzt ephemere, benannte Layer mit
@@ -168,6 +213,19 @@ und Toolbar ein. Derselbe Elterncontainer kann erneut übergeben werden;
 Schließen der Registrierung entfernt die Beiträge wieder. `forWindow` und `EditorPane` integrieren sie automatisch.
 Deaktivierung, Widerruf und Schließen entfernen Nodes, Listener, Commands,
 Präsentation und offene Dialoge.
+
+Im Editorfenster und im EditorPane-Adapter werden rechts angedockte
+Plugin-Ansichten in beschrifteten Tabs je Plugin zusammengefasst. Auch bei
+mehreren Ansichten erhält ein Plugin einen Tab. Die Breite des Seitenbereichs
+lässt sich durch Ziehen der Trennleiste oder mit den Pfeiltasten links/rechts
+bei fokussierter Trennleiste einstellen. Die Breite wird im Anwendungsprofil
+gespeichert und beim Neustart wiederhergestellt. Geöffnete Editor-Dokumente teilen
+sich diese bevorzugte Breite. Bei vorübergehend kleineren
+Fenstern wird die dargestellte Breite begrenzt, damit Platz für den Editor
+bleibt. Bare Hosts gestalten ihr Layout weiterhin selbst.
+Die Seitenleiste des Arbeitsbereichs liegt außerhalb der Stilhierarchie des
+Dokuments und definiert deshalb eine eigene Standardfarbe für Befehlssymbole.
+Hosts können `-rme-icon-color` auf `.rme-workspace-sidebar` anpassen.
 
 ### Live-Dokumentmodell
 
@@ -244,3 +302,109 @@ Bridges und externe Dienste beschreibt [Revision 2](PLUGIN_V2_WORKSPACE_SERVICES
 ## Workspace and services / Workspace und Dienste
 
 API v2 revision 2: [contracts, limits and reference / Verträge, Grenzen und Referenz](PLUGIN_V2_WORKSPACE_SERVICES.md).
+
+
+## Revision 8 / Vertragsrevision 8
+
+The native UI tree adds `FLOW` (wrapping layout), `DETAILS` (collapsible single
+child), `CHAT_MESSAGE` (labelled message with copy action), `COMPOSER` (bounded
+multiline input), `PRIMARY_BUTTON` and `NETWORK_BUTTON` (trusted host network
+configuration, requiring `net.http.async`; optional `primary` styling). A composer may specify the submit
+and cancel control IDs in `options`. Enter submits and Shift+Enter inserts a
+newline; Escape activates the specified cancel control when available. A scroll
+node may specify `end` to initially position the view at its end. These controls
+use the existing data-only tree limits and UI-event contract. Declare signed
+minimum API revision 8 when using them.
+
+Die nativen UI-Bäume unterstützen `FLOW` (umfließendes Layout), `DETAILS`
+(aufklappbarer Einzelinhalt), `CHAT_MESSAGE` (beschriftete Nachricht mit
+Kopierfunktion), `COMPOSER` (begrenzte mehrzeilige Eingabe), `PRIMARY_BUTTON`
+und `NETWORK_BUTTON` (vertrauenswürdiger Host-Netzwerkdialog mit Recht
+`net.http.async`; optionale Hervorhebung mit `primary`). Die ersten beiden `options` des Composers können die
+Kennungen der Sende- und Abbruchschaltflächen angeben. Enter sendet,
+Umschalt+Enter erzeugt einen Zeilenumbruch und Escape löst gegebenenfalls den
+Abbruch aus. Der Wert `end` eines Scroll-Knotens setzt die Anfangsposition ans
+Ende. Die vorhandenen Grenzen und Ereignisverträge gelten weiterhin. Die
+signierte Mindestrevision ist 8.
+
+
+Revision 8 also supports settings fields of type `DATA`. These retain the
+existing settings value limits and optimistic replacement semantics. The plugin
+provides its own presentation; generic host settings forms preserve the stored
+values when saving or resetting visible fields.
+
+Revision 8 unterstützt außerdem Einstellungsfelder vom Typ `DATA`. Die
+vorhandenen Wertgrenzen und die revisionsgebundenen Schreibvorgänge gelten
+weiterhin. Das Plugin stellt eine eigene Bedienoberfläche bereit. Allgemeine
+Host-Einstellungsdialoge erhalten die gespeicherten Werte beim Speichern oder
+Zurücksetzen sichtbarer Felder.
+
+
+## Revision 10 / Vertragsrevision 10
+
+Native plugin UI trees support `HEADING` (title in `label`, supporting text in
+`value`), `ACTION_CARD` (button with title and short description in `value`,
+optional host command icon ID in the first `options` entry, optional composer
+submit ID in the second entry to focus that composer on action), and `CARD_GRID`
+(responsive one- to three-column layout for child controls). Cards use the host
+theme, native keyboard focus, accessible names and existing UI action events.
+Package manifests using these node kinds declare signed minimum revision 10.
+
+Die nativen Plugin-Oberflächen unterstützen `HEADING` (Titel in `label`,
+Begleittext in `value`), `ACTION_CARD` (Schaltfläche mit Titel und kurzer
+Beschreibung in `value`, optionale Host-Symbolkennung im ersten `options`-Eintrag,
+optionale Composer-Sendekennung im zweiten Eintrag für den Eingabefokus)
+und `CARD_GRID` (responsive Anordnung der Kindknoten in einer bis drei Spalten).
+Karten verwenden das Host-Design, nativen Tastaturfokus, zugängliche Namen
+und die bestehenden UI-Ereignisse. Pakete mit diesen Knoten deklarieren die
+signierte Mindestrevision 10.
+
+## Window session / Fenstersitzung
+
+**English.** In the desktop workspace a single right dock spans the window. Selecting
+a document or focusing a split editor switches the document context. The selected
+plugin remains visible. A v2 plugin with `ui.panels` can implement
+`onShowView(documentId)` to publish a right panel for the requested registration,
+including after process recycling. Keep this callback free of document edits and
+other side effects. Standalone integrations retain their existing layouts.
+
+Revision 11 provides `readSession(key)` and `writeSession(PluginSessionData)` during
+document callbacks. A missing key returns revision zero and an empty value. Use
+the returned revision for the next write. Stale writes and quota violations fail
+without changing the previous value. Each activation shares at most 256 keys and
+8 MiB of UTF-8 values across its documents. Keys have 1–128 ASCII letters, digits,
+periods, hyphens or underscores. Values have at most 2,000,000 UTF-16 units and
+must fit the negotiated message budget. This volatile memory survives runner
+replacement. It is cleared on deactivation, revocation and window closure.
+It requires no `settings` grant. Never store an approval for replay.
+For a user-initiated view change, a `COMPOSER` may request focus at the end of its
+text with `focus` as the third option after the submit and cancel IDs.
+
+**Deutsch.** Eine rechte Leiste nutzt die gesamte Höhe des Arbeitsfensters.
+Dokumentwechsel und Fokuswechsel in der geteilten Ansicht aktualisieren den Kontext.
+Das gewählte Plugin bleibt sichtbar. Ein v2-Plugin mit `ui.panels` kann in
+`onShowView(documentId)` die passende Ansicht veröffentlichen, auch nach einem
+Prozesswechsel. Der Aufruf dient nur der Darstellung. Eigenständige Integrationen
+behalten ihre bisherige Anordnung.
+
+Bei einem vom Benutzer ausgelösten Ansichtswechsel kann ein `COMPOSER` mit
+`focus` als dritter Option nach den Kennungen für Senden und Abbrechen den
+Eingabefokus am Textende anfordern.
+
+Revision 11 bietet bei Dokumentaufrufen `readSession(key)` und
+`writeSession(PluginSessionData)`. Neue Schlüssel liefern Revision null und
+einen leeren Wert. Für den nächsten Schreibzugriff die zurückgegebene Revision
+verwenden. Veraltete Schreibzugriffe und Überschreitungen der Grenzen lassen den
+bisherigen Wert bestehen. Eine Aktivierung teilt höchstens 256 Schlüssel und
+8 MiB UTF-8-Werte über alle Dokumente. Schlüssel bestehen aus 1–128 ASCII-Buchstaben,
+Ziffern, Punkten, Bindestrichen oder Unterstrichen. Werte dürfen höchstens
+2.000.000 UTF-16-Einheiten umfassen und müssen in das Nachrichtenbudget passen.
+Der Arbeitsspeicher übersteht den Prozesswechsel. Deaktivierung, Widerruf und
+Schließen des Fensters leeren ihn. Er benötigt keine Freigabe für `settings`.
+Bestätigungen dürfen nicht zur Wiederverwendung gespeichert werden.
+
+## Revision 12 / Vertragsrevision 12
+
+Declare signed minimum revision 12 for these native controls. `ICON_BUTTON` uses its label and one host command icon ID in `options`. `VERTICAL_SPLIT` takes two children in top-to-bottom order. Its `min` gives the lower region's percentage from 1 to 99. A `SCROLL` in a vertical box can use `limit` in `options` to cap its height at `min` percent of the box. The `fill` option lets scroll content fill the viewport and a composer fill its remaining vertical space.
+
+Die signierte Mindestrevision 12 ermöglicht folgende native Bedienelemente. `ICON_BUTTON` verwendet die Beschriftung und eine Symbolkennung des Hosts in `options`. `VERTICAL_SPLIT` enthält zwei Bereiche von oben nach unten. `min` bestimmt den Anteil des unteren Bereichs in Prozent von 1 bis 99. Bei `SCROLL` in einer vertikalen Box begrenzt `limit` in `options` die Höhe auf `min` Prozent der Box. Mit `fill` füllt der Scrollinhalt den sichtbaren Bereich und die Eingabe den verfügbaren Restplatz.

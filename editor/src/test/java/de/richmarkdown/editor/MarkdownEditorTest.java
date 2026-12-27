@@ -1143,6 +1143,27 @@ class MarkdownEditorTest {
     }
 
     @Test
+    void findEngine_keepsVisibleMatchesInPlace() throws InterruptedException {
+        FxTestUtil.runAndWait(() -> editor.setMarkdown("Alpha Beta Alpha"));
+        de.richmarkdown.GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            var engine = new de.richmarkdown.findreplace.FindReplaceEngine(
+                    rta, ((com.gluonhq.richtextarea.RichTextAreaSkin) rta.getSkin()).getViewModel());
+            engine.setRevealRangeHandler(editor::revealRangeIfNeeded);
+            var scrolls = new java.util.concurrent.atomic.AtomicInteger();
+            paragraphListView().addEventHandler(javafx.scene.control.ScrollToEvent.scrollToTopIndex(),
+                    event -> scrolls.incrementAndGet());
+            var hits = engine.findAll("Alpha", new de.richmarkdown.findreplace.FindReplaceEngine.FindOptions());
+            for (var hit : hits) {
+                engine.selectMatch(hit, false);
+                assertEquals(hit.getStart(), engine.getSelection().getStart());
+                assertEquals(hit.getEnd(), engine.getSelection().getEnd());
+            }
+            assertEquals(0, scrolls.get());
+        });
+    }
+
+    @Test
     void findEngine_selectMatchRevealsOffscreenHit() throws InterruptedException {
         FxTestUtil.runAndWait(() -> editor.setMarkdown(longDocumentWithTarget(60)));
         de.richmarkdown.GuiTestSupport.pulses();
@@ -1150,7 +1171,7 @@ class MarkdownEditorTest {
         de.richmarkdown.findreplace.FindReplaceEngine engine =
                 FxTestUtil.callAndWait(() -> new de.richmarkdown.findreplace.FindReplaceEngine(
                         rta, ((com.gluonhq.richtextarea.RichTextAreaSkin) rta.getSkin()).getViewModel()));
-        engine.setRevealHandler(FxTestUtil.callAndWait(() -> editor::revealPosition));
+        engine.setRevealRangeHandler(editor::revealRangeIfNeeded);
         de.richmarkdown.findreplace.FindReplaceEngine.Match target = FxTestUtil.callAndWait(
                 () -> engine.findAll("ZIELWORT",
                         new de.richmarkdown.findreplace.FindReplaceEngine.FindOptions()).get(0));

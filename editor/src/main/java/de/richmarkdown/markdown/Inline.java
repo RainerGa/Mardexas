@@ -17,6 +17,8 @@
 
 package de.richmarkdown.markdown;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -273,5 +275,38 @@ public class Inline {
         public Inline build() {
             return new Inline(this);
         }
+    }
+
+    static List<Inline> mergeAdjacent(List<Inline> inlines) {
+        // Most runs already have distinct styles. Copy only when a merge is necessary.
+        List<Inline> merged = null;
+        for (int i = 0; i < inlines.size();) {
+            Inline first = inlines.get(i++);
+            if (i == inlines.size() || !sameFormat(first, inlines.get(i))) {
+                if (merged != null) merged.add(first);
+                continue;
+            }
+            if (merged == null) {
+                merged = new ArrayList<>(inlines.size());
+                merged.addAll(inlines.subList(0, i - 1));
+            }
+            StringBuilder text = new StringBuilder(first.getText());
+            do {
+                text.append(inlines.get(i++).getText());
+            } while (i < inlines.size() && sameFormat(first, inlines.get(i)));
+            merged.add(Inline.builder(text.toString())
+                    .bold(first.isBold()).italic(first.isItalic()).underline(first.isUnderline())
+                    .strikethrough(first.isStrikethrough()).code(first.isCode()).url(first.getUrl()).build());
+        }
+        return merged == null ? inlines : merged;
+    }
+
+    private static boolean sameFormat(Inline a, Inline b) {
+        return a.isBold() == b.isBold()
+                && a.isItalic() == b.isItalic()
+                && a.isUnderline() == b.isUnderline()
+                && a.isStrikethrough() == b.isStrikethrough()
+                && a.isCode() == b.isCode()
+                && Objects.equals(a.getUrl(), b.getUrl());
     }
 }

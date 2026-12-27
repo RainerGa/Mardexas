@@ -904,6 +904,16 @@ public class MarkdownEditor {
         scrollToParagraphWithPosition(position);
     }
 
+    /** Keeps a visible search hit in place, using the current skin after a skin change. */
+    public void revealRangeIfNeeded(Selection range) {
+        if (range == null || !range.isDefined()) return;
+        if (control.getSkin() instanceof RichTextAreaSkin skin) {
+            skin.revealRangeIfNeeded(range.getStart(), range.getEnd());
+        } else {
+            revealPosition(range.getEnd());
+        }
+    }
+
     /**
      * Scrollt den Absatz, der die gegebene Caret-Position enthält, in den
      * Sichtbereich (Ansprung oben – wie in Word/LibreOffice). Die Absatz-Liste
@@ -929,15 +939,17 @@ public class MarkdownEditor {
      */
     private static int indexOfParagraphWithPosition(
             java.util.List<com.gluonhq.richtextarea.model.Paragraph> paragraphs, int position) {
-        int index = -1;
-        for (int i = 0; i < paragraphs.size(); i++) {
-            if (paragraphs.get(i).getStart() <= position) {
-                index = i;
+        int low = 0;
+        int high = paragraphs.size();
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (paragraphs.get(middle).getStart() <= position) {
+                low = middle + 1;
             } else {
-                break;
+                high = middle;
             }
         }
-        return index;
+        return low - 1;
     }
 
     /** Absatz-Liste des Editor-Skins (Style-Class der Bibliothek). */
@@ -1137,6 +1149,30 @@ public class MarkdownEditor {
             markSaved();
             notifyLifecycle(Lifecycle.OPENED);
         });
+    }
+
+    /** Associates an already parsed, securely loaded source with its normal save path. */
+    public void openProjectSnapshot(File file, com.gluonhq.richtextarea.model.Document source, String fingerprint) {
+        if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
+        cancelPendingIo();
+        viewModel().openImmediately(source);
+        currentFile = file;
+        diskFingerprint = fingerprint;
+        markSaved();
+        notifyLifecycle(Lifecycle.OPENED);
+    }
+
+    /** Source positions are only used when the rendered text still matches the loaded file. */
+    public void revealProjectPosition(int position, String expected) {
+        if (!getDocumentSnapshot().getText().equals(expected) || position < 0 || position > expected.length()) return;
+        var model = viewModel();
+        int internal = model.getTextBuffer().getInternalPosition(position);
+        if (internal >= 0) {
+            model.clearSelection();
+            model.setCaretPosition(internal);
+            revealPosition(internal);
+            control.requestFocus();
+        }
     }
 
     private record LoadedDocument(com.gluonhq.richtextarea.model.Document document, String fingerprint) { }

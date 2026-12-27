@@ -228,13 +228,14 @@ public class FindReplaceDialog extends Stage {
         String search = findText();
         if (search.isEmpty()) { statusLabel.setText(""); return; }
         FindReplaceEngine.FindOptions o = buildOptions();
-        if (engine.compilePattern(search, o) == null) { statusLabel.setText(I18n.text("dialog.findReplace.invalidRegex")); return; }
-        List<FindReplaceEngine.Match> all = engine.findAll(search, o);
+        var pattern = engine.compilePattern(search, o);
+        if (pattern == null) { statusLabel.setText(I18n.text("dialog.findReplace.invalidRegex")); return; }
+        var all = engine.summarizeMatches(pattern, o);
         remember(findBox, search);
         rememberCriteria(search, o);
-        if (all.isEmpty()) { statusLabel.setText(I18n.text("dialog.findReplace.noMatch")); return; }
-        engine.selectMatch(all.get(0), false);
-        statusLabel.setText(MessageFormat.format(I18n.text("dialog.findReplace.foundCount"), all.size()));
+        if (all.count() == 0) { statusLabel.setText(I18n.text("dialog.findReplace.noMatch")); return; }
+        engine.selectMatch(all.first(), false);
+        statusLabel.setText(MessageFormat.format(I18n.text("dialog.findReplace.foundCount"), all.count()));
     }
     void findNext() {
         String search = findText();

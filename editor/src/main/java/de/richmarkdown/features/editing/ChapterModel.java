@@ -30,31 +30,42 @@ public final class ChapterModel {
             }
             start = end + 1;
         }
-        // Monotonic stack finds section ends in O(number of headings).
-        int[] ends = new int[headings.size()]; Arrays.fill(ends, text.length());
-        var stack = new ArrayDeque<Integer>();
-        for (int i = 0; i < headings.size(); i++) {
-            while (!stack.isEmpty() && headings.get(stack.peek()).level() >= headings.get(i).level()) ends[stack.pop()] = headings.get(i).start();
-            stack.push(i);
+        int size = headings.size();
+        if (size == 0) return List.of();
+        // Store heading indices as section boundaries, including the end of the document.
+        int[] ends = new int[size];
+        Arrays.fill(ends, size);
+        int[] stack = new int[size];
+        int depth = 0;
+        for (int i = 0; i < size; i++) {
+            while (depth > 0 && headings.get(stack[depth - 1]).level() >= headings.get(i).level()) {
+                ends[stack[--depth]] = i;
+            }
+            stack[depth++] = i;
         }
-        // Prefix word counts avoid rescanning every nested chapter.
-        int[] starts = headings.stream().mapToInt(Heading::start).toArray();
-        int[] counts = new int[headings.size()];
-        int count = 0, nextHeading = 0; boolean inWord = false;
-        for (int i = 0; i < text.length();) {
-            if (nextHeading < starts.length && i == starts[nextHeading]) counts[nextHeading++] = count;
-            int codePoint = text.codePointAt(i);
-            boolean word = Character.isLetterOrDigit(codePoint);
-            if (word && !inWord) count++;
-            inWord = word;
-            i += Character.charCount(codePoint);
+        // Heading offsets are line starts, so words cannot cross these boundaries.
+        // Count each segment once and omit the preamble before the first chapter.
+        int[] counts = new int[size + 1];
+        for (int i = 0; i < size; i++) {
+            int end = i + 1 == size ? text.length() : headings.get(i + 1).start();
+            int count = counts[i];
+            boolean inWord = false;
+            for (int position = headings.get(i).start(); position < end;) {
+                int codePoint = text.codePointAt(position);
+                boolean word = Character.isLetterOrDigit(codePoint);
+                if (word && !inWord) count++;
+                inWord = word;
+                position += Character.charCount(codePoint);
+            }
+            counts[i + 1] = count;
         }
-        var result = new ArrayList<Chapter>();
-        for (int i = 0; i < headings.size(); i++) {
+        var result = new ArrayList<Chapter>(size);
+        for (int i = 0; i < size; i++) {
             var h = headings.get(i);
-            int endIndex = Arrays.binarySearch(starts, ends[i]);
-            int endCount = endIndex < 0 ? count : counts[endIndex];
-            result.add(new Chapter(h.level(), h.title(), h.start(), h.bodyStart(), ends[i], endCount - counts[i]));
+            int endIndex = ends[i];
+            int end = endIndex == size ? text.length() : headings.get(endIndex).start();
+            result.add(new Chapter(h.level(), h.title(), h.start(), h.bodyStart(), end,
+                    counts[endIndex] - counts[i]));
         }
         return List.copyOf(result);
     }

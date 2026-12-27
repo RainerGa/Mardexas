@@ -10,6 +10,58 @@ import java.util.*;
 /** Descriptor-relative traversal; platforms lacking SecureDirectoryStream fail closed. */
 final class PluginWorkspaceFiles {
     private PluginWorkspaceFiles() { }
+    record Listing(List<String> paths, boolean complete) { }
+
+    static Listing markdownFiles(Path root, Runnable authorize) throws IOException {
+        var scan = new Scan();
+        try (var directory = parent(root, "list")) {
+            collect(directory, "", scan, 0, authorize);
+            scan.paths.sort(String::compareTo);
+            return new Listing(List.copyOf(scan.paths), scan.complete);
+        }
+    }
+
+    private static final class Scan {
+        final List<String> paths = new ArrayList<>();
+        int remaining = 10000;
+        boolean complete = true;
+    }
+
+    private static void collect(SecureDirectoryStream<Path> directory, String prefix, Scan scan,
+            int depth, Runnable authorize) throws IOException {
+        for (Path entry : directory) {
+            if (scan.remaining <= 0 || scan.paths.size() >= 256) {
+                scan.complete = false;
+                return;
+            }
+            if ((--scan.remaining & 63) == 0) authorize.run();
+            Path name = entry.getFileName();
+            if (name == null || name.toString().startsWith(".")) continue;
+            String relative = prefix + name;
+            try { PluginWorkspace.relativePath(relative); }
+            catch (IllegalArgumentException invalid) { continue; }
+            var view = directory.getFileAttributeView(name, java.nio.file.attribute.BasicFileAttributeView.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            try {
+                var attributes = view.readAttributes();
+                if (attributes.isDirectory()) {
+                    if (depth == 15) {
+                        scan.complete = false;
+                        continue;
+                    }
+                    try (var child = directory.newDirectoryStream(name, LinkOption.NOFOLLOW_LINKS)) {
+                        collect(child, relative + "/", scan, depth + 1, authorize);
+                    }
+                } else if (attributes.isRegularFile()) {
+                    String lower = relative.toLowerCase(Locale.ROOT);
+                    if (lower.endsWith(".md") || lower.endsWith(".markdown")) scan.paths.add(relative);
+                }
+            } catch (NoSuchFileException disappeared) {
+                scan.complete = false;
+            }
+        }
+    }
+
     static byte[] read(Path root, String relative, int offset, int budget) throws IOException {
         PluginWorkspace.relativePath(relative);
         try (var parent = parent(root, relative)) {

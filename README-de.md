@@ -39,13 +39,13 @@ Mardexas ist eine native Desktop-Anwendung auf Basis von **JavaFX 25**.
 
 ---
 
-## Plugin-Unterstützung in Mardexas 1.3.1
+## Plugin-Unterstützung in Mardexas 1.4.0
 
-Mit der Plugin-API v2 können Entwickler den Editor um eigene Befehle und Dokumentwerkzeuge wie Diagnosen erweitern. **Für Mardexas 1.3.1 sind noch keine Plugins öffentlich verfügbar.** Die Veröffentlichung der ersten Plugins ist als nächster Schritt geplant.
+Mit der Plugin-API v2 können Entwickler den Editor um eigene Befehle und Dokumentwerkzeuge wie Diagnosen erweitern. Unter Extras → Plugins verwalten lassen sich signierte Pakete aus einer Datei oder von GitHub installieren.
 
-Version 1.3.1 verbessert die Bearbeitung großer Dokumente und baut ihre Seitenansicht schrittweise auf.
+Version 1.4.0 verbessert die Bearbeitung großer Dokumente und baut ihre Seitenansicht schrittweise auf.
 
-[Plugin-Leitfaden](docs/PLUGINS.md) · [Release-Hinweise](releases/1.3.1.md)
+[Plugin-Leitfaden](docs/PLUGINS.md) · [Release-Hinweise](releases/1.4.0.md)
 
 ## Download & Installation
 
@@ -121,6 +121,19 @@ String markdown = editor.getMarkdown();
 ```
 
 Ausführliche Details finden Sie in [docs/API.md](docs/API.md).
+
+---
+
+## Plugin-Verwaltung
+
+Das experimentelle Java-Plugin-System unterstützt signierte `.mpx`-Pakete unter
+**Extras → Plugins verwalten**. Ist das Fehlen einer zentralen Administratorrichtlinie
+sicher feststellbar, können Benutzer Herausgeber und Rechte persönlich freigeben
+und Plugins ohne Administratorrechte installieren. In verwalteten Installationen
+hat eine geschützte systemweite Richtlinie Vorrang. Unternehmen können damit die
+Installation und Aktualisierung durch Benutzer sperren und administrativ
+bereitgestellte Plugins weiterhin erlauben oder sämtliche Plugins sperren. Beide Modi und ihre Plattformvoraussetzungen
+beschreibt die [Plugin-Verwaltung und Administration](docs/PLUGIN_ADMIN.md).
 
 ---
 

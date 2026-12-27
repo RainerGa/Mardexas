@@ -3,14 +3,11 @@ package de.richmarkdown.findreplace;
 import com.gluonhq.richtextarea.RichTextArea;
 import com.gluonhq.richtextarea.RichTextAreaSkin;
 import com.gluonhq.richtextarea.Selection;
-import com.gluonhq.richtextarea.model.Decoration;
 import com.gluonhq.richtextarea.model.DecorationModel;
 import com.gluonhq.richtextarea.model.Document;
 import com.gluonhq.richtextarea.model.ParagraphDecoration;
 import com.gluonhq.richtextarea.model.TextBuffer;
 import com.gluonhq.richtextarea.model.TextDecoration;
-import com.gluonhq.richtextarea.model.TextUnit;
-import com.gluonhq.richtextarea.model.Unit;
 import com.gluonhq.richtextarea.viewmodel.RichTextAreaViewModel;
 import javafx.event.ActionEvent;
 
@@ -122,7 +119,7 @@ public class FindReplaceEngine {
      * ist, wenn er ausserhalb des Viewports liegt. Default: no-op, damit
      * reine Logik-Tests ohne UI-Scroll laufen.
      */
-    private java.util.function.IntConsumer revealHandler = position -> { };
+    private java.util.function.Consumer<Selection> revealHandler = range -> { };
     /**
      * Gemerkte Auswahl-Grenzen fuer „Nur Auswahl": bleibt ueber mehrere
      * Weitersuchen-Schritte stabil (die Treffer-Selektion wuerde den Scope
@@ -165,7 +162,12 @@ public class FindReplaceEngine {
      * (z. B. {@code editor::revealPosition}). {@code null} setzt auf no-op zurueck.
      */
     public void setRevealHandler(java.util.function.IntConsumer revealHandler) {
-        this.revealHandler = revealHandler == null ? position -> { } : revealHandler;
+        setRevealRangeHandler(revealHandler == null ? null : range -> revealHandler.accept(range.getEnd()));
+    }
+
+    /** Supplies the complete internal range to a viewport-aware host. */
+    public void setRevealRangeHandler(java.util.function.Consumer<Selection> handler) {
+        revealHandler = handler == null ? range -> { } : handler;
     }
 
     public String getText() {
@@ -179,47 +181,25 @@ public class FindReplaceEngine {
     private int toTextPosition(int editorPosition) {
         TextBuffer textBuffer = viewModel.getTextBuffer();
         int position = Math.max(0, Math.min(editorPosition, textBuffer.getTextLength()));
-        return textBuffer.getText(0, position).length();
+        return textBuffer.getExportedPosition(position);
     }
 
     private Selection toEditorSelection(int textStart, int textEnd) {
-        String text = getText();
-        int start = Math.max(0, Math.min(textStart, text.length()));
-        int end = Math.max(start, Math.min(textEnd, text.length()));
-        return new Selection(toEditorPosition(start, false, text.length()),
-                toEditorPosition(end, true, text.length()));
+        TextBuffer buffer = viewModel.getTextBuffer();
+        int start = Math.max(0, textStart);
+        return new Selection(toEditorPosition(buffer, start, false),
+                toEditorPosition(buffer, Math.max(start, textEnd), true));
     }
 
-    private int toEditorPosition(int textPosition, boolean selectionEnd, int totalTextLength) {
-        TextBuffer textBuffer = viewModel.getTextBuffer();
-        int target = Math.max(0, Math.min(textPosition, totalTextLength));
-        int[] currentTextPosition = {0};
-        int[] currentEditorPosition = {0};
-        int[] editorPosition = {-1};
-        textBuffer.walkFragments((Unit unit, Decoration decoration) -> {
-            if (editorPosition[0] >= 0) {
-                return;
-            }
-            String unitText = unit.getText();
-            int textLength = unitText.length();
-            if (target <= currentTextPosition[0] + textLength) {
-                int offset = target - currentTextPosition[0];
-                if (unit instanceof TextUnit) {
-                    editorPosition[0] = currentEditorPosition[0] + offset;
-                } else if (offset == 0) {
-                    editorPosition[0] = currentEditorPosition[0];
-                } else if (offset == textLength || selectionEnd) {
-                    editorPosition[0] = currentEditorPosition[0] + unit.length();
-                } else {
-                    // Serialized image/emoji text can be wider than its editor position.
-                    editorPosition[0] = currentEditorPosition[0];
-                }
-            } else {
-                currentTextPosition[0] += textLength;
-                currentEditorPosition[0] += unit.length();
-            }
-        }, 0, textBuffer.getTextLength());
-        return editorPosition[0] >= 0 ? editorPosition[0] : textBuffer.getTextLength();
+    private static int toEditorPosition(TextBuffer buffer, int target, boolean selectionEnd) {
+        int position = buffer.getInternalPosition(target);
+        if (position < 0) return buffer.getTextLength();
+        // An offset inside an emoji, image or block maps to its leading edge.
+        // Include that whole unit at the end of a selection, but never the next one.
+        if (selectionEnd && buffer.getExportedPosition(position) < target) {
+            return Math.min(position + 1, buffer.getTextLength());
+        }
+        return position;
     }
 
     public Selection getSelection() {
@@ -366,18 +346,30 @@ public class FindReplaceEngine {
     public List<Match> findAll(String searchText, FindOptions options) {
         List<Match> matches = new ArrayList<>();
         Pattern pattern = compilePattern(searchText, options);
-        if (pattern == null) {
-            return matches;
-        }
+        if (pattern != null) scanMatches(pattern, options, matches);
+        return matches;
+    }
+
+    /** The dialog needs only a count and a navigation target. */
+    public record MatchSummary(Match first, int count) { }
+
+    public MatchSummary summarizeMatches(Pattern pattern, FindOptions options) {
+        return scanMatches(Objects.requireNonNull(pattern), options, null);
+    }
+
+    private MatchSummary scanMatches(Pattern pattern, FindOptions options, List<Match> matches) {
         FindOptions effective = options == null ? new FindOptions() : options;
         String fullText = getText();
         int[] range = scope(fullText, effective);
         if (range == null) {
-            return matches;
+            return new MatchSummary(null, 0);
         }
+        boolean filterByFormat = effective.isStrikethroughOnly() || effective.getFormatFilter() != FormatFilter.ANY;
         List<DecorationModel> currentDecorations = formatDecorations(effective);
         Matcher matcher = pattern.matcher(new BudgetText(fullText));
         matcher.region(range[0], range[1]);
+        Match first = null;
+        int count = 0;
         while (matcher.find()) {
             if (matcher.end() == matcher.start()) {
                 if (matcher.end() >= range[1]) {
@@ -386,17 +378,19 @@ public class FindReplaceEngine {
                 matcher.region(matcher.end() + 1, range[1]);
                 continue;
             }
-            Match candidate = new Match(matcher.start(), matcher.end());
-            if (!matchesFormat(candidate, effective, currentDecorations)) {
-                continue;
-            }
             if (!respectsWholeWords(fullText, matcher.start(), matcher.end(), effective)) {
                 continue;
             }
-            matches.add(candidate);
-            if (matches.size() > 10_000) throw new IllegalArgumentException("Trefferliste ist auf 10.000 Treffer begrenzt; Suche eingrenzen.");
+            Match candidate = null;
+            if (filterByFormat || matches != null || first == null) {
+                candidate = new Match(matcher.start(), matcher.end());
+                if (filterByFormat && !matchesFormat(candidate, effective, currentDecorations)) continue;
+            }
+            if (first == null) first = candidate;
+            if (matches != null) matches.add(candidate);
+            if (++count > 10_000) throw new IllegalArgumentException("Trefferliste ist auf 10.000 Treffer begrenzt; Suche eingrenzen.");
         }
-        return matches;
+        return new MatchSummary(first, count);
     }
 
     public SearchResult findNext(String searchText, FindOptions options, int startFrom) {
@@ -559,7 +553,7 @@ public class FindReplaceEngine {
                     replaced = true;
                     // Caret ans Ende des Ersatztexts setzen, damit die Folgesuche
                     // hinter dem Ersatz weiterlaeuft (LO-Verhalten).
-                    viewModel.setCaretPosition(toEditorPosition(start + resolved.length(), true, getText().length()));
+                    viewModel.setCaretPosition(toEditorPosition(viewModel.getTextBuffer(), start + resolved.length(), true));
                     viewModel.clearSelection();
                 }
             }
@@ -976,7 +970,7 @@ public class FindReplaceEngine {
         }
         // Treffer in den Sichtbereich scrollen (Treffer-Ende, LO: „Ansprung“).
         // Beruehrt weder Selection noch Caret noch Fokus – nur den Viewport.
-        revealHandler.accept(editorSelection.getEnd());
+        revealHandler.accept(editorSelection);
     }
 
     public void moveCaretToSelectionEnd() {

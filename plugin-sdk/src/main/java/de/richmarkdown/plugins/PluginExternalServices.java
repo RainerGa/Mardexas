@@ -27,6 +27,43 @@ public interface PluginExternalServices {
             if (status < 100 || status > 599 || Base64.getDecoder().decode(data).length > 65536) throw new IllegalArgumentException("HTTP response budget");
         }
     }
+    /** Asynchronous JSON POST to a host-configured endpoint. Credentials stay in the broker. */
+    record AsyncHttpRequest(String documentId, String requestId, String data) {
+        public AsyncHttpRequest {
+            V2Checks.id(documentId); V2Checks.id(requestId); V2Checks.text(data, 87384);
+            byte[] decoded = Base64.getDecoder().decode(data);
+            if (decoded.length > 65536 || !Base64.getEncoder().encodeToString(decoded).equals(data))
+                throw new IllegalArgumentException("HTTP request body budget");
+        }
+    }
+    record AsyncHttpResult(String documentId, String requestId, HttpResult response, String error) {
+        public AsyncHttpResult {
+            V2Checks.id(documentId); V2Checks.id(requestId); V2Checks.text(error, 256);
+            if ((response == null) == error.isEmpty()) throw new IllegalArgumentException("Expected response or error");
+        }
+    }
+    record HttpCancellation(String documentId, String requestId) {
+        public HttpCancellation { V2Checks.id(documentId); V2Checks.id(requestId); }
+    }
+    /** Reads this plugin's configured nonsecret service parameter, or an empty string when unconfigured. */
+    default CompletionStage<String> httpConfiguration(String documentId) { return unavailable(); }
+    /** Opaque configuration generation, valid only for the current broker session. */
+    record HttpConfiguration(String parameter, String generation) {
+        public HttpConfiguration {
+            V2Checks.text(parameter, 256);
+            if (!generation.isEmpty()) V2Checks.id(generation);
+        }
+    }
+    record ConfiguredHttpRequest(AsyncHttpRequest request, String generation) {
+        public ConfiguredHttpRequest {
+            Objects.requireNonNull(request);
+            V2Checks.id(generation);
+        }
+    }
+    default CompletionStage<HttpConfiguration> httpConfigurationDetails(String documentId) { return unavailable(); }
+    default CompletionStage<Void> submitConfiguredHttp(ConfiguredHttpRequest request) { return unavailable(); }
+    default CompletionStage<Void> submitHttp(AsyncHttpRequest request) { return unavailable(); }
+    default CompletionStage<Void> cancelHttp(HttpCancellation request) { return unavailable(); }
     record Registration(String documentId, Set<String> services) {
         public Registration { V2Checks.id(documentId); services = Set.copyOf(services); services.forEach(V2Checks::id); if (services.size() > 16) throw new IllegalArgumentException("Service count budget"); }
     }

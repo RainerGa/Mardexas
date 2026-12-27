@@ -8,7 +8,7 @@ public record UiNode(String id, Kind kind, String label, String value, boolean e
         boolean required, int min, int max, List<String> options, List<Column> columns,
         List<Row> rows, List<UiNode> children) {
     public enum Kind { VBOX, HBOX, GRID, SCROLL, TABS, LABEL, BADGE, PROGRESS, SEPARATOR, CODE_PREVIEW,
-        TEXT_FIELD, TEXT_AREA, CHECK_BOX, COMBO_BOX, SPIN_INTEGER, BUTTON, LIST_VIEW, TABLE_VIEW }
+        TEXT_FIELD, TEXT_AREA, CHECK_BOX, COMBO_BOX, SPIN_INTEGER, BUTTON, LIST_VIEW, TABLE_VIEW, DATE_PICKER, FLOW, CHAT_MESSAGE, COMPOSER, PRIMARY_BUTTON, NETWORK_BUTTON, DETAILS, HEADING, ACTION_CARD, CARD_GRID, ICON_BUTTON, VERTICAL_SPLIT }
     public record Column(String id, String label, boolean sortable) {
         public Column { id = V2Checks.id(id); label = V2Checks.text(label, 128); }
     }
@@ -25,17 +25,28 @@ public record UiNode(String id, Kind kind, String label, String value, boolean e
         if (min > max || min < -1_000_000 || max > 1_000_000 || options.size() > 256 || rows.size() > 1024 || columns.size() > 16)
             throw new IllegalArgumentException("UI budget");
         options.forEach(text -> V2Checks.text(text, 1024));
-        if (!Set.of(Kind.VBOX, Kind.HBOX, Kind.GRID, Kind.SCROLL, Kind.TABS).contains(kind) && !children.isEmpty())
+        if (!Set.of(Kind.VBOX, Kind.HBOX, Kind.GRID, Kind.SCROLL, Kind.TABS, Kind.FLOW, Kind.DETAILS, Kind.CARD_GRID, Kind.VERTICAL_SPLIT).contains(kind) && !children.isEmpty())
             throw new IllegalArgumentException("Leaf with children");
-        if (kind == Kind.SCROLL && children.size() > 1) throw new IllegalArgumentException("Scroll content");
+        if ((kind == Kind.SCROLL || kind == Kind.DETAILS) && children.size() > 1) throw new IllegalArgumentException("Scroll content");
         if (columns.stream().map(Column::id).distinct().count() != columns.size()
                 || rows.stream().map(Row::id).distinct().count() != rows.size()) throw new IllegalArgumentException("Duplicate UI key");
+        if (kind == Kind.VERTICAL_SPLIT && (children.size() != 2 || min < 1 || min > 99))
+            throw new IllegalArgumentException("Expected two regions and a lower percentage from 1 to 99");
+        if (kind == Kind.ICON_BUTTON && (options.size() != 1 || options.getFirst().isBlank()))
+            throw new IllegalArgumentException("Expected one command icon");
+        if (kind == Kind.SCROLL && options.contains("limit") && (min < 1 || min > 99))
+            throw new IllegalArgumentException("Invalid scroll height limit");
         if (kind == Kind.TABLE_VIEW) {
             var keys = columns.stream().map(Column::id).collect(java.util.stream.Collectors.toSet());
             if (rows.stream().anyMatch(row -> !keys.containsAll(row.cells().keySet()))) throw new IllegalArgumentException("Unknown table column");
         }
         if (kind == Kind.CHECK_BOX && !Set.of("true", "false").contains(value)) throw new IllegalArgumentException("Boolean value");
         if (kind == Kind.COMBO_BOX && !value.isEmpty() && !options.contains(value)) throw new IllegalArgumentException("Unknown option");
+        if (kind == Kind.DATE_PICKER && !value.isEmpty()) {
+            if (value.length() != 10) throw new IllegalArgumentException("Expected ISO date");
+            try { java.time.LocalDate.parse(value); }
+            catch (java.time.format.DateTimeParseException invalid) { throw new IllegalArgumentException("Invalid date", invalid); }
+        }
         if (kind == Kind.SPIN_INTEGER) { int number = Integer.parseInt(value); if (number < min || number > max) throw new IllegalArgumentException("Integer value"); }
         if (kind == Kind.PROGRESS) { double number = Double.parseDouble(value); if (!Double.isFinite(number) || number < -1 || number > 1) throw new IllegalArgumentException("Progress value"); }
         int ownCharacters = characters(id, label, value, options, columns, rows);

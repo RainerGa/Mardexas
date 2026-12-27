@@ -68,10 +68,10 @@ class EditorPluginMultiEditorTest {
                 editors.getLast().replaceDocument(new com.gluonhq.richtextarea.model.Document("second"));
             });
             var first = FxTestUtil.callAndWait(() -> new EditorPlugins(editors.getFirst(), registry, permissions));
-            var second = FxTestUtil.callAndWait(() -> new EditorPlugins(editors.getLast(), registry, Set.of("commands", "document.read")));
+            var second = FxTestUtil.callAndWait(() -> new EditorPlugins(editors.getLast(), registry, permissions));
             try {
                 var handle = FxTestUtil.callAndWait(() -> first.enable("example.shared")).toCompletableFuture().get(5, TimeUnit.SECONDS);
-                assertSame(handle, FxTestUtil.callAndWait(() -> second.enable("example.shared")).toCompletableFuture().get(5, TimeUnit.SECONDS));
+                assertSame(handle, FxTestUtil.callAndWait(() -> second.enable("example.shared", Set.of("commands", "document.read"))).toCompletableFuture().get(5, TimeUnit.SECONDS));
                 assertEquals(1, launches.get());
                 FxTestUtil.runAndWait(() -> command(first));
                 GuiTestSupport.awaitCondition(() -> editors.getFirst().getDocumentSnapshot().getText().equals("first!") && !handle.isBusy(),

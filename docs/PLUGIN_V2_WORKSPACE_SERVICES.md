@@ -4,7 +4,7 @@
 
 These experimental additions require API major 2, `minimumApiRevision: 2`.
 Major 1 and its record components remain unchanged. Every permission needs the
-signed declaration, administrator policy and current document consent. Embedding
+signed declaration, effective trust policy and current document consent. Embedding
 applications explicitly opt in through `EditorPlugins`.
 
 ### Workspace and host commands
@@ -26,8 +26,10 @@ action. `NEW_TAB` accepts at most 262,144 UTF-16 units of literal text.
 
 Hosts call `EditorPlugins.setWorkspaceRoots(Map<String,Path>)` on the FX thread.
 Aliases identify up to 16 explicitly selected directories; no current directory,
-profile or home directory is implicitly shared. The desktop plugin manager offers
-an explicit folder chooser and revocation button. `workspace.files.read` returns
+profile or home directory is implicitly shared. The desktop configuration dialog uses
+`EditorPlugins.setWorkspaceRoots(pluginId, roots)` for the selected active plugin.
+The grant ends on revocation or deactivation. The host-wide overload continues
+to replace roots for all registrations. `workspace.files.read` returns
 canonical Base64 chunks of at most 64 KiB from files up to 16 MiB.
 `workspace.files.write` atomically replaces or creates a relative file using one
 Base64 payload of at most 64 KiB; it is not an append/streaming-write operation.
@@ -39,6 +41,16 @@ root grants regular-file access, including regular hardlinks already in that roo
 Replacement writes replace the directory entry rather than modifying a hardlink's
 external target. Concurrent modification of file contents by other applications
 is not a revisioned transaction.
+
+Revision 3 adds `LIST_MARKDOWN` and `OPEN_PROJECT_MARKDOWN`. The first uses
+`workspace.files.read` and lists relative paths for up to 256 regular
+`.md`/`.markdown` files in a consented root. It skips hidden entries and symlinks,
+and reports whether it reached a search bound via `eof`. The second also needs
+`workspace.tabs`. It loads at most 256 KiB of strict UTF-8 through the same
+descriptor-relative checks, parses Markdown and opens the file in a normal
+workspace tab. The request offset is a one-based Markdown source line. A tab with
+unsaved edits keeps its current buffer and caret.
+
 
 `executeHostCommand(HostCommand)` routes through `WindowCommandRegistry` after
 origin, permission, active-tab, editability and enabled-state checks. Arguments
@@ -107,8 +119,8 @@ Rules match exact scheme/hostname/effective port and a normalized path subtree
 (`/public` does not match `/publicity`). Encoded or traversal paths, credentials
 and fragments are rejected. There are at most 16 rules per plugin. No HTTP rule
 means no network access, even with `net.http`. DNS and certificates of approved
-origins are trusted administrator choices; this is not IP pinning. An explicit
-HTTP origin can expose its traffic in clear text. Revoked rules invalidate pending
+origins are trusted administrator choices; this is not IP pinning. Endpoints for
+`net.http` require the central administrator policy. An explicit HTTP origin can expose its traffic in clear text. Revoked rules invalidate pending
 results but cannot undo a request already delivered to its server.
 
 `ipc.services` registers up to 16 named services for an active signed plugin and
@@ -147,7 +159,7 @@ Full performance acceptance follows [PLUGIN_PERFORMANCE.md](PLUGIN_PERFORMANCE.m
 
 Die experimentellen Ergänzungen benötigen API-Major 2 und
 `minimumApiRevision: 2`. Major 1 und seine Record-Komponenten bleiben unverändert.
-Jedes Recht benötigt signierte Deklaration, Administratorfreigabe und aktuelle
+Jedes Recht benötigt signierte Deklaration, Freigabe der wirksamen Vertrauensrichtlinie und aktuelle
 Dokumenteinwilligung. Hosts aktivieren Plugins ausdrücklich mit `EditorPlugins`.
 
 ### Workspace und Host-Befehle
@@ -170,8 +182,10 @@ Bilder. Speichern bleibt eine Host-/Benutzeraktion. `NEW_TAB` erlaubt höchstens
 
 `EditorPlugins.setWorkspaceRoots(Map<String,Path>)` setzt auf dem FX-Thread bis
 zu 16 explizite Verzeichnis-Aliase. Aktuelles Verzeichnis, Profil und Home werden
-nicht automatisch freigegeben. Der Plugin-Manager bietet Ordnerauswahl und
-Widerruf. `workspace.files.read` liefert kanonische Base64-Abschnitte bis 64 KiB
+nicht automatisch freigegeben. Der Konfigurationsdialog verwendet
+`EditorPlugins.setWorkspaceRoots(pluginId, roots)` nur für das ausgewählte aktive
+Plugin. Widerruf oder Deaktivierung beendet die Freigabe. Die Variante ohne ID
+ersetzt wie bisher die Ordner aller Registrierungen. `workspace.files.read` liefert kanonische Base64-Abschnitte bis 64 KiB
 aus Dateien bis 16 MiB. `workspace.files.write` erzeugt/ersetzt eine relative Datei
 atomar mit einem Base64-Paket bis 64 KiB; Anhängen und gestreamtes Schreiben sind
 nicht vorgesehen. Vor Schreibabschluss bzw. Ergebnisübergabe wird der Widerruf
@@ -181,6 +195,17 @@ ohne `SecureDirectoryStream` bleiben Dateioperationen gesperrt. Keine Verzeichni
 mit Geheimnissen freigeben. Bereits darin vorhandene reguläre Hardlinks gehören
 zum Lesezugriff; Ersetzung ändert deren Verzeichniseintrag statt des externen Ziels.
 Parallele Inhaltsänderungen anderer Anwendungen sind keine revisionierte Transaktion.
+
+Revision 3 ergänzt `LIST_MARKDOWN` und `OPEN_PROJECT_MARKDOWN`. Mit
+`workspace.files.read` liefert die Liste relative Pfade zu höchstens 256
+regulären `.md`-/`.markdown`-Dateien unter einem freigegebenen Ordner.
+Versteckte Einträge und Symlinks werden übersprungen. `eof` gibt an, ob
+die Suche vollständig war. Das Öffnen braucht zusätzlich `workspace.tabs`.
+Der Host liest höchstens 256 KiB gültiges UTF-8 über dieselben Verzeichnis-
+deskriptoren und öffnet die Datei als Markdown im normalen Tab. Der Request
+verwendet die ab eins gezählte Quellzeile. Ein bereits geänderter Tab behält
+seinen Inhalt und die Cursorposition.
+
 
 `executeHostCommand(HostCommand)` verwendet die `WindowCommandRegistry` nach
 Prüfung von Ursprung, Recht, aktivem Tab, Editierbarkeit und Aktivierungszustand.
@@ -230,8 +255,8 @@ Regeln vergleichen Schema/Hostname/effektiven Port exakt und den normalisierten
 Pfad samt Unterpfaden (`/public` erlaubt nicht `/publicity`). Kodierte/Traversal-
 Pfade, Anmeldedaten und Fragmente werden abgewiesen; höchstens 16 Regeln je Plugin.
 Ohne Regel bleibt HTTP trotz Recht gesperrt. DNS und Zertifikate erlaubter Ziele
-sind administrative Vertrauensentscheidungen, keine IP-Fixierung. HTTP kann
-Klartextverkehr offenlegen. Regelentzug verwirft ausstehende Ergebnisse, kann aber
+sind administrative Vertrauensentscheidungen, keine IP-Fixierung. Ziele für
+`net.http` benötigen die zentrale Administratorrichtlinie. HTTP kann Klartextverkehr offenlegen. Regelentzug verwirft ausstehende Ergebnisse, kann aber
 bereits beim Server eingegangene Anfragen nicht rückgängig machen.
 
 `ipc.services` registriert bis zu 16 Dienste eines aktiven signierten Plugins und
@@ -263,3 +288,231 @@ in der [Plattformdokumentation](PLUGIN_PLATFORM_SANDBOXES.md) beschrieben. Ihre 
 Zielplattformabnahme und das unabhängige Review bleiben verbindlich offen;
 unvollständige oder nicht unterstützte Installationen verweigern die Aktivierung.
 Die vollständige Performance-Abnahme folgt dem oben verlinkten Messverfahren.
+
+## Revision 5 / Vertragsrevision 5
+
+### English
+
+`WorkspaceAutomation` operates on the live buffers of already open documents in
+all windows of the desktop instance. The signed, consented `workspace.automation`
+permission exposes opaque revision-bound document identifiers, titles, lengths,
+selection coordinates and read-only state. Listing does not export document
+contents. `READ_RANGE`, `SEARCH` and `STRUCTURE` additionally require the applicable
+read or structure grant. Literal search returns offsets only. A plugin can
+transfer only the ranges needed for its task. No file discovery or loading is
+performed by these operations.
+
+`APPLY` needs `workspace.automation.edit` and `document.edit`; paragraph and
+heading changes also need `document.paragraphs`. Submit all targets and any
+additional source references together. Heading conversion and literal replacement
+are performed locally, without returning the content. The host captures the
+originals, prepares the edits off the FX thread and checks all revisions and
+editability before committing on the FX thread. Closed or modified participants
+reject the entire batch. `UNDO` restores the latest batch of this registration
+while all changed targets remain open and unchanged. Bounds include 256 open
+documents, 32 targets and 16 Mi UTF-16 units of original text per batch, up to
+1,000 edits per target and 256 Ki UTF-16 units of explicit replacement text.
+
+With `host.commands.automation`, `COMMANDS` returns the available native commands
+and registered plugin contributions; `COMMAND` dispatches a selected command
+through its ordinary host handler. Normal confirmations, file choosers, enabled
+states and access checks apply. The result acknowledges scheduling; dialogs still
+require user interaction. The allowlist excludes plugin management, trust and
+permission operations, and direct file deletion, including saved templates and snippets. `REVEAL` with `workspace.tabs`
+focuses a revision-bound location.
+
+The `net.http.async` grant permits asynchronous JSON POSTs against a single
+explicitly configured endpoint per plugin. The plugin cannot supply a URL or
+credential. The trusted plugin manager configures an HTTPS endpoint (or plain
+HTTP on loopback or an unauthenticated literal private IPv4 address) and optional bearer credential for HTTPS or loopback in the desktop user profile. Embedded registries retain their in-memory configuration. Requests and responses are bounded to 64 KiB, with up to four pending
+jobs, 60 submissions per minute, a 180-second request deadline and no redirects.
+Results return via `PluginV2.onHttpResult`; `cancelHttp` cancels a pending job.
+With a central policy, its endpoint and permission allowlists take precedence.
+With personal trust, the user grants access and explicitly chooses the endpoint.
+Revoking the configuration prevents further responses from that profile.
+
+### Deutsch
+
+`WorkspaceAutomation` arbeitet mit den aktuellen Editorpuffern bereits geöffneter
+Dokumente in sämtlichen Fenstern derselben Desktop-Instanz. Die signierte und
+freigegebene Berechtigung `workspace.automation` ermöglicht Dokumentkennungen,
+Revisionen, Titel, Länge, Auswahlkoordinaten und Schreibschutzstatus. Die Liste
+überträgt keinen Dokumentinhalt. `READ_RANGE`, `SEARCH` und `STRUCTURE` benötigen
+zusätzlich die jeweiligen Lese- und Strukturrechte. Eine Literalsuche liefert
+Positionen. Plugins können gezielt benötigte Bereiche abrufen. Diese Operationen
+suchen oder öffnen keine Dateien auf dem Datenträger.
+
+`APPLY` erfordert `workspace.automation.edit` und `document.edit`, für Absatz-
+und Überschriftenänderungen zusätzlich `document.paragraphs`. Alle Zieldokumente
+und weitere Quellen werden gemeinsam angegeben. Überschriftenumwandlung und
+wörtliches Ersetzen erfolgen lokal ohne Rückgabe des Inhalts. Der Host erfasst
+Originale, bereitet Änderungen außerhalb des FX-Threads vor und prüft unmittelbar
+vor der gemeinsamen Übernahme alle Revisionen und Schreibrechte. Geschlossene
+oder geänderte Beteiligte verwerfen den gesamten Änderungssatz. `UNDO` macht den
+letzten Änderungssatz dieser Registrierung rückgängig, solange alle geänderten
+Ziele geöffnet und unverändert sind. Die Grenzen betragen 256 Dokumente, 32
+Ziele, 16 Mi UTF-16-Einheiten Originaltext pro Vorgang, bis zu 1.000 Einzeländerungen
+pro Ziel und 256 Ki UTF-16-Einheiten für explizite Ersetzungstexte.
+
+Mit `host.commands.automation` liefert `COMMANDS` den verfügbaren nativen
+Befehlskatalog einschließlich registrierter Plugin-Beiträge. `COMMAND` ruft den
+üblichen Host-Handler auf. Bestätigungen, Dateiauswahl, Verfügbarkeit und
+Berechtigungsprüfungen gelten weiterhin. Die Rückgabe bestätigt die Einplanung,
+Dialoge erfordern weiterhin Benutzereingaben. Plugin-Verwaltung, Vertrauens- und
+Berechtigungsänderungen sowie direkte Dateilöschung einschließlich gespeicherter Vorlagen und Textbausteine sind ausgeschlossen.
+`REVEAL` mit `workspace.tabs` springt zu einer revisionsgebundenen Fundstelle.
+
+`net.http.async` ermöglicht asynchrone JSON-POST-Anfragen an einen vom Host je
+Plugin explizit konfigurierten Endpunkt. URL und Zugangsdaten werden im
+vertrauenswürdigen Plugin-Manager im Benutzerprofil dauerhaft hinterlegt (eingebettete Registries halten die Konfiguration im Arbeitsspeicher). HTTPS
+oder HTTP auf Loopback ist zulässig. Explizit freigegebene private IPv4-Adressen im LAN erlauben HTTP ohne Zugangsdaten. Anfragen und Antworten sind auf 64 KiB
+begrenzt; bis zu vier laufende Aufträge, 60 Anfragen pro Minute und maximal
+180 Sekunden Anfragedauer sind möglich. Weiterleitungen werden verweigert.
+`PluginV2.onHttpResult` erhält das Ergebnis, `cancelHttp` bricht laufende Aufträge
+ab. Eine zentrale Administratorrichtlinie hat mit ihren Berechtigungs- und
+Endpunktfreigaben Vorrang. Ohne zentrale Richtlinie kann der Benutzer die Rechte
+über die persönliche Vertrauensverwaltung erteilen und den Endpunkt wählen.
+Der Entzug der Konfiguration verhindert weitere Antworten dieses Profils.
+
+## Revision 6 / Vertragsrevision 6
+
+### English
+
+Use `INSPECT` for explicitly requested native data (`OBJECTS`, `TABLE`,
+`FORMATTING`, `FIELDS`, `LAYOUT`, `METADATA`, `ANNOTATIONS`, `MODEL`).
+It requires document read access and the corresponding capability. `MODEL`
+returns the complete bounded native document model and should be used only when
+needed. The ordinary structure and range operations remain available.
+
+`WorkspaceNative.Edit` adds typed editing through the same revision-guarded
+workspace transaction. It accepts formatting, links, tables, blocks, images,
+fields, layout, metadata, annotations and document model transactions, plus
+local table transformations and chapter movement. The host checks the allowed
+range, relevant permissions and native object boundaries. `COMPOUND` executes
+up to 32 native operations sequentially on a prepared document; inner ranges
+refer to the preceding result. All prepared target documents still commit
+together. Native view commands cover zoom, chapter folding, filtering, heading
+depth and navigation. The optional command argument carries the explicit
+view setting. `insert.specialCharacter` accepts a Unicode code point and
+`insert.dateTime` accepts `DATE`, `ISO_DATE`, `TIME` or `TIME_SECONDS`.
+`insert.insertShortcut` accepts an exact shortcut, and `library.insertSnippet`
+and `library.newFromTemplate` accept a stored entry's name. These operations
+resolve content locally. Template fields retain their normal dialogs; asynchronous
+insertion revalidates the captured document revisions and insertion location.
+Dialog-only commands retain their existing user interaction. UI callbacks of
+plugins granted workspace automation use the bounded host operation deadline
+so they can prepare multiple service calls; network operations remain asynchronous.
+
+### Deutsch
+
+`INSPECT` liefert gezielt angeforderte native Daten (`OBJECTS`, `TABLE`,
+`FORMATTING`, `FIELDS`, `LAYOUT`, `METADATA`, `ANNOTATIONS`, `MODEL`).
+Neben dem Dokumentleserecht wird die jeweilige Fachberechtigung benötigt.
+`MODEL` liefert das vollständige begrenzte native Dokumentmodell und sollte
+nur bei Bedarf verwendet werden.
+
+`WorkspaceNative.Edit` ergänzt typisierte Änderungen innerhalb derselben
+revisionsgebundenen Workspace-Transaktion. Dazu gehören Formatierung, Links,
+Tabellen, Blöcke, Bilder, Felder, Layout, Metadaten, Annotationen und
+Dokumentmodelloperationen sowie lokale Tabellenoperationen und Kapitelverschiebung.
+Der Host prüft Bereich, Fachberechtigungen und Objektgrenzen. `COMPOUND`
+führt bis zu 32 native Schritte auf dem vorbereiteten Dokument aus. Die
+Koordinaten beziehen sich jeweils auf das vorherige Ergebnis. Die gemeinsam
+vorbereiteten Zieldokumente werden weiterhin zusammen übernommen. Native
+Ansichtsoperationen umfassen Zoom, Kapitelfaltung, Filter, Überschriftenebene
+und Navigation. Das optionale Befehlsargument übergibt die Ansichtseinstellung.
+`insert.specialCharacter` übernimmt einen Unicode-Codepunkt, `insert.dateTime`
+`DATE`, `ISO_DATE`, `TIME` oder `TIME_SECONDS`. `insert.insertShortcut` übernimmt
+das exakte Kürzel, `library.insertSnippet` und `library.newFromTemplate` den Namen
+des gespeicherten Eintrags. Die Auflösung bleibt lokal. Vorlagenfelder behalten
+ihre Eingabedialoge. Bei asynchronen Einfügungen werden Revisionen und
+Einfügeposition erneut geprüft. Dialoggebundene Befehle behalten die üblichen
+Benutzereingaben. UI-Callbacks von Plugins mit Workspace-Automatisierung nutzen
+die begrenzte Host-Vorgangsfrist für mehrere Dienstaufrufe; Netzwerkoperationen
+bleiben asynchron.
+
+
+## Revision 7 / Vertragsrevision 7
+
+A signed v2 manifest with `minimumApiRevision: 7` and `net.http.async`
+may include this optional descriptor. It supplies the host dialog title, a
+visible URL example and a required nonsecret service parameter.
+
+```json
+"networkConfiguration": {
+  "title": "Service configuration",
+  "endpointExample": "https://example.org/api/service",
+  "parameterLabel": "Service identifier",
+  "parameterExample": "example-service"
+}
+```
+
+`PluginExternalServices.httpConfiguration(documentId)` reads the parameter
+for the calling plugin using its consented `net.http.async` grant and current
+document scope. An empty string indicates that no approved parameter is
+configured. The URL and bearer credential remain in the broker. Desktop
+configurations are persisted per plugin ID and verified publisher signing key.
+Current central policies and consent still govern every use.
+
+**Deutsch.** Ein signiertes v2-Manifest mit `minimumApiRevision: 7` und dem
+Recht `net.http.async` kann die oben gezeigten optionalen Metadaten enthalten.
+Der Host zeigt den Dialogtitel, das URL-Beispiel und ein Pflichtfeld für einen
+nicht vertraulichen Dienstparameter mit Beispiel an.
+`PluginExternalServices.httpConfiguration(documentId)` liest den Parameter
+des aufrufenden Plugins im freigegebenen Dokumentkontext. Ein leerer String
+bedeutet, dass kein freigegebener Parameter eingerichtet ist. URL und
+Zugangsschlüssel verbleiben im Broker. Die Desktop-Konfiguration bleibt je
+Plugin-ID und geprüftem Signaturschlüssel über Neustarts erhalten. Die
+aktuellen Freigaben und zentralen Richtlinien gelten bei jeder Verwendung.
+
+
+## Revision 8 / Vertragsrevision 8
+
+`WorkspaceAutomation.Operation.PREVIEW` accepts the same references, changes and
+permissions as `APPLY`. The host prepares the changes against the referenced
+snapshots and verifies their revisions without committing. The `detail` array
+contains changed document IDs, titles, bounded before/after excerpts, offsets and
+format/attribute change indicators. For up to 32 individual text replacements,
+the preview includes each replacement index. An eventual `APPLY` must validate the
+references again. `PREVIEW` never returns a transaction ID.
+
+The desktop also supports independently named broker-owned network profiles.
+Only the active configuration parameter is visible to the plugin; endpoint and
+credential remain within the trusted host. Switching or clearing the active
+configuration invalidates pending requests under the previous profile. Current
+policy applies to each endpoint, including optional parameter discovery.
+
+**Deutsch.** `WorkspaceAutomation.Operation.PREVIEW` verwendet dieselben
+Referenzen, Änderungen und Berechtigungen wie `APPLY`. Der Host bereitet die
+Änderungen revisionsgebunden vor und liefert in `detail` Dokumentkennungen,
+Titel, begrenzte Vorher-/Nachher-Ausschnitte, Positionen und Hinweise auf
+Format- oder Eigenschaftsänderungen. Bei bis zu 32 einzelnen Textersetzungen
+enthält die Vorschau zusätzlich deren Index. Die Dokumente bleiben unverändert. Ein
+anschließendes `APPLY` prüft die Referenzen erneut. Die Vorschau liefert keine
+Transaktionskennung.
+
+Der Desktop unterstützt außerdem benannte Netzwerkprofile im Broker. Das Plugin
+liest weiterhin den Dienstparameter der aktiven Konfiguration. Endpunkt und
+Zugangsschlüssel verbleiben im Host. Wechsel oder Löschung der aktiven
+Konfiguration entwerten ausstehende Anfragen des vorherigen Profils. Die aktuelle
+Richtlinie gilt auch für optionale Parameterabfragen.
+
+## Revision 9 / Vertragsrevision 9
+
+`httpConfigurationDetails(documentId)` returns the nonsecret configured parameter
+and an opaque generation for the current broker session. A plugin using
+`submitConfiguredHttp(ConfiguredHttpRequest)` supplies that generation with its
+request. The broker rejects a request if its approved endpoint configuration has
+changed, including changes to credentials or parameters. No endpoint or credential
+is disclosed by the generation. The existing asynchronous HTTP methods are
+retained for older plugins. These methods require `net.http.async` and signed
+minimum API revision 9.
+
+`httpConfigurationDetails(documentId)` liefert den nicht geheimen Konfigurations-
+parameter und eine undurchsichtige Kennung der Konfiguration in der aktuellen
+Brokersitzung. Bei `submitConfiguredHttp(ConfiguredHttpRequest)` übermittelt das
+Plugin diese Kennung mit der Anfrage. Der Broker verweigert Anfragen, falls die
+freigegebene Endpunktkonfiguration einschließlich Zugangsdaten oder Parametern
+geändert wurde. Die Kennung legt weder den Endpunkt noch Zugangsdaten offen.
+Die bestehenden asynchronen HTTP-Methoden bleiben verfügbar. Die neuen Methoden
+benötigen `net.http.async` und die signierte API-Mindestrevision 9.

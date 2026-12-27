@@ -13,6 +13,15 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PluginPolicyFilesTest {
+    @org.junit.jupiter.api.Test
+    void standaloneGitHubBlockPreservesPersonalTrust(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+        var policy = PluginPolicyFiles.parseDesktop("{\"allowGitHub\":false}".getBytes(StandardCharsets.UTF_8));
+        var trust = new DesktopPluginTrust(directory, () -> policy).load();
+        assertFalse(trust.managed());
+        assertTrue(trust.allowsInstallation());
+        assertFalse(trust.allowsGitHub());
+        assertThrows(Exception.class, () -> PluginPolicyFiles.parseDesktop("{\"allowGitHub\":0}".getBytes(StandardCharsets.UTF_8)));
+    }
     @TempDir Path temporary;
     @Test void parsesTrustWithoutPermissiveDefaultsAndRejectsDuplicateFields() throws Exception {
         var key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
@@ -36,6 +45,16 @@ class PluginPolicyFilesTest {
         assertFalse(rules.http().get("example.tools").iterator().next().allows(java.net.URI.create("https://example.org/publicity")));
         assertThrows(Exception.class, () -> PluginPolicyFiles.parseServices(document.replace("/public", "/../private").getBytes(StandardCharsets.UTF_8)));
         assertThrows(Exception.class, () -> PluginPolicyFiles.parseServices(document.replace("\"path\":", "\"unknown\":").getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test void centralInstallationFlagDefaultsToEnabledAndRequiresABoolean() throws Exception {
+        String policy = "{\"publishers\":{},\"allowedIds\":[],\"blockedIds\":[],\"permissions\":[]}";
+        assertTrue(PluginPolicyFiles.parseDesktop(policy.getBytes(StandardCharsets.UTF_8)).allowInstallation());
+        String controlled = policy.replace("{\"publishers\"", "{\"allowInstallation\":false,\"publishers\"");
+        assertFalse(PluginPolicyFiles.parseDesktop(controlled.getBytes(StandardCharsets.UTF_8)).allowInstallation());
+        assertEquals(PluginPolicyFiles.parse(policy.getBytes(StandardCharsets.UTF_8)), PluginPolicyFiles.parse(controlled.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(java.io.IOException.class, () -> PluginPolicyFiles.parseDesktop(
+                controlled.replace("false", "\"false\"").getBytes(StandardCharsets.UTF_8)));
     }
 
     @EnabledOnOs(OS.LINUX)

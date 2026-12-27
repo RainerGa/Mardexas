@@ -112,6 +112,29 @@ class FindReplaceDialogTest {
     }
 
     @Test
+    void findAllShowsTheCountAndFirstHitWithoutMovingTheCaret() {
+        setText("eins zwei eins");
+        openDialog();
+        FxTestUtil.runAndWait(() -> {
+            int caret = engine.getCaretPosition();
+            dialog.findBox.getEditor().setText("eins");
+            dialog.findAllButton.fire();
+            assertEquals(0, engine.getSelection().getStart());
+            assertEquals(4, engine.getSelection().getEnd());
+            assertEquals(caret, engine.getCaretPosition());
+            assertEquals(java.text.MessageFormat.format(
+                    de.richmarkdown.i18n.I18n.text("dialog.findReplace.foundCount"), 2),
+                    dialog.statusLabel.getText());
+            dialog.findBox.getEditor().setText("fehlt");
+            dialog.findAllButton.fire();
+            assertEquals(de.richmarkdown.i18n.I18n.text("dialog.findReplace.noMatch"),
+                    dialog.statusLabel.getText());
+            assertEquals(0, engine.getSelection().getStart());
+            assertEquals(4, engine.getSelection().getEnd());
+        });
+    }
+
+    @Test
     void dialog_findNextSelectsMatch() {
         setText("eins zwei eins");
         openDialog();

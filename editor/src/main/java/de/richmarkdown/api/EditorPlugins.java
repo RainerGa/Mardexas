@@ -28,15 +28,26 @@ public final class EditorPlugins implements AutoCloseable {
     public void setWorkspaceRoots(java.util.Map<String,java.nio.file.Path> roots) {
         if (!Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
         if (closed) throw new IllegalStateException("Plugin host closed");
+        workspaceRoots = checkedRoots(roots);
+        for (var binding : bindings.values()) binding.session.setWorkspace(window, workspaceRoots);
+    }
+
+    /** Replaces roots for one active registration only. The grant ends with that registration. */
+    public void setWorkspaceRoots(String pluginId, Map<String, java.nio.file.Path> roots) {
+        if (!isEnabled(pluginId)) throw new IllegalStateException("Plugin not active");
+        bindings.get(pluginId).session.setWorkspace(window, checkedRoots(roots));
+    }
+
+    private static Map<String, java.nio.file.Path> checkedRoots(Map<String, java.nio.file.Path> roots) {
         if (roots.size() > 16) throw new IllegalArgumentException("Root budget");
         var checked = new java.util.HashMap<String,java.nio.file.Path>();
         roots.forEach((id, path) -> {
             if (!id.matches("[A-Za-z0-9_.-]{1,128}")) throw new IllegalArgumentException("Root alias");
             checked.put(id, path.toAbsolutePath().normalize());
         });
-        workspaceRoots = java.util.Map.copyOf(checked);
-        for (var binding : bindings.values()) binding.session.setWorkspace(window, workspaceRoots);
+        return Map.copyOf(checked);
     }
+
     private final Set<String> permissions;
     private final Menu menu = new Menu(I18n.text("plugins.menu"));
     private final ToolBar toolbar = new ToolBar();
@@ -55,6 +66,8 @@ public final class EditorPlugins implements AutoCloseable {
     private final Set<Dialog<Void>> renderPreviews = new java.util.HashSet<>();
     private final List<Runnable> detach = new ArrayList<>();
     private EditorWindow window;
+    private EditorPluginSidebar sidebar;
+    private Runnable dockChanged = () -> {};
     private Consumer<Throwable> errorHandler = failure -> { };
     private boolean closed;
     private java.util.Map<String,byte[]> exportAssets = java.util.Map.of();
@@ -77,6 +90,7 @@ public final class EditorPlugins implements AutoCloseable {
             detach.add(() -> { annotations.close(); sidePanel.getChildren().remove(annotations); });
         }
         menu.setId("menu.pluginContributions");
+        menu.setVisible(false);
         toolbar.visibleProperty().bind(toolbar.managedProperty());
         toolbar.setManaged(false);
         bottomPanel.setVisible(false); bottomPanel.managedProperty().bind(bottomPanel.visibleProperty());
@@ -94,22 +108,28 @@ public final class EditorPlugins implements AutoCloseable {
     public EditorPlugins(EditorPane pane, PluginRegistry registry, Set<String> hostPermissions) {
         this(pane.getEditor(), registry, hostPermissions);
         window = pane.pluginContext();
-        attachWindow();
+        attachWindow(false);
         pane.addPluginChrome(toolbar);
         detach.add(() -> pane.removePluginChrome(toolbar));
     }
 
     /** Creates a standalone window registration. It does not enable plugins automatically. */
     public static EditorPlugins forWindow(EditorWindow window, PluginRegistry registry, Set<String> hostPermissions) {
+        return forWindow(window, registry, hostPermissions, false);
+    }
+
+    /** Desktop registrations share the enclosing workspace's dock. */
+    public static EditorPlugins forWindow(EditorWindow window, PluginRegistry registry, Set<String> hostPermissions,
+            boolean workspaceDock) {
         var plugins = new EditorPlugins(window.getEditor(), registry, hostPermissions);
         plugins.window = window;
-        plugins.attachWindow();
+        plugins.attachWindow(workspaceDock);
         window.getChrome().getChildren().add(plugins.toolbar);
         plugins.detach.add(() -> window.getChrome().getChildren().remove(plugins.toolbar));
         return plugins;
     }
 
-    private void attachWindow() {
+    private void attachWindow(boolean workspaceDock) {
         var contextMenus = new EditorPluginContextMenus(editor.getControl(), contextMenu, I18n.text("plugins.menu"));
         detach.add(contextMenus::close);
         var root = window.getEditorRoot();
@@ -129,19 +149,10 @@ public final class EditorPlugins implements AutoCloseable {
                 if (root.getCenter() == editorRow) root.setCenter(previousCenter);
             });
         }
-        var previous = root.getRight();
-        if (previous == null) {
-            root.setRight(sidePanel);
-            detach.add(() -> { if (root.getRight() == sidePanel) root.setRight(null); });
-        } else {
-            root.setRight(null);
-            var column = new javafx.scene.layout.VBox(previous, sidePanel);
-            root.setRight(column);
-            detach.add(() -> {
-                column.getChildren().clear();
-                if (root.getRight() == column) root.setRight(previous);
-            });
-        }
+        var dockRoot = workspaceDock ? (javafx.scene.layout.BorderPane) window.getWorkspace().getScene().getRoot() : root;
+        if (workspaceDock) sidePanel.getStylesheets().setAll(root.getStylesheets());
+        sidebar = new EditorPluginSidebar(dockRoot, sidePanel, workspaceDock);
+        detach.add(sidebar::close);
         // Preserve the status bar's existing layout ancestry until a bottom tool is used.
         var previousBottom = root.getBottom();
         var bottom = new javafx.scene.layout.VBox();
@@ -162,20 +173,73 @@ public final class EditorPlugins implements AutoCloseable {
             if (root.getBottom() == bottom) root.setBottom(previousBottom);
         });
         var bar = window.getCommandSurface().getMenuBar();
-        bar.getMenus().add(menu);
+        var roots = bar.getMenus();
+        int index = 0;
+        while (index < roots.size() && !"menu.window".equals(roots.get(index).getId())
+                && !"menu.help".equals(roots.get(index).getId())) index++;
+        roots.add(index, menu);
         detach.add(() -> bar.getMenus().remove(menu));
         Runnable dispose = this::close;
         window.addFeatureDisposer(dispose);
         detach.add(() -> window.removeFeatureDisposer(dispose));
     }
 
-    /** Host-owned plugin menu, with verified plugin IDs in every contributed command label. */
+    /** Host-owned plugin menu, visible while at least one plugin has a live registration. */
     public Menu getMenu() { requireOpen(); return menu; }
     /** Host-owned quick command toolbar. */
     public ToolBar getToolBar() { requireOpen(); return toolbar; }
     /** Host-owned context menu; hosts decide where to display it. */
     public ContextMenu getContextMenu() { requireOpen(); return contextMenu; }
-    /** Plain-text panels and diagnostics. Bare hosts decide where to place this container. */
+    /** Tracks panel publication and selection for the desktop workspace. */
+    public void onDockChange(Runnable change) {
+        dockChanged = change;
+        sidebar.onChange(change);
+    }
+
+    public Map<String, String> dockTitles() { return sidebar.titles(); }
+    public String dockSelection() { return sidebar.selection(); }
+
+    private boolean dockActive;
+
+    public void mountDock(boolean active, String selected, Map<String, String> titles) {
+        if (active && !dockActive) {
+            var binding = bindings.get(selected);
+            if (binding != null && binding.handle != null && binding.handle.manifest().apiVersion() == 2
+                    && binding.tools.values().stream().anyMatch(tool -> tool.view.root().kind()
+                            == de.richmarkdown.plugins.UiNode.Kind.VERTICAL_SPLIT))
+                binding.requestedGeneration = -1;
+        }
+        dockActive = active;
+        sidebar.available(titles);
+        sidePanel.setVisible(sidePanel.getChildren().stream().anyMatch(javafx.scene.Node::isVisible));
+        sidebar.mount(active);
+        if (active) sidebar.select(selected);
+    }
+
+    /** Requests a panel only once per document and process generation. */
+    public void requestPanel(String id) {
+        var binding = bindings.get(id);
+        if (binding == null || binding.handle == null || binding.handle.isStopped()
+                || binding.handle.manifest().apiVersion() != 2 || !binding.handle.manifest().permissions().contains("ui.panels")
+                || binding.requestedGeneration == binding.handle.generation()) return;
+        if (binding.handle.isBusy()) {
+            binding.showRetry.setOnFinished(_ -> requestPanel(id));
+            binding.showRetry.playFromStart();
+            return;
+        }
+        binding.requestedGeneration = binding.handle.generation();
+        binding.handle.showView(binding.session.documentId()).whenComplete((_, failure) -> Platform.runLater(() -> {
+            if (closed || bindings.get(id) != binding) return;
+            if (failure instanceof java.util.concurrent.RejectedExecutionException) {
+                binding.requestedGeneration = -1;
+                requestPanel(id);
+            } else if (failure != null) errorHandler.accept(failure);
+            dockChanged.run();
+        }));
+    }
+
+    /** Plugin tools and diagnostics. Window adapters group right-docked views into tabs.
+     * Bare hosts decide where to place this container. */
     public javafx.scene.layout.VBox getSidePanel() { requireOpen(); return sidePanel; }
     /** Mounts the native bottom dock in a bare host; closing this registration detaches it. */
     public void mountBottomPanel(javafx.scene.layout.Pane host) { mount(host, bottomPanel); }
@@ -233,9 +297,37 @@ public final class EditorPlugins implements AutoCloseable {
 
     /** Activates one installed plugin within this editor's scope. Completion runs after contribution registration on FX. */
     public CompletionStage<PluginRegistry.Handle> enable(String id) {
+        return enable(id, permissions);
+    }
+
+    /** Includes registrations whose sandbox is still starting. Call on FX. */
+    public boolean hasRegistration(String id) {
         requireOpen();
-        if (bindings.containsKey(id)) return CompletableFuture.failedFuture(new IllegalStateException("Plugin already registered"));
-        var binding = new Binding(new EditorPluginSession(editor, permissions, view -> presentView(id, view)));
+        return bindings.containsKey(Objects.requireNonNull(id));
+    }
+
+    /** Reports whether a plugin has a live registration in this editor. Call on FX. */
+    public boolean isEnabled(String id) {
+        requireOpen();
+        Binding binding = bindings.get(Objects.requireNonNull(id));
+        return binding != null && binding.handle != null && !binding.handle.isStopped();
+    }
+
+    /** Activates a plugin with an explicit subset of this host's permissions. Call on FX.
+     * Repeated activation with the same consent returns the existing live handle.
+     */
+    public CompletionStage<PluginRegistry.Handle> enable(String id, Set<String> consent) {
+        requireOpen();
+        Set<String> granted = Set.copyOf(consent);
+        if (!permissions.containsAll(granted)) throw new IllegalArgumentException("Consent exceeds host permissions");
+        Binding existing = bindings.get(id);
+        if (existing != null) {
+            if (isEnabled(id) && existing.permissions.equals(granted)) {
+                return CompletableFuture.completedFuture(existing.handle);
+            }
+            return CompletableFuture.failedFuture(new IllegalStateException("Plugin already registered"));
+        }
+        var binding = new Binding(new EditorPluginSession(editor, granted, view -> presentView(id, view)), granted);
         binding.session.setWorkspace(window, workspaceRoots);
         binding.session.setPluginId(id);
         binding.session.setExportAssets(exportAssets);
@@ -244,7 +336,7 @@ public final class EditorPlugins implements AutoCloseable {
         binding.activation = registry.registerDocument(id, binding.session.documentId(), binding.session, () -> {
             binding.session.revoke();
             Platform.runLater(() -> remove(id, binding));
-        }, permissions).toCompletableFuture();
+        }, granted).toCompletableFuture();
         binding.activation.whenComplete((registration, failure) -> Platform.runLater(() -> {
             var handle = registration == null ? null : registration.handle();
             if (failure != null || result.isCancelled() || closed || bindings.get(id) != binding
@@ -262,11 +354,13 @@ public final class EditorPlugins implements AutoCloseable {
             binding.session.setPreviewHandler(event -> handle.previewEvent(event));
             try {
                 present(id, binding);
-                if (permissions.contains("document.events.v2") && handle.manifest().permissions().contains("document.events.v2"))
+                if (binding.permissions.contains("document.events.v2") && handle.manifest().permissions().contains("document.events.v2"))
                     binding.eventsV2 = new EditorPluginEventsV2(editor, binding.session, handle::offerDocumentEventV2);
-                if (permissions.contains("document.events") && handle.manifest().permissions().contains("document.events")) {
+                if (binding.permissions.contains("document.events") && handle.manifest().permissions().contains("document.events")) {
                     handle.offerDocumentEvent(binding.session.documentEvent(de.richmarkdown.plugins.DocumentEvent.Kind.OPENED));
                 }
+                menu.setVisible(true);
+                dockChanged.run();
                 result.complete(handle);
             }
             catch (RuntimeException invalid) { registration.close(); remove(id, binding); result.completeExceptionally(invalid); }
@@ -301,9 +395,30 @@ public final class EditorPlugins implements AutoCloseable {
         remove(id, binding);
     }
 
+    /** Whether the active plugin declares editable settings, excluding private data fields. */
+    public boolean hasSettings(String id) {
+        if (!isEnabled(id)) return false;
+        var binding = bindings.get(id);
+        return binding.permissions.contains("settings") && binding.handle.manifest().permissions().contains("settings")
+                && binding.handle.contributions().settings().fields().stream()
+                        .anyMatch(field -> field.type() != de.richmarkdown.plugins.PluginSettings.Type.DATA);
+    }
+
+    /** Opens the same settings form as the plugin menu, owned by the invoking window. */
+    public void showSettings(String id, javafx.stage.Window owner) {
+        if (!hasSettings(id)) return;
+        var binding = bindings.get(id);
+        if (binding.settingsDialog == null || !binding.settingsDialog.isShowing()) {
+            binding.settingsDialog = new de.richmarkdown.features.plugins.PluginSettingsDialog(
+                    owner, id, binding.handle.contributions().settings(),
+                    binding.handle::readSettings, binding.handle::writeSettings);
+            binding.settingsDialog.show();
+        }
+    }
+
     private void present(String id, Binding binding) {
         var pluginMenu = new Menu(id);
-        if (binding.handle.manifest().apiVersion() == 2 && permissions.contains("document.fields") && permissions.contains("document.edit")
+        if (binding.handle.manifest().apiVersion() == 2 && binding.permissions.contains("document.fields") && binding.permissions.contains("document.edit")
                 && binding.handle.manifest().permissions().contains("document.fields")) {
             var refresh = new MenuItem(I18n.text("plugins.fields.refresh"));
             refresh.setOnAction(event -> { refresh.setDisable(true); refreshFields(id).whenComplete((value, failure) -> Platform.runLater(() -> {
@@ -316,14 +431,14 @@ public final class EditorPlugins implements AutoCloseable {
         presentFiles(id, pluginMenu);
         presentRendering(binding, pluginMenu);
         var ribbonButtons = new javafx.scene.layout.HBox(6);
-        for (var command : permissions.contains("commands") ? binding.handle.contributions().commands()
+        for (var command : binding.permissions.contains("commands") ? binding.handle.contributions().commands()
                 : List.<PluginContributions.Command>of()) {
             String label = id + " — " + command.title();
             var source = new MenuItem(label);
             Runnable invoke = () -> {
                 if (binding.handle.isStopped()) return;
                 source.setDisable(true);
-                binding.handle.execute(new PluginCommand(command.id(), binding.session.documentId()))
+                invokeCommand(binding, command.id())
                         .whenComplete((value, failure) -> Platform.runLater(() -> {
                             source.setDisable(binding.handle.isStopped());
                             if (failure != null && !closed && bindings.get(id) == binding) errorHandler.accept(failure);
@@ -332,7 +447,7 @@ public final class EditorPlugins implements AutoCloseable {
             if (window != null) {
                 AutoCloseable registration = window.getCommandRegistry().registerPluginCommand(
                         "plugin." + id + "/" + command.id(), source, invoke,
-                        command.locations().contains(PluginContributions.Location.PALETTE));
+                        command.locations().contains(PluginContributions.Location.PALETTE), binding.handle.preferredShortcuts().getOrDefault(command.id(), ""));
                 binding.removers.add(() -> closeRegistration(registration));
             } else source.setOnAction(event -> invoke.run());
             if (command.locations().contains(PluginContributions.Location.MENU)) pluginMenu.getItems().add(source);
@@ -354,18 +469,11 @@ public final class EditorPlugins implements AutoCloseable {
                 binding.removers.add(() -> button.disableProperty().unbind());
             }
         }
-        if (permissions.contains("settings") && binding.handle.manifest().permissions().contains("settings")
-                && !binding.handle.contributions().settings().fields().isEmpty()) {
+        if (hasSettings(id)) {
             var settings = new MenuItem(I18n.text("plugins.settings"));
             settings.setOnAction(event -> {
-                if (binding.handle.isStopped()) return;
-                if (binding.settingsDialog == null || !binding.settingsDialog.isShowing()) {
-                    var scene = editor.getControl().getScene();
-                    binding.settingsDialog = new de.richmarkdown.features.plugins.PluginSettingsDialog(
-                            scene == null ? null : scene.getWindow(), id, binding.handle.contributions().settings(),
-                            binding.handle::readSettings, binding.handle::writeSettings);
-                    binding.settingsDialog.show();
-                }
+                var scene = editor.getControl().getScene();
+                showSettings(id, scene == null ? null : scene.getWindow());
             });
             if (!pluginMenu.getItems().isEmpty()) pluginMenu.getItems().add(new SeparatorMenuItem());
             pluginMenu.getItems().add(settings);
@@ -385,7 +493,7 @@ public final class EditorPlugins implements AutoCloseable {
     private void presentRendering(Binding binding, Menu pluginMenu) {
         for (var provider : binding.handle.renderers().providers()) {
             var kind = provider.kind();
-            if (kind == de.richmarkdown.plugins.PluginRenderers.Kind.PRINT || !permissions.containsAll(Set.of(kind.permission() + ".v2", "document.read"))
+            if (kind == de.richmarkdown.plugins.PluginRenderers.Kind.PRINT || !binding.permissions.containsAll(Set.of(kind.permission() + ".v2", "document.read"))
                     || !binding.handle.manifest().permissions().contains(kind.permission() + ".v2")) continue;
             var item = new MenuItem(I18n.text("plugins.render." + kind.name().toLowerCase(java.util.Locale.ROOT)) + " — " + provider.title());
             item.setOnAction(event -> {
@@ -401,7 +509,7 @@ public final class EditorPlugins implements AutoCloseable {
         }
         for (var kind : de.richmarkdown.plugins.PluginRenderers.Kind.values()) {
             if (kind == de.richmarkdown.plugins.PluginRenderers.Kind.PRINT && window == null) continue;
-            if (!permissions.containsAll(Set.of(kind.permission(), "document.read"))
+            if (!binding.permissions.containsAll(Set.of(kind.permission(), "document.read"))
                     || binding.handle.renderers().providers().stream().noneMatch(provider -> provider.kind() == kind)) continue;
             var item = new MenuItem(I18n.text("plugins.render." + kind.name().toLowerCase(java.util.Locale.ROOT)));
             item.setOnAction(event -> {
@@ -467,14 +575,15 @@ public final class EditorPlugins implements AutoCloseable {
             }
         }
         refreshToolVisibility();
-        if (permissions.contains("document.events") && !bindings.isEmpty()) documentEvents.playFromStart();
+        if (bindings.values().stream().anyMatch(binding -> binding.permissions.contains("document.events"))) documentEvents.playFromStart();
     }
 
     private void publishDocumentEvent(de.richmarkdown.plugins.DocumentEvent.Kind kind) {
         if (closed || !permissions.contains("document.events")) return;
         for (var binding : bindings.values()) {
             var handle = binding.handle;
-            if (handle != null && !handle.isStopped() && handle.manifest().permissions().contains("document.events")) {
+            if (binding.permissions.contains("document.events") && handle != null && !handle.isStopped()
+                    && handle.manifest().permissions().contains("document.events")) {
                 try { handle.offerDocumentEvent(binding.session.documentEvent(kind)); }
                 catch (IllegalStateException | java.util.concurrent.RejectedExecutionException revoked) {
                     // A watchdog may revoke between the status check and metadata capture.
@@ -484,11 +593,31 @@ public final class EditorPlugins implements AutoCloseable {
         }
     }
 
+    private CompletionStage<Void> invokeCommand(Binding binding, String commandId) {
+        var handle = binding.handle;
+        var command = new PluginCommand(commandId, binding.session.documentId());
+        for (var tool : binding.tools.values()) {
+            var pending = tool.renderer.pendingEvent(tool.view);
+            if (pending == null) continue;
+            if (handle.isBusy()) return CompletableFuture.failedFuture(
+                    new java.util.concurrent.RejectedExecutionException("Plugin stopped or busy"));
+            tool.renderer.clearPending();
+            return handle.uiEvent(pending, tool.generation).thenComposeAsync(_ -> {
+                if (closed || binding.handle != handle || handle.isStopped()
+                        || window != null && window.getWorkspace() != null
+                        && window.getWorkspace().pluginTargetProperty().get() != window)
+                    return CompletableFuture.failedFuture(new java.util.concurrent.CancellationException());
+                return handle.execute(command);
+            }, Platform::runLater);
+        }
+        return handle.execute(command);
+    }
+
     /** Invokes a registered command within this editor's document scope. Call on FX. */
     public CompletionStage<Void> execute(String pluginId, String commandId) {
         requireOpen();
         var binding = bindings.get(pluginId);
-        if (!permissions.contains("commands") || binding == null || binding.handle == null) {
+        if (binding == null || !binding.permissions.contains("commands") || binding.handle == null) {
             return CompletableFuture.failedFuture(new SecurityException("Plugin command unavailable"));
         }
         return binding.handle.execute(new PluginCommand(commandId, binding.session.documentId()));
@@ -551,16 +680,20 @@ public final class EditorPlugins implements AutoCloseable {
             rows.setPrefHeight(Math.min(300, 30 + view.diagnostics().size() * 28));
             content.getChildren().add(rows);
         }
-        if (binding.view != null) sidePanel.getChildren().remove(binding.view);
+        if (binding.view != null) removeSideView(binding.view);
         binding.view = content.getChildren().isEmpty() ? null : new TitledPane(id, content);
-        if (binding.view != null) sidePanel.getChildren().add(binding.view);
-        sidePanel.setVisible(sidePanel.getChildren().stream().anyMatch(javafx.scene.Node::isVisible));
+        if (binding.view != null) {
+            String title = view.panels().stream().map(de.richmarkdown.plugins.PluginView.Panel::title)
+                    .filter(text -> !text.isBlank()).findFirst().orElse(id);
+            sideContent(id, title).getChildren().add(binding.view);
+        }
+        refreshToolVisibility();
     }
 
     private void clearViews() {
         diagnosticGutter.clear();
         for (Binding binding : bindings.values()) {
-            if (binding.view != null) sidePanel.getChildren().remove(binding.view);
+            if (binding.view != null) removeSideView(binding.view);
             binding.view = null; binding.publishedView = null;
         }
         refreshToolVisibility();
@@ -583,24 +716,25 @@ public final class EditorPlugins implements AutoCloseable {
         EditorPane.checkThread();
         if (!bindings.remove(id, binding)) return;
         if (binding.eventsV2 != null) { binding.eventsV2.close(); binding.eventsV2 = null; }
+        binding.showRetry.stop();
         binding.session.close();
-        binding.tools.values().forEach(Tool::close); binding.tools.clear(); refreshToolVisibility();
+        binding.tools.values().forEach(Tool::close); binding.tools.clear();
         diagnosticGutter.remove(id);
         binding.publishedView = null;
-        if (binding.view != null) sidePanel.getChildren().remove(binding.view);
+        if (binding.view != null) removeSideView(binding.view);
         binding.view = null;
-        sidePanel.setVisible(sidePanel.getChildren().stream().anyMatch(javafx.scene.Node::isVisible));
+        refreshToolVisibility();
         for (Runnable remover : binding.removers.reversed()) remover.run();
         binding.removers.clear();
+        menu.setVisible(bindings.values().stream().anyMatch(other -> other.handle != null && !other.handle.isStopped()));
         toolbar.setManaged(!toolbar.getItems().isEmpty());
         rebuildInputRules();
     }
 
     private void rebuildInputRules() {
-        var rules = permissions.contains("input.rules") ? bindings.values().stream()
-                .filter(binding -> binding.handle != null && !binding.handle.isStopped())
-                .flatMap(binding -> binding.handle.contributions().inputRules().stream()).toList()
-                : List.<de.richmarkdown.plugins.InputRule>of();
+        var rules = bindings.values().stream()
+                .filter(binding -> binding.permissions.contains("input.rules") && binding.handle != null && !binding.handle.isStopped())
+                .flatMap(binding -> binding.handle.contributions().inputRules().stream()).toList();
         if (rules.isEmpty()) { if (input != null) input.close(); input = null; return; }
         if (input == null) input = new EditorInputRules(editor.getControl(), rules);
         else input.setRules(rules);
@@ -632,8 +766,18 @@ public final class EditorPlugins implements AutoCloseable {
         diagnosticGutter.close();
     }
 
+    private javafx.scene.layout.VBox sideContent(String pluginId, String title) {
+        return sidebar == null ? sidePanel : sidebar.content(pluginId, title);
+    }
+
+    private static void removeSideView(javafx.scene.Node node) {
+        if (node.getParent() instanceof javafx.scene.layout.Pane parent) parent.getChildren().remove(node);
+    }
+
     private void refreshToolVisibility() {
+        if (sidebar != null) sidebar.refresh();
         sidePanel.setVisible(sidePanel.getChildren().stream().anyMatch(javafx.scene.Node::isVisible)); bottomPanel.setVisible(!bottomPanel.getChildren().isEmpty());
+        dockChanged.run();
         statusItems.setVisible(!statusItems.getChildren().isEmpty()); toolbar.setManaged(!toolbar.getItems().isEmpty());
     }
     private void presentUi(String pluginId, Binding binding, de.richmarkdown.plugins.UiView view) {
@@ -643,17 +787,57 @@ public final class EditorPlugins implements AutoCloseable {
         int slots = view.status().size() + binding.tools.values().stream().filter(tool -> !tool.view.id().equals(view.id())).mapToInt(tool -> tool.view.status().size()).sum();
         int commands = view.commands().size() + binding.tools.values().stream().filter(tool -> !tool.view.id().equals(view.id())).mapToInt(tool -> tool.view.commands().size()).sum();
         if (slots > 2 || commands > 32) throw new IllegalArgumentException("Contribution budget exceeded");
-        var old = binding.tools.remove(view.id()); if (old != null) old.close();
+        var old = binding.tools.remove(view.id());
+        var state = old == null ? null : PluginUiRenderer.ViewState.capture(old.node);
+        boolean rightDock = view.dock() == de.richmarkdown.plugins.UiView.Dock.RIGHT;
+        var dock = rightDock ? sideContent(pluginId, view.title()) : bottomPanel;
+        int previousPosition = old == null ? -1 : dock.getChildren().indexOf(old.node);
+        if (old != null) old.close();
         var tool = new Tool(); tool.view = view;
+        tool.generation = binding.handle.generation();
+        if (rightDock) binding.requestedGeneration = tool.generation;
         try {
             java.util.function.BiConsumer<String,Map<String,String>> dispatch = (controlId, values) -> {
-                if (closed || binding.handle.isStopped() || bindings.get(pluginId) != binding) return;
-                binding.handle.uiEvent(new de.richmarkdown.plugins.UiEvent(view.documentId(), view.id(), controlId, "action", values))
-                        .whenComplete((value, failure) -> { if (failure != null) Platform.runLater(() -> errorHandler.accept(failure)); });
+                if (closed || binding.handle.isStopped() || tool.generation != binding.handle.generation()
+                        || bindings.get(pluginId) != binding
+                        || binding.tools.get(view.id()) != tool) return;
+                if (tool.events.size() >= 8) {
+                    errorHandler.accept(new java.util.concurrent.RejectedExecutionException("UI event queue full"));
+                    return;
+                }
+                tool.events.addLast(new PendingUiEvent(new de.richmarkdown.plugins.UiEvent(
+                        view.documentId(), view.id(), controlId, "action", values),
+                        System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)));
+                dispatchUiEvents(binding, tool);
             };
             var renderer = new PluginUiRenderer(dispatch); tool.removers.add(renderer::close);
-            var node = renderer.tool(view); var dock = view.dock() == de.richmarkdown.plugins.UiView.Dock.RIGHT ? sidePanel : bottomPanel;
-            dock.getChildren().add(node); tool.removers.add(() -> dock.getChildren().remove(node));
+            tool.renderer = renderer;
+            renderer.onNetworkConfiguration(() -> {
+                if (!binding.permissions.contains("net.http.async")) {
+                    errorHandler.accept(new SecurityException("Network permission unavailable"));
+                    return;
+                }
+                try {
+                    de.richmarkdown.features.plugins.PluginManager.configureNetwork(
+                            editor.getControl().getScene().getWindow(), registry, pluginId);
+                } catch (RuntimeException failure) {
+                    errorHandler.accept(failure);
+                }
+            });
+            var node = renderer.tool(view);
+            tool.node = node;
+            if (rightDock) {
+                if (sidebar == null) {
+                    node.setMinWidth(245);
+                    node.setPrefWidth(320);
+                    node.setMaxWidth(420);
+                } else {
+                    node.setMaxWidth(Double.MAX_VALUE);
+                }
+                javafx.scene.layout.VBox.setVgrow(node, javafx.scene.layout.Priority.ALWAYS);
+            }
+            dock.getChildren().add(previousPosition < 0 ? dock.getChildren().size() : previousPosition, node);
+            tool.removers.add(() -> dock.getChildren().remove(node));
             var radios = new HashMap<String,ToggleGroup>();
             for (var command : view.commands()) {
                 String id = "plugin." + pluginId + "/ui/" + view.id() + "/" + command.id();
@@ -666,18 +850,12 @@ public final class EditorPlugins implements AutoCloseable {
                 item.setText(pluginId + " — " + command.state().label()); item.setDisable(!command.state().enabled()); item.setVisible(command.state().visible());
                 item.getProperties().put("command.description", command.state().description());
                 if (!command.iconId().isEmpty()) item.setGraphic(icon(command.iconId()));
-                if (!command.preferredShortcut().isEmpty()) {
-                    var shortcut = javafx.scene.input.KeyCombination.valueOf(command.preferredShortcut());
-                    boolean occupied = window != null && window.getCommandRegistry().commands().stream().anyMatch(existing -> shortcut.equals(existing.shortcut()));
-                    var scene = editor.getControl().getScene();
-                    if (!occupied && (scene == null || !scene.getAccelerators().containsKey(shortcut))) item.setAccelerator(shortcut);
-                }
                 Runnable action = () -> {
                     boolean selected = item instanceof CheckMenuItem check ? check.isSelected() : item instanceof RadioMenuItem radio && radio.isSelected();
                     dispatch.accept(command.id(), Map.of("selected", Boolean.toString(selected)));
                 };
                 if (window != null) {
-                    var registration = window.getCommandRegistry().registerPluginCommand(id, item, action, command.locations().contains(PluginContributions.Location.PALETTE));
+                    var registration = window.getCommandRegistry().registerPluginCommand(id, item, action, command.locations().contains(PluginContributions.Location.PALETTE), command.preferredShortcut());
                     tool.removers.add(() -> closeRegistration(registration));
                 } else item.setOnAction(event -> action.run());
                 if (command.locations().contains(PluginContributions.Location.MENU)) {
@@ -721,6 +899,17 @@ public final class EditorPlugins implements AutoCloseable {
                 statusItems.getChildren().add(button); tool.removers.add(() -> statusItems.getChildren().remove(button));
             }
             binding.tools.put(view.id(), tool); refreshToolVisibility();
+            if (node.getScene() != null) {
+                // ScrollPane attaches its content when the skin is created.
+                if (view.root().kind() == de.richmarkdown.plugins.UiNode.Kind.VERTICAL_SPLIT) node.applyCss();
+                if (state != null) state.restore(node);
+            }
+            if (rightDock && sidebar != null && renderer.requestsFocus()
+                    && sidebar.mounted()) {
+                sidebar.select(pluginId);
+                node.applyCss();
+            }
+            renderer.focusComposer();
         } catch (RuntimeException invalid) { tool.close(); refreshToolVisibility(); throw invalid; }
     }
     private static javafx.scene.Node icon(String id) {
@@ -731,16 +920,70 @@ public final class EditorPlugins implements AutoCloseable {
         };
         return de.richmarkdown.ui.CommandIcons.create(command, 16);
     }
+    /** UI events may arrive during a document or network callback. Retry only rejected admission. */
+    private void dispatchUiEvents(Binding binding, Tool tool) {
+        if (closed || binding.tools.get(tool.view.id()) != tool || binding.handle.isStopped()
+                || tool.dispatching || tool.events.isEmpty()) return;
+        if (tool.generation != binding.handle.generation()) {
+            tool.events.clear();
+            return;
+        }
+        var pendingEvent = tool.events.getFirst();
+        if (System.nanoTime() >= pendingEvent.deadline()) {
+            tool.events.removeFirst();
+            errorHandler.accept(new java.util.concurrent.RejectedExecutionException("UI event admission timed out"));
+            dispatchUiEvents(binding, tool);
+            return;
+        }
+        if (binding.handle.isBusy()) {
+            tool.retry.setOnFinished(_ -> dispatchUiEvents(binding, tool));
+            tool.retry.playFromStart();
+            return;
+        }
+        tool.retry.stop();
+        tool.dispatching = true;
+        binding.handle.uiEvent(pendingEvent.event(), tool.generation).whenComplete((_, failure) -> Platform.runLater(() -> {
+            tool.dispatching = false;
+            if (binding.tools.get(tool.view.id()) != tool || closed) return;
+            if (failure instanceof java.util.concurrent.RejectedExecutionException
+                    && "Plugin stopped or busy".equals(failure.getMessage()) && !binding.handle.isStopped()) {
+                tool.retry.setOnFinished(_ -> dispatchUiEvents(binding, tool));
+                tool.retry.playFromStart();
+                return;
+            }
+            tool.events.removeFirst();
+            if (failure != null) errorHandler.accept(failure);
+            dispatchUiEvents(binding, tool);
+        }));
+    }
+
+    private record PendingUiEvent(de.richmarkdown.plugins.UiEvent event, long deadline) { }
+
     private static final class Tool implements AutoCloseable {
         de.richmarkdown.plugins.UiView view;
+        javafx.scene.Node node;
+        PluginUiRenderer renderer;
         final List<Runnable> removers = new ArrayList<>();
-        @Override public void close() { for (var remove : removers.reversed()) remove.run(); removers.clear(); }
+        final java.util.ArrayDeque<PendingUiEvent> events = new java.util.ArrayDeque<>();
+        final javafx.animation.PauseTransition retry = new javafx.animation.PauseTransition(javafx.util.Duration.millis(50));
+        long generation;
+        boolean dispatching;
+        @Override public void close() {
+            retry.stop();
+            retry.setOnFinished(null);
+            events.clear();
+            for (var remove : removers.reversed()) remove.run();
+            removers.clear();
+        }
     }
 
     private static final class Binding {
         final EditorPluginSession session;
+        final Set<String> permissions;
         final List<Runnable> removers = new ArrayList<>();
         final Map<String,Tool> tools = new HashMap<>();
+        long requestedGeneration = -1;
+        final javafx.animation.PauseTransition showRetry = new javafx.animation.PauseTransition(javafx.util.Duration.millis(60));
         EditorPluginEventsV2 eventsV2;
         PluginRegistry.Handle handle;
         PluginRegistry.DocumentRegistration registration;
@@ -748,6 +991,9 @@ public final class EditorPlugins implements AutoCloseable {
         TitledPane view;
         de.richmarkdown.plugins.PluginView publishedView;
         de.richmarkdown.features.plugins.PluginSettingsDialog settingsDialog;
-        Binding(EditorPluginSession session) { this.session = session; }
+        Binding(EditorPluginSession session, Set<String> permissions) {
+            this.session = session;
+            this.permissions = permissions;
+        }
     }
 }

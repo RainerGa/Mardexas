@@ -9,6 +9,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PluginV2ContractTest {
+    @Test void datePickerAcceptsEmptyOrValidIsoDatesOnly() {
+        assertTrue(PluginApi.supports(2, 4));
+        for (String date : java.util.List.of("", "2028-02-29")) {
+            assertEquals(date, UiNode.leaf("due", UiNode.Kind.DATE_PICKER, "Date", date).value());
+        }
+        for (String date : java.util.List.of("2027-02-29", "28.02.2027", "+12000-01-01")) {
+            assertThrows(IllegalArgumentException.class, () -> UiNode.leaf("due", UiNode.Kind.DATE_PICKER, "Date", date));
+        }
+    }
+
     private static final String METADATA = """
             {"id":"example.tools","version":"1","apiVersion":2,"publisher":"test",
              "entryPoint":"example.Tools","permissions":["document.read"],
@@ -50,6 +60,30 @@ class PluginV2ContractTest {
         assertThrows(IOException.class, () -> parse(METADATA.replace("\"apiVersion\":2", "\"apiVersion\":1")));
         assertThrows(IOException.class, () -> parse(METADATA.replace("\"apiVersion\":2", "\"apiVersion\":3")));
         assertThrows(IOException.class, () -> parse(METADATA.replace("\"apiVersion\":2", "\"apiVersion\":2,\"minimumApiRevision\":" + (PluginApi.V2_REVISION + 1) + "")));
+    }
+
+    @Test void acceptsTaskContractAndReportsUnsupportedRevision() throws IOException {
+        String metadata = METADATA.replace("\"apiVersion\":2", "\"apiVersion\":2,\"minimumApiRevision\":3");
+        assertEquals(2, parse(metadata).manifest().apiVersion());
+        int future = PluginApi.V2_REVISION + 1;
+        var failure = assertThrows(PluginPackages.UnsupportedApiException.class,
+                () -> parse(metadata.replace("\"minimumApiRevision\":3", "\"minimumApiRevision\":" + future)));
+        assertEquals(2, failure.version());
+        assertEquals(future, failure.revision());
+    }
+
+    @Test void networkDescriptionRequiresSignedRevisionAndNetworkPermission() throws Exception {
+        String metadata = """
+                {"id":"example.tools","version":"1","apiVersion":2,"minimumApiRevision":7,"publisher":"test",
+                "entryPoint":"example.Tools","permissions":["net.http.async"],
+                "networkConfiguration":{"title":"Service settings","endpointExample":"https://example.org/api",
+                "parameterLabel":"Service ID","parameterExample":"example-service"}}
+                """;
+        assertEquals(Set.of("net.http.async"), parse(metadata).manifest().permissions());
+        assertThrows(IOException.class, () -> parse(metadata.replace("\"minimumApiRevision\":7", "\"minimumApiRevision\":6")));
+        assertThrows(IOException.class, () -> parse(metadata.replace("net.http.async", "commands")));
+        assertThrows(IOException.class, () -> parse(metadata.replace("parameterExample", "unknown")));
+        assertThrows(IOException.class, () -> parse(metadata.replace("https://example.org/api", "file:///example")));
     }
 
     @Test void optionalPermissionsNeedBothPolicyAndHostConsent() throws Exception {

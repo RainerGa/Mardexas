@@ -236,6 +236,11 @@ public class DocumentStructureView extends VBox implements AutoCloseable {
         int index = allHeadings.indexOf(listView.getSelectionModel().getSelectedItem());
         if (index >= 0 && index < chapters.size()) folding.fold(chapters.get(index));
     }
+    /** Fold the chapter at an exported heading offset, independently of the visible list filter. */
+    public void foldChapterAt(int position) {
+        refresh();
+        chapters.stream().filter(chapter -> chapter.start() == position).findFirst().ifPresent(folding::fold);
+    }
     public void expandChapters() { folding.expandAll(); }
 
     private void updateStatistics(DocumentHeading heading) {

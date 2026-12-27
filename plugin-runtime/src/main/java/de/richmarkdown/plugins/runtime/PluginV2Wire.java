@@ -13,6 +13,16 @@ final class PluginV2Wire {
         try { return PluginWire.JSON.fromJson(value, type); }
         catch (RuntimeException invalid) { throw new IOException("Invalid v2 value", invalid); }
     }
+    private static void checkJson(JsonElement value, int depth) throws IOException {
+        if (depth > 48) throw new IOException("JSON nesting budget");
+        if (value.isJsonObject()) {
+            if (value.getAsJsonObject().size() > 256) throw new IOException("JSON object budget");
+            for (var item : value.getAsJsonObject().entrySet()) checkJson(item.getValue(), depth + 1);
+        } else if (value.isJsonArray()) {
+            if (value.getAsJsonArray().size() > 4096) throw new IOException("JSON array budget");
+            for (var item : value.getAsJsonArray()) checkJson(item, depth + 1);
+        }
+    }
     private static void check(JsonElement value, Type type, int depth) throws IOException {
         if (depth > 48 || value == null) throw new IOException("Invalid v2 schema");
         if (value.isJsonNull()) {
@@ -31,7 +41,10 @@ final class PluginV2Wire {
             return;
         }
         if (!(type instanceof Class<?> clazz)) throw new IOException("Unknown schema");
-        if (clazz.isRecord()) {
+        if (clazz == com.google.gson.JsonObject.class || clazz == JsonElement.class) {
+            if (clazz == com.google.gson.JsonObject.class && !value.isJsonObject()) throw new IOException("Expected JSON object");
+            checkJson(value, depth);
+        } else if (clazz.isRecord()) {
             if (!value.isJsonObject()) throw new IOException("Expected record");
             var parts = clazz.getRecordComponents();
             PluginWire.fields(value.getAsJsonObject(), java.util.Arrays.stream(parts).map(RecordComponent::getName).toArray(String[]::new));

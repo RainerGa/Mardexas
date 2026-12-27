@@ -39,15 +39,16 @@ class PluginFileFormatsTest {
     }
 
     @Test void newServicesPreserveDefaultBehaviorForOldImplementors() {
-        Plugin old = new Plugin() {
+        try (Plugin old = new Plugin() {
             @Override public java.util.concurrent.CompletionStage<Void> activate(PluginContext context) {
                 return java.util.concurrent.CompletableFuture.completedFuture(null);
             }
             @Override public void close() { }
-        };
-        assertTrue(old.fileFormats().formats().isEmpty());
-        assertThrows(java.util.concurrent.CompletionException.class, () -> old.convertFile(
-                new PluginFileFormats.Request("doc", "literal", PluginFileFormats.Direction.IMPORT, "text")).toCompletableFuture().join());
+        }) {
+            assertTrue(old.fileFormats().formats().isEmpty());
+            assertThrows(java.util.concurrent.CompletionException.class, () -> old.convertFile(
+                    new PluginFileFormats.Request("doc", "literal", PluginFileFormats.Direction.IMPORT, "text")).toCompletableFuture().join());
+        }
         assertEquals("file.import", PluginFileFormats.Direction.IMPORT.permission());
         assertEquals("file.export", PluginFileFormats.Direction.EXPORT.permission());
     }

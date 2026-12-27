@@ -84,6 +84,31 @@ class PluginSettingsDialogTest {
         FxTestUtil.flushFxEvents();
     }
 
+    @Test void pluginManagedDataStaysHiddenAndSurvivesDefaults() {
+        var fields = new java.util.ArrayList<>(SCHEMA.fields());
+        fields.add(new PluginSettings.Field("data", "Stored data", PluginSettings.Type.DATA, "", null, null, List.of()));
+        var schema = new PluginSettings.Schema(fields);
+        var received = new AtomicReference<PluginSettings.Update>();
+        FxTestUtil.runAndWait(() -> {
+            dialog = new PluginSettingsDialog(null, "test.plugin", schema,
+                    () -> CompletableFuture.completedFuture(new PluginSettings.Snapshot(3, schema.resolve(Map.of("data", "stored", "count", "9")))),
+                    update -> {
+                        received.set(update);
+                        return CompletableFuture.completedFuture(new PluginSettings.Snapshot(4, update.values()));
+                    });
+            dialog.show();
+        });
+        FxTestUtil.flushFxEvents();
+        FxTestUtil.runAndWait(() -> {
+            assertNull(dialog.getDialogPane().lookup("#plugin-setting-data"));
+            button("defaults").fire();
+            button("save").fire();
+            assertEquals("2", received.get().values().get("count"));
+            assertEquals("stored", received.get().values().get("data"));
+        });
+        FxTestUtil.flushFxEvents();
+    }
+
     @Test void cancellationIgnoresLateCompletionAndFailedReadsCanBeRetried() {
         var loaded = new CompletableFuture<PluginSettings.Snapshot>();
         FxTestUtil.runAndWait(() -> {

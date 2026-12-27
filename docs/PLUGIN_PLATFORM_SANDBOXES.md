@@ -14,8 +14,9 @@ independent security review below.
 
 Linux requires the existing systemd user manager, cgroup v2 controllers and
 Bubblewrap. Each plugin gets a separate unit: 512 MiB memory, no swap, 64 tasks,
-20% of one CPU, low CPU weight/background priority, five-minute lifetime and
-control-group termination. Bubblewrap exposes only selected read-only JRE/runner/
+20% of one CPU, low CPU weight/background priority and control-group
+termination. The unit runs without a time limit (`RuntimeMaxSec=infinity`).
+Bubblewrap exposes only selected read-only JRE/runner/
 package files and an 8 MiB temporary filesystem. The JNI guard installs the
 mandatory seccomp filter on all JVM threads before loading plugin bytecode.
 Sockets, child processes, namespace changes and scheduler changes remain denied.
@@ -27,7 +28,9 @@ does not establish the required per-plugin resource cgroup. The editor manifest
 therefore grants `org.freedesktop.Flatpak` host-spawn access and read-only access
 to `/etc/mardexas`. This permission belongs to the trusted editor and is not a
 plugin grant. An administrator who does not allow this host bridge cannot enable
-plugins in the Flatpak build.
+plugins in the Flatpak build. The central policy must be checked on the host. A
+missing or hidden container mount cannot establish the absence of the central
+policy. Personal trust requires verified absence on the host.
 
 The broker maps `/app` and `/usr` using the running instance's `app-path` and
 `runtime-path` in `/.flatpak-info`. Work files must live in persistent user-home
@@ -67,7 +70,7 @@ assigns a Job Object and checks its token. Job limits include one process, 512 M
 process/job memory, idle priority, one-processor affinity, a hard CPU-rate cap,
 all job UI restrictions and kill-on-close, without breakaway. The rate is divided
 by the system processor count to bound aggregate CPU use to at most 20% of one
-processor. The supervisor also bounds wall time to five minutes and terminates
+processor. The supervisor monitors the processes without a lifetime limit and terminates
 the job when a sampled thread count exceeds 64. Unlike Linux's kernel task limit,
 this thread check is a 100 ms supervisory check, not an atomic thread-creation
 limit. Before loading plugin classes, the JNI guard rechecks LPAC isolation,
@@ -80,12 +83,17 @@ processes, waits for the supervisor to exit and removes any remaining profile.
 Only then does Java release the sandbox slot and remove the private snapshot.
 Unconfirmed cleanup is an error, not permission to reuse a live slot.
 
-Desktop trust is read from `%ProgramFiles%\Mardexas\plugins\policy.json`.
-The native policy reader rejects reparse points, noncanonical/remote paths,
-non-administrator owners and effective write/delete/ACL grants to untrusted
-principals. SYSTEM, Administrators and Windows TrustedInstaller are recognized;
-user-owned policy files cannot establish publisher trust. Embedded hosts may
-continue to supply a protected policy source explicitly.
+The central desktop policy is stored under the system Program Files directory,
+`Mardexas\plugins\policy.json`. The native policy reader resolves the system
+Program Files location through the Windows Known Folder API and rejects reparse
+points, noncanonical/remote paths, non-administrator owners and effective
+write/delete/ACL grants to untrusted principals. SYSTEM, Administrators and
+Windows TrustedInstaller are recognized as administrators for this check. A
+user-owned file placed at the central policy path is invalid and blocks plugin
+use. Personal trust in the user's configuration profile requires securely
+established absence of the central policy. Embedded hosts may continue to supply
+a protected policy source explicitly. See [plugin administration](PLUGIN_ADMIN.md)
+for both desktop trust modes.
 
 ### Acceptance and independent review
 
@@ -157,7 +165,8 @@ Abnahme noch unabhängiges Sicherheitsreview.
 
 Linux verwendet weiterhin je Plugin eine systemd-Benutzereinheit mit cgroup v2:
 512 MiB Speicher, kein Swap, 64 Tasks, 20 % eines Prozessors, geringe CPU-Gewichtung/
-Hintergrundpriorität, fünf Minuten Laufzeit und Beendigung der gesamten Gruppe.
+Hintergrundpriorität und Beendigung der gesamten Gruppe. Die Einheit läuft
+zeitlich unbegrenzt (`RuntimeMaxSec=infinity`).
 Bubblewrap stellt ausgewählte JRE-/Runner-/Paketdateien nur lesbar sowie 8 MiB
 flüchtigen Speicher bereit. Der native Guard installiert vor Plugin-Classloading
 seccomp auf allen JVM-Threads. Sockets, Kindprozesse, Namespace- und
@@ -170,6 +179,9 @@ stellt die benötigten individuellen Ressourcen-cgroups nicht her. Das Manifest
 gibt deshalb dem Editor die Host-Spawn-Schnittstelle `org.freedesktop.Flatpak`
 und Lesezugriff auf `/etc/mardexas` frei. Diese Editor-Berechtigung ist kein
 Plugin-Recht. Ohne administrativ erlaubte Host-Brücke bleiben Plugins deaktiviert.
+Die zentrale Richtlinie muss auf dem Host geprüft werden. Ein fehlender oder
+verborgener Mount im Container kann ihr Fehlen nicht belegen. Persönliche
+Vertrauensverwaltung erfordert sicher festgestelltes Fehlen der Richtlinie auf dem Host.
 
 `/.flatpak-info` liefert die Deployment-Pfade für `/app` und `/usr`. Arbeitsdateien
 müssen im persistenten Benutzerverzeichnis unter demselben Hostpfad liegen,
@@ -207,7 +219,7 @@ geprüft. Der Job begrenzt auf einen Prozess, 512 MiB Prozess-/Jobspeicher,
 Idle-Priorität, einen Prozessor, harten CPU-Anteil und vollständige Job-UI-Sperren;
 Kill-on-close ist gesetzt, Breakaway nicht erlaubt. Der CPU-Anteil wird durch die
 Systemprozessorzahl geteilt, um insgesamt höchstens 20 % eines Prozessors zuzulassen.
-Der Supervisor begrenzt die Laufzeit auf fünf Minuten und beendet den Job bei mehr
+Der Supervisor überwacht die Prozesse ohne Laufzeitbegrenzung und beendet den Job bei mehr
 als 64 beobachteten Threads. Dies ist eine Prüfung alle 100 ms, keine atomare
 Kernel-Grenze beim Erzeugen eines Threads wie unter Linux. Der JNI-Guard prüft
 LPAC, die einzige zugelassene Berechtigung und die Joblimits vor dem Laden des Plugins erneut.
@@ -220,12 +232,17 @@ auf das Ende des Supervisors und entfernt ein eventuell verbliebenes Profil.
 Erst danach gibt der Broker den Sandboxplatz frei und entfernt die private Kopie.
 Eine unbestätigte Bereinigung ist ein Fehler.
 
-Die Desktop-Policy liegt unter `%ProgramFiles%\Mardexas\plugins\policy.json`.
-Der native Leser verweigert Reparse-Points, nichtkanonische/entfernte Pfade,
-nichtadministrative Eigentümer und wirksame Schreib-/Lösch-/ACL-Rechte unzuverlässiger
-Principals. SYSTEM, Administratoren und TrustedInstaller sind vertrauenswürdig.
-Benutzereigene Dateien können kein Herausgebervertrauen etablieren. Eingebettete
-Hosts können weiterhin ausdrücklich eigene geschützte Policyquellen verwenden.
+Die zentrale Desktop-Richtlinie liegt unter `Mardexas\plugins\policy.json` im
+systemweiten Programmverzeichnis. Der native Leser ermittelt dieses Verzeichnis
+über die Windows-Known-Folder-API und verweigert Reparse-Points,
+nichtkanonische/entfernte Pfade, nichtadministrative Eigentümer und wirksame
+Schreib-/Lösch-/ACL-Rechte unzuverlässiger Principals. SYSTEM, Administratoren und
+TrustedInstaller sind für diese Prüfung als Administratoren anerkannt. Eine
+benutzereigene Datei am zentralen Richtlinienpfad ist ungültig und sperrt die
+Plugin-Nutzung. Die persönliche Vertrauensverwaltung im Benutzerprofil setzt
+sicher festgestelltes Fehlen der zentralen Richtlinie voraus. Eingebettete Hosts
+können weiterhin ausdrücklich eigene geschützte Richtlinienquellen verwenden.
+Beide Desktop-Vertrauensmodi beschreibt [PLUGIN_ADMIN.md](PLUGIN_ADMIN.md).
 
 ### Abnahme und unabhängiges Review
 

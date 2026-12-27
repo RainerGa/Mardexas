@@ -39,7 +39,9 @@ final class PluginDocumentStructure {
                         default -> DocumentParagraphFormatting.ListStyle.NONE;
                     }, paragraph.getIndentationLevel(), paragraph.getStartNumber(), paragraph.isPageBreakBefore(),
                     paragraph.isPageBreakAfter(), paragraph.hasTableDecoration() ? table.getRows() : 0,
-                    paragraph.hasTableDecoration() ? table.getColumns() : 0));
+                    paragraph.hasTableDecoration() ? table.getColumns() : 0,
+                    run.getDecoration() instanceof TextDecoration style
+                            && MarkdownStyles.isCodeBlockBackground(style.getBackground())));
             position = end;
             more = newline >= 0;
         } while (more && paragraphs.size() < query.limit());

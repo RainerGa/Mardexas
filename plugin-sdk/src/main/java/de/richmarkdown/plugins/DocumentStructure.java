@@ -25,7 +25,13 @@ public record DocumentStructure(String documentId, long revision, int totalLengt
     /** Paragraph bounds include the terminating newline; zero length is only used by the empty final paragraph. */
     public record Paragraph(int start, int end, int headingLevel, DocumentParagraphFormatting.Alignment alignment,
             DocumentParagraphFormatting.ListStyle listStyle, int indentation, int startNumber,
-            boolean pageBreakBefore, boolean pageBreakAfter, int tableRows, int tableColumns) {
+            boolean pageBreakBefore, boolean pageBreakAfter, int tableRows, int tableColumns, boolean codeBlock) {
+        public Paragraph(int start, int end, int headingLevel, DocumentParagraphFormatting.Alignment alignment,
+                DocumentParagraphFormatting.ListStyle listStyle, int indentation, int startNumber,
+                boolean pageBreakBefore, boolean pageBreakAfter, int tableRows, int tableColumns) {
+            this(start, end, headingLevel, alignment, listStyle, indentation, startNumber,
+                    pageBreakBefore, pageBreakAfter, tableRows, tableColumns, false);
+        }
         /** Validates scalar metadata without imposing mutation limits on existing host content. */
         public Paragraph {
             Objects.requireNonNull(alignment); Objects.requireNonNull(listStyle);

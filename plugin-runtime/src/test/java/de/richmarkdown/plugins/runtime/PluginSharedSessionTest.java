@@ -46,6 +46,115 @@ class PluginSharedSessionTest {
         JsonFrames.write(output, PluginWire.response(id, contributions()));
     }
 
+    @Test void pendingHttpKeepsTheOriginalRunnerUntilDelivery() throws Exception {
+        var fixture = new TestPackages(Set.of());
+        var grants = Set.of("commands", "net.http.async");
+        var policy = new PluginPolicy(fixture.policy.publishers(), Set.of("test.plugin"), Set.of(), grants);
+        var store = new PluginStore(temporary.resolve("pending"));
+        store.install(fixture.archive("""
+                {"id":"test.plugin","version":"2","apiVersion":2,"minimumApiRevision":9,
+                 "publisher":"test","entryPoint":"example.Tools","permissions":["commands","net.http.async"]}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "test.plugin", policy);
+        var delivered = new CompletableFuture<String>();
+        try (var server = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"));
+                var registry = new PluginRegistry(store, policy, _ -> new Script((input, output) -> {
+                    long activation = PluginWire.id(JsonFrames.read(input).getAsJsonObject());
+                    JsonFrames.write(output, PluginWire.response(activation, new PluginContributions(List.of(
+                            new PluginContributions.Command("probe", "Probe", Set.of(PluginContributions.Location.MENU))))));
+                    var command = JsonFrames.read(input).getAsJsonObject();
+                    var request = new PluginExternalServices.AsyncHttpRequest("doc", "late", "e30=");
+                    JsonFrames.write(output, PluginWire.request(1, "net.http.async", request));
+                    JsonFrames.read(input);
+                    JsonFrames.write(output, PluginWire.response(PluginWire.id(command), true));
+                    var callback = JsonFrames.read(input).getAsJsonObject();
+                    var result = PluginWire.JSON.fromJson(callback.get("argument"), PluginExternalServices.AsyncHttpResult.class);
+                    JsonFrames.write(output, PluginWire.response(PluginWire.id(callback), true));
+                    delivered.complete(result.requestId() + "/" + result.response().status());
+                    while (JsonFrames.read(input) != null) { }
+                }), _ -> { }, Duration.ofSeconds(5))) {
+            server.setSoTimeout(5000);
+            String origin = "http://127.0.0.1:" + server.getLocalPort();
+            registry.updateServicePolicy(policy.withExternalServices(Map.of("test.plugin",
+                    Set.of(new PluginServicePolicy.Endpoint(origin, "/api")))));
+            registry.configureHttpEndpoint("test.plugin", origin + "/api", "");
+            try (var registration = registry.registerDocument("test.plugin", "doc", context("doc", new AtomicInteger()),
+                    () -> {}, grants).toCompletableFuture().get(5, TimeUnit.SECONDS)) {
+                var handle = registration.handle();
+                long generation = handle.generation();
+                handle.execute(new PluginCommand("probe", "doc")).toCompletableFuture().get(5, TimeUnit.SECONDS);
+                try (var socket = server.accept()) {
+                    socket.setSoTimeout(5000);
+                    var reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), java.nio.charset.StandardCharsets.US_ASCII));
+                    while (!reader.readLine().isEmpty()) { }
+                    assertEquals('{', reader.read());
+                    assertEquals('}', reader.read());
+                    assertFalse(handle.isBusy());
+                    var failure = assertThrows(ExecutionException.class,
+                            () -> handle.restart().toCompletableFuture().get(5, TimeUnit.SECONDS));
+                    assertInstanceOf(RejectedExecutionException.class, failure.getCause());
+                    socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".getBytes(
+                            java.nio.charset.StandardCharsets.US_ASCII));
+                }
+                assertEquals("late/200", delivered.get(5, TimeUnit.SECONDS));
+                assertEquals(generation, handle.generation());
+                assertFalse(handle.isStopped());
+            }
+        }
+    }
+
+    @Test void configuredHttpRejectsTheOldGenerationWhenAnIdenticallyNamedServiceChanges() throws Exception {
+        var fixture = new TestPackages(Set.of());
+        var grants = Set.of("commands", "net.http.async");
+        var policy = new PluginPolicy(fixture.policy.publishers(), Set.of("test.plugin"), Set.of(), grants);
+        var store = new PluginStore(temporary.resolve("network"));
+        store.install(fixture.archive("""
+                {"id":"test.plugin","version":"2","apiVersion":2,"minimumApiRevision":9,
+                 "publisher":"test","entryPoint":"example.Tools","permissions":["commands","net.http.async"],
+                 "networkConfiguration":{"title":"Service settings","endpointExample":"https://example.org/api",
+                 "parameterLabel":"Service ID","parameterExample":"model"}}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "test.plugin", policy);
+        var firstConfiguration = new CompletableFuture<PluginExternalServices.HttpConfiguration>();
+        var nextConfiguration = new CompletableFuture<PluginExternalServices.HttpConfiguration>();
+        try (var registry = new PluginRegistry(store, policy, _ -> new Script((input, output) -> {
+            long activation = PluginWire.id(JsonFrames.read(input).getAsJsonObject());
+            JsonFrames.write(output, PluginWire.response(activation, new PluginContributions(List.of(
+                    new PluginContributions.Command("probe", "Probe", Set.of(PluginContributions.Location.MENU))))));
+            var first = JsonFrames.read(input).getAsJsonObject();
+            JsonFrames.write(output, PluginWire.request(1, "net.http.configuration.details", "doc"));
+            var old = PluginWire.JSON.fromJson(JsonFrames.read(input).getAsJsonObject().get("result"),
+                    PluginExternalServices.HttpConfiguration.class);
+            firstConfiguration.complete(old);
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(first), true));
+            var second = JsonFrames.read(input).getAsJsonObject();
+            var request = new PluginExternalServices.ConfiguredHttpRequest(
+                    new PluginExternalServices.AsyncHttpRequest("doc", "test", "e30="), old.generation());
+            JsonFrames.write(output, PluginWire.request(2, "net.http.async.configured", request));
+            assertTrue(JsonFrames.read(input).getAsJsonObject().get("failed").getAsBoolean());
+            JsonFrames.write(output, PluginWire.request(3, "net.http.configuration.details", "doc"));
+            nextConfiguration.complete(PluginWire.JSON.fromJson(JsonFrames.read(input).getAsJsonObject().get("result"),
+                    PluginExternalServices.HttpConfiguration.class));
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(second), true));
+            while (JsonFrames.read(input) != null) { }
+        }), _ -> { }, Duration.ofSeconds(3))) {
+            registry.updateServicePolicy(policy.withExternalServices(Map.of("test.plugin",
+                    Set.of(new PluginServicePolicy.Endpoint("https://example.org", "/api")))));
+            registry.configureHttpEndpoint("test.plugin", "https://example.org/api/first", "", false, "same-model");
+            var registration = registry.registerDocument("test.plugin", "doc", context("doc", new AtomicInteger()),
+                    () -> {}, grants).toCompletableFuture().get(3, TimeUnit.SECONDS);
+            try {
+                var handle = registration.handle();
+                handle.execute(new PluginCommand("probe", "doc")).toCompletableFuture().get(3, TimeUnit.SECONDS);
+                var old = firstConfiguration.get(3, TimeUnit.SECONDS);
+                assertEquals("same-model", old.parameter());
+                registry.configureHttpEndpoint("test.plugin", "https://example.org/api/second", "", false, "same-model");
+                handle.execute(new PluginCommand("probe", "doc")).toCompletableFuture().get(3, TimeUnit.SECONDS);
+                var current = nextConfiguration.get(3, TimeUnit.SECONDS);
+                assertEquals(old.parameter(), current.parameter());
+                assertNotEquals(old.generation(), current.generation());
+            } finally { registration.close(); }
+        }
+    }
+
     @Test void closingOneDocumentDiscardsItsPendingFullAndRangeReadWithoutStoppingItsSibling() throws Exception {
         for (boolean ranged : List.of(false, true)) {
             var fixture = new TestPackages();
@@ -169,13 +278,16 @@ class PluginSharedSessionTest {
         }
     }
 
-    @Test void sixtyFourDocumentsShareOneProcessAndClosingOneKeepsOthersUsable() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {64, 100})
+    void documentsShareOneProcessAndClosingOneKeepsOthersUsable(int count) throws Exception {
         var fixture = new TestPackages();
         var launches = new AtomicInteger();
         var reads = new AtomicInteger();
         var revocations = new AtomicInteger();
         var deniedStaleRead = new CountDownLatch(1);
-        try (var registry = registry(fixture, verified -> {
+        var lastDocument = "doc" + (count - 1);
+        SandboxLauncher launcher = _ -> {
             launches.incrementAndGet();
             return new Script((input, output) -> {
                 activate(input, output);
@@ -187,7 +299,7 @@ class PluginSharedSessionTest {
                     var read = JsonFrames.read(input).getAsJsonObject();
                     assertFalse(read.has("failed"));
                     assertEquals(command.documentId(), read.getAsJsonObject("result").get("text").getAsString());
-                    if (command.documentId().equals("doc63")) {
+                    if (command.documentId().equals(lastDocument)) {
                         JsonFrames.write(output, PluginWire.request(++service, "document.read", "doc0"));
                         assertTrue(JsonFrames.read(input).getAsJsonObject().has("failed"));
                         deniedStaleRead.countDown();
@@ -195,9 +307,17 @@ class PluginSharedSessionTest {
                     JsonFrames.write(output, PluginWire.response(PluginWire.id(request), true));
                 }
             });
-        })) {
+        };
+        var store = new PluginStore(temporary.resolve("store"));
+        var archive = fixture.write(temporary);
+        store.install(archive, fixture.policy);
+        var trust = new DesktopPluginTrust(temporary.resolve("trust"), () -> null);
+        trust.approve(java.nio.file.Files.readAllBytes(archive), fixture.key.getPublic(), Set.of());
+        try (var registry = count == 64
+                ? new PluginRegistry(store, fixture.policy, launcher, _ -> { }, Duration.ofSeconds(3))
+                : new PluginRegistry(store, trust, launcher, _ -> { }, Duration.ofSeconds(3))) {
             var registrations = new ArrayList<PluginRegistry.DocumentRegistration>();
-            for (int i = 0; i < 64; i++) {
+            for (int i = 0; i < count; i++) {
                 String document = "doc" + i;
                 registrations.add(registry.registerDocument("test.plugin", document, context(document, reads),
                         revocations::incrementAndGet, Set.of()).toCompletableFuture().get(4, TimeUnit.SECONDS));
@@ -215,13 +335,13 @@ class PluginSharedSessionTest {
             assertSame(handle, registrations.getFirst().handle());
             assertThrows(IllegalStateException.class, registrations.getFirst()::get);
             assertThrows(CompletionException.class, () -> handle.execute(new PluginCommand("probe", "doc0")).toCompletableFuture().join());
-            handle.execute(new PluginCommand("probe", "doc63")).toCompletableFuture().get(3, TimeUnit.SECONDS);
+            handle.execute(new PluginCommand("probe", lastDocument)).toCompletableFuture().get(3, TimeUnit.SECONDS);
             assertTrue(deniedStaleRead.await(1, TimeUnit.SECONDS));
             assertEquals(2, reads.get());
             assertFalse(handle.isStopped());
             registrations.forEach(PluginRegistry.DocumentRegistration::close);
             handle.termination().toCompletableFuture().get(3, TimeUnit.SECONDS);
-            assertEquals(64, revocations.get());
+            assertEquals(count, revocations.get());
         }
     }
 

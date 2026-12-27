@@ -3,6 +3,9 @@ package de.richmarkdown.api;
 
 import com.gluonhq.richtextarea.model.*;
 import de.richmarkdown.plugins.DocumentModelV2;
+import de.richmarkdown.plugins.DocumentEdit;
+import de.richmarkdown.plugins.DocumentSnapshot;
+import de.richmarkdown.features.editing.DocumentEdits;
 import de.richmarkdown.plugins.PluginModelExport;
 import java.util.*;
 import javafx.geometry.Insets;
@@ -86,5 +89,64 @@ final class PluginLiveDocuments {
             case "USER_NAME" -> new Fields.UserNameField();
             default -> throw new IllegalArgumentException("Unsupported field");
         };
+    }
+    static Document layout(Document source, de.richmarkdown.plugins.DocumentModelV2.LayoutEdit edit) {
+        return new Document(source.getText(), source.getDecorations(), source.getCaretPosition(),
+                PluginLiveDocuments.page(edit.layout()), PluginLiveDocuments.headers(edit.layout()), source.getAttributes());
+    }
+    static Document metadata(Document source, de.richmarkdown.plugins.DocumentModelV2.MetadataEdit edit) {
+        return new Document(source.getText(), source.getDecorations(), source.getCaretPosition(),
+                source.getPageFormat(), source.getHeadersFooters(), new com.gluonhq.richtextarea.model.DocumentAttributes(edit.properties(), source.getAttributes().annotations()));
+    }
+    static Document annotations(Document source, de.richmarkdown.plugins.DocumentModelV2.AnnotationsEdit edit) {
+        var ids = new java.util.HashSet<String>();
+        for (var annotation : edit.annotations()) {
+            if (annotation.end() > source.getText().length() || !ids.add(annotation.id())) throw new IllegalArgumentException("Invalid annotation anchor");
+            EditorPluginSession.validateAtomicBoundaries(source, new DocumentEdit(edit.query().documentId(), edit.query().revision(), java.util.List.of(new de.richmarkdown.plugins.TextEdit(annotation.start(), annotation.end(), ""))));
+        }
+        return new Document(source.getText(), source.getDecorations(), source.getCaretPosition(), source.getPageFormat(), source.getHeadersFooters(),
+                PluginLiveDocuments.attributes(source.getAttributes().properties(), edit.annotations()));
+    }
+    static Document importModel(Document source, de.richmarkdown.plugins.DocumentModelV2.Transaction edit, String pluginId) {
+        var imported = PluginLiveDocuments.convert(edit.model(), pluginId);
+        if (edit.mode() == de.richmarkdown.plugins.DocumentModelV2.ImportMode.REPLACE_DOCUMENT) return imported;
+        int start = edit.mode() == de.richmarkdown.plugins.DocumentModelV2.ImportMode.INSERT_AT_CARET ? source.getCaretPosition() : edit.start();
+        int end = edit.mode() == de.richmarkdown.plugins.DocumentModelV2.ImportMode.INSERT_AT_CARET ? start : edit.end();
+        var boundary = new DocumentEdit(edit.documentId(), edit.revision(), java.util.List.of(new de.richmarkdown.plugins.TextEdit(start, end, "")));
+        boundary.validateAgainst(new DocumentSnapshot(edit.documentId(), edit.revision(), source.getText(), false)); EditorPluginSession.validateAtomicBoundaries(source, boundary);
+        var result = DocumentEdits.replace(source, start, end, imported);
+        var attributes = source.getAttributes().edited(start, end - start, imported.getText().length());
+        var annotations = new java.util.ArrayList<>(attributes.annotations());
+        for (var a : imported.getAttributes().annotations()) annotations.add(new com.gluonhq.richtextarea.model.DocumentAttributes.Annotation(
+                a.id(), start + a.start(), start + a.end(), a.kind(), a.text(), a.tags()));
+        if (annotations.stream().map(com.gluonhq.richtextarea.model.DocumentAttributes.Annotation::id).distinct().count() != annotations.size()) throw new IllegalArgumentException("Duplicate annotation ID");
+        return new Document(result.getText(), result.getDecorations(), result.getCaretPosition(), result.getPageFormat(), result.getHeadersFooters(),
+                new com.gluonhq.richtextarea.model.DocumentAttributes(attributes.properties(), annotations));
+    }
+    static Document editField(Document source, de.richmarkdown.plugins.DocumentModelV2.FieldEdit edit, String pluginId) {
+        var boundary = new DocumentEdit(edit.query().documentId(), edit.query().revision(), java.util.List.of(new de.richmarkdown.plugins.TextEdit(edit.start(), edit.end(), "")));
+        boundary.validateAgainst(new DocumentSnapshot(edit.query().documentId(), edit.query().revision(), source.getText(), false)); EditorPluginSession.validateAtomicBoundaries(source, boundary);
+        com.gluonhq.richtextarea.model.DecorationModel previousField = null;
+        if (edit.operation() != de.richmarkdown.plugins.DocumentModelV2.FieldOperation.INSERT) {
+            var old = source.getDecorations().stream().filter(run -> run.getStart() == edit.start() && run.getStart() + run.getLength() == edit.end()
+                    && run.getDecoration() instanceof com.gluonhq.richtextarea.model.FieldDecoration).findFirst().orElseThrow(() -> new IllegalArgumentException("Range must identify a field"));
+            previousField = old;
+            var field = ((com.gluonhq.richtextarea.model.FieldDecoration) old.getDecoration()).getField();
+            if (field instanceof com.gluonhq.richtextarea.model.Fields.PluginField custom && !custom.getPluginId().equals(pluginId)) throw new SecurityException("Field belongs to another plugin");
+        } else if (edit.start() != edit.end()) throw new IllegalArgumentException("Field insertion must be a point");
+        String value = edit.operation() == de.richmarkdown.plugins.DocumentModelV2.FieldOperation.REMOVE ? "" : edit.field().value();
+        if (value.isEmpty() && edit.operation() != de.richmarkdown.plugins.DocumentModelV2.FieldOperation.REMOVE) value = "\u200b";
+        Document insertion;
+        if (edit.operation() == de.richmarkdown.plugins.DocumentModelV2.FieldOperation.REMOVE) insertion = new Document("");
+        else {
+            var style = previousField == null ? com.gluonhq.richtextarea.model.TextDecoration.builder().presets().build()
+                    : ((com.gluonhq.richtextarea.model.FieldDecoration)previousField.getDecoration()).textStyle();
+            var decoration = com.gluonhq.richtextarea.model.FieldDecoration.styled(PluginLiveDocuments.field(edit.field(), pluginId), style);
+            insertion = new Document(value, java.util.List.of(new com.gluonhq.richtextarea.model.DecorationModel(0, value.length(), decoration,
+                    previousField == null ? com.gluonhq.richtextarea.model.ParagraphDecoration.builder().presets().build() : previousField.getParagraphDecoration())), 0);
+        }
+        var result = DocumentEdits.replace(source, edit.start(), edit.end(), insertion);
+        return new Document(result.getText(), result.getDecorations(), result.getCaretPosition(), result.getPageFormat(), result.getHeadersFooters(),
+                source.getAttributes().edited(edit.start(), edit.end() - edit.start(), value.length()));
     }
 }

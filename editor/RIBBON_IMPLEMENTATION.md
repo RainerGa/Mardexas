@@ -2,6 +2,8 @@
 
 Unter **Ansicht → Bedienoberfläche** kann zwischen **Klassisches Menü** und **Ribbon** gewechselt werden. Die Einstellung gilt auch für weitere Dokumente und Fenster und wird im Benutzerprofil gespeichert. Bei einem Speicherfehler bleibt die gewählte Oberfläche für die Sitzung verwendbar; eine Fehlermeldung informiert über das Problem. Markdown-Dateien erhalten keine zusätzlichen Einstellungen oder Metadaten.
 
+Im klassischen Menü steht **Druckbereich und Gestaltung** direkt vor **Drucken**. **Beenden** schließt das Menü **Datei** ab. Das Plugin-Menü erscheint vor **Fenster** und **Hilfe**. **Alle schließen** steht am Ende von **Fenster**, **Über Mardexas** am Ende von **Hilfe**.
+
 Das Ribbon enthält die Register Datei, Start, Einfügen, Dokument, Prüfen, Ansicht, Tabelle, Fenster und Hilfe. Das Register Start zeigt die häufigen Schreibfunktionen. Die Befehle sind nach Aufgaben gruppiert: große Hauptaktionen mit Symbol über der Beschriftung, kompakte Formatierungssymbole und bündige Reihen kleinerer Aktionen. Gruppentitel und Trennlinien bilden eine feste Orientierung; seltenere Befehle liegen in beschrifteten Gruppenmenüs. Bei schmalen Fenstern werden Gruppen schrittweise kompakter. Die Leiste kann über die Schaltfläche rechts oben eingeklappt werden. F10 beziehungsweise Alt fokussiert die Bedienoberfläche; Escape führt aus dem Ribbon zum Editor zurück. Die Befehlssuche ist über Strg+Umschalt+P erreichbar (auf macOS mit der systemüblichen Befehlstaste). Favoriten und angepasste Tastenkürzel gelten für beide Ansichten.
 
 ## Gemeinsame Befehle

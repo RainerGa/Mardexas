@@ -7,6 +7,9 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyCode;
+import de.richmarkdown.i18n.I18n;
 
 /** One dispatcher per document; presentations share state, never JavaFX nodes. */
 public final class WindowCommandRegistry implements AutoCloseable {
@@ -28,6 +31,105 @@ public final class WindowCommandRegistry implements AutoCloseable {
     private final Runnable documentListener = this::schedule;
     private final EventHandler<KeyEvent> keys = this::keyPressed;
     private boolean pending, refreshing, closed;
+    private static final Set<WindowCommandRegistry> live = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Map<String, String> proposals = new LinkedHashMap<>();
+    private final Set<KeyCode> pressed = new HashSet<>();
+    private final EventHandler<KeyEvent> pluginKeys = this::pluginKey;
+
+    private void pluginKey(KeyEvent event) {
+        if (event.getEventType() == KeyEvent.KEY_RELEASED) {
+            pressed.remove(event.getCode());
+            return;
+        }
+        var workspace = window.getWorkspace();
+        if (closed || (workspace != null && workspace.pluginTargetProperty().get() != window)) return;
+        if (pressed.contains(event.getCode())) {
+            event.consume();
+            return;
+        }
+        if (!event.isShortcutDown() || event.isAltDown()) return;
+        for (String id : proposals.keySet()) {
+            var command = get(id);
+            if (command.isEnabled() && command.shortcut() != null && command.shortcut().match(event)) {
+                event.consume();
+                pressed.add(event.getCode());
+                execute(id);
+                return;
+            }
+        }
+    }
+
+    static void updateShortcuts() {
+        var preferences = I18n.preferences();
+        for (var registry : List.copyOf(live)) registry.resolveShortcuts(preferences);
+    }
+
+    private void resolveShortcuts(Map<String, String> preferences) {
+        preferences = new HashMap<>(preferences);
+        preferences.values().removeIf("@default"::equals);
+        Map<String, KeyCombination> candidates = new LinkedHashMap<>();
+        Map<KeyCombination, List<String>> owners = new HashMap<>();
+        for (var entry : entries.values()) {
+            String id = entry.command().id();
+            if (!proposals.containsKey(id)) {
+                var key = entry.item().getAccelerator();
+                if (key != null) owners.computeIfAbsent(CommandCenter.effective(key), k -> new ArrayList<>()).add(id);
+                continue;
+            }
+            String value = preferences.getOrDefault("shortcut." + id, proposals.get(id));
+            if (value.isBlank() || hidden.containsKey(id) || !entry.item().isVisible()) continue;
+            try {
+                var key = KeyCombination.valueOf(value);
+                if (!validPluginKey(key)) continue;
+                candidates.put(id, key);
+                owners.computeIfAbsent(CommandCenter.effective(key), k -> new ArrayList<>()).add(id);
+            } catch (IllegalArgumentException invalid) {
+                // Ignore stale or malformed profile values.
+            }
+        }
+        for (String id : proposals.keySet()) {
+            var item = item(id);
+            var key = candidates.get(id);
+            String conflict = null;
+            if (key != null) {
+                var effective = CommandCenter.effective(key);
+                conflict = CommandCenter.reservedOwner(key);
+                boolean personal = preferences.containsKey("shortcut." + id);
+                for (String other : owners.get(effective)) {
+                    if (other.equals(id)) continue;
+                    if (!personal || !proposals.containsKey(other) || preferences.containsKey("shortcut." + other)) {
+                        conflict = item(other).getText();
+                        break;
+                    }
+                }
+                var scene = window.getDialogOwner().getScene();
+                if (conflict == null && scene != null && scene.getAccelerators().keySet().stream()
+                        .anyMatch(existing -> effective.equals(CommandCenter.effective(existing))))
+                    conflict = FeatureUi.text("Fensterbefehl", "Window command");
+            }
+            item.getProperties().put("plugin.shortcut", conflict == null ? key : null);
+            item.getProperties().put("plugin.conflict", conflict);
+        }
+        refresh();
+    }
+
+    static boolean validPluginKey(KeyCombination key) {
+        return key instanceof javafx.scene.input.KeyCodeCombination code
+                && (code.getCode().isLetterKey() || code.getCode().isDigitKey())
+                && key.getAlt() == KeyCombination.ModifierValue.UP
+                && key.getName().matches("((Shift[+])?(Shortcut|Ctrl|Meta)|(Shortcut|Ctrl|Meta)[+]Shift)[+][A-Z0-9]")
+                && CommandCenter.effective(key).getName().contains(
+                        System.getProperty("os.name", "").startsWith("Mac") ? "Meta+" : "Ctrl+");
+    }
+
+    static KeyCombination shortcut(MenuItem item) {
+        return item.getId() != null && item.getId().startsWith("plugin.")
+                ? (KeyCombination) item.getProperties().get("plugin.shortcut") : item.getAccelerator();
+    }
+
+    static String conflict(MenuItem item) {
+        return Objects.toString(item.getProperties().get("plugin.conflict"), "");
+    }
 
     public WindowCommandRegistry(EditorWindow window, MenuBar menuBar) {
         this.window = window; this.menuBar = menuBar;
@@ -39,6 +141,13 @@ public final class WindowCommandRegistry implements AutoCloseable {
             property.addListener(listener); removers.add(() -> property.removeListener(listener));
         }
         window.getEditor().addChangeListener(documentListener);
+        live.add(this);
+        var owner = window.getWorkspace() == null ? window : window.getWorkspace();
+        owner.addEventFilter(KeyEvent.ANY, pluginKeys);
+        removers.add(() -> owner.removeEventFilter(KeyEvent.ANY, pluginKeys));
+        var clearKeys = (InvalidationListener) observable -> pressed.clear();
+        owner.focusedProperty().addListener(clearKeys);
+        removers.add(() -> owner.focusedProperty().removeListener(clearKeys));
         window.getEditorRoot().addEventFilter(KeyEvent.KEY_PRESSED, keys);
         refresh();
     }
@@ -121,7 +230,7 @@ public final class WindowCommandRegistry implements AutoCloseable {
                     hidden.put(id, new HiddenState(entry.item().isVisible(), entry.item().getAccelerator()));
                     entry.item().setVisible(false); entry.item().setAccelerator(null); visible = false;
                 }
-                entry.command().update(available && visible && !blocked.contains(id), visible, selected, entry.item().getAccelerator());
+                entry.command().update(available && visible && !blocked.contains(id), visible, selected, shortcut(entry.item()));
             }
             for (Menu menu : menuBar.getMenus()) pruneSeparators(menu);
         } finally { refreshing = false; }
@@ -202,12 +311,19 @@ public final class WindowCommandRegistry implements AutoCloseable {
 
     /** Registers a plugin command while respecting its explicit palette presentation choice. */
     public AutoCloseable registerPluginCommand(String id, MenuItem item, Runnable action, boolean showInPalette) {
+        return registerPluginCommand(id, item, action, showInPalette, "");
+    }
+
+    public AutoCloseable registerPluginCommand(String id, MenuItem item, Runnable action, boolean showInPalette,
+            String preferredShortcut) {
         checkThread();
         if (closed || !id.startsWith("plugin.") || entries.containsKey(id)) {
             throw new IllegalArgumentException("Invalid or duplicate plugin command");
         }
         Objects.requireNonNull(item); Objects.requireNonNull(action);
         item.setId(id);
+        proposals.put(id, preferredShortcut);
+        item.setAccelerator(null);
         var command = new EditorCommand(id, item.getText(), item.getText(), false);
         var entry = new Entry(item, event -> action.run(), command);
         entries.put(id, entry);
@@ -217,13 +333,14 @@ public final class WindowCommandRegistry implements AutoCloseable {
         item.acceleratorProperty().addListener(listener);
         if (item instanceof CheckMenuItem check) check.selectedProperty().addListener(listener);
         if (item instanceof RadioMenuItem radio) radio.selectedProperty().addListener(listener);
-        refresh();
+        updateShortcuts();
         boolean[] disposed = { false };
         return () -> {
             checkThread();
             if (disposed[0]) return;
             disposed[0] = true;
             if (!entries.remove(id, entry)) return;
+            proposals.remove(id);
             handlers.remove(id); blocked.remove(id); hidden.remove(id); paletteExcluded.remove(id);
             item.disableProperty().removeListener(listener); item.visibleProperty().removeListener(listener); item.textProperty().removeListener(listener);
             item.acceleratorProperty().removeListener(listener);
@@ -231,7 +348,7 @@ public final class WindowCommandRegistry implements AutoCloseable {
             if (item instanceof RadioMenuItem radio) radio.selectedProperty().removeListener(listener);
             item.setOnAction(null);
             command.update(false, false, false, null);
-            refresh();
+            updateShortcuts();
         };
     }
 
@@ -283,7 +400,7 @@ public final class WindowCommandRegistry implements AutoCloseable {
                 finally { refreshing = false; }
             }
         } else hidden.putIfAbsent(id, new HiddenState(entry.item().isVisible(), entry.item().getAccelerator()));
-        refresh();
+        updateShortcuts();
     }
 
     /** Receives failed commands instead of displaying the default error dialog. */
@@ -327,6 +444,7 @@ public final class WindowCommandRegistry implements AutoCloseable {
     }
     @Override public void close() {
         if (closed) return;
+        live.remove(this); proposals.clear(); pressed.clear();
         closed = true; removers.forEach(Runnable::run); removers.clear();
         handlers.clear(); blocked.clear(); hidden.clear(); separators.clear(); errorHandler = null;
         window.getEditor().removeChangeListener(documentListener);

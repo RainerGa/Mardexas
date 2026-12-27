@@ -22,11 +22,20 @@ public final class FixturePluginV2 implements PluginV2 {
 
     @Override public PluginContributions contributions() {
         return new PluginContributions(List.of(new PluginContributions.Command("probe", "Probe v2",
+                Set.of(PluginContributions.Location.MENU)), new PluginContributions.Command("again", "Probe again",
                 Set.of(PluginContributions.Location.MENU))));
     }
 
     @Override public CompletionStage<Void> execute(PluginCommand command) {
-        return context.readDocument(command.documentId()).thenAccept(snapshot -> {
+        return context.readSession("probe").thenCompose(data -> {
+            String next = data.value().isEmpty() ? "first" : "second";
+            return context.writeSession(new PluginSessionData("probe", data.revision(), next));
+        }).thenCompose(data -> {
+            if (!data.value().equals(command.id().equals("probe") ? "first" : "second")) {
+                throw new AssertionError("Session was lost during recycling");
+            }
+            return context.readDocument(command.documentId());
+        }).thenAccept(snapshot -> {
             if (!snapshot.text().equals("界😀".repeat(150_000)) || snapshot.revision() != 7) {
                 throw new AssertionError("Invalid large document");
             }

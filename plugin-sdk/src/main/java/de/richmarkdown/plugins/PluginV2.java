@@ -9,6 +9,11 @@ public interface PluginV2 extends Plugin {
     /** Activates with effective, host-approved capabilities. */
     CompletionStage<Void> activate(PluginContextV2 context, HostCapabilities capabilities);
 
+    /** Requests the right-docked view for this document, including after runner replacement. */
+    default CompletionStage<Void> onShowView(String documentId) {
+        return CompletableFuture.completedFuture(null);
+    }
+
     /** Receives only host-confirmed, revision-checked widget actions. */
     default CompletionStage<Void> onWidgetAction(WidgetActionEvent event) {
         return CompletableFuture.completedFuture(null);
@@ -23,6 +28,11 @@ public interface PluginV2 extends Plugin {
 
     default CompletionStage<PluginRenderersV2.Result> renderV2(PluginRenderersV2.Request request) {
         return CompletableFuture.completedFuture(new PluginRenderersV2.Result(false, java.util.List.of()));
+    }
+
+    /** Receives the result of a broker-owned asynchronous HTTP request. */
+    default CompletionStage<Void> onHttpResult(PluginExternalServices.AsyncHttpResult result) {
+        return CompletableFuture.completedFuture(null);
     }
 
     /** Receives only bounded broker-attributed requests from active signed peers. */

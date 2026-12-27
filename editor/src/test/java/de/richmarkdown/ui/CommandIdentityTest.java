@@ -18,6 +18,34 @@ import static org.junit.jupiter.api.Assertions.*;
 class CommandIdentityTest {
     @BeforeAll static void toolkit() throws Exception { FxTestUtil.startToolkit(); }
 
+    @Test void classicMenusGroupRelatedCommandsAndKeepClosingActionsLast() {
+        FxTestUtil.runAndWait(() -> {
+            var window = new EditorWindow();
+            try {
+                var bar = window.getCommandSurface().getMenuBar();
+                assertEquals("menu.help", bar.getMenus().getLast().getId());
+                assertOrder(bar, "menu.file", "menu.new menu.newFromTemplate menu.open menu.openReadOnly | "
+                        + "menu.recentFiles | menu.save menu.saveAs menu.file.compareWith | file.printLayout menu.print | menu.quit");
+                assertOrder(bar, "menu.insert", "menu.link | menu.horizontalRule menu.image | menu.codeBlock insert.codeAssistant | menu.writingAssist");
+                assertOrder(bar, "menu.extras", "menu.statistics tools.writingDashboard | menu.tools.checkIssues menu.links | "
+                        + "tools.accessibility menu.speech | search.folder commands.search plugins.manage");
+                assertOrder(bar, "menu.window", "menu.minimize menu.maximize | menu.documentTabs | menu.closeAll");
+                assertOrder(bar, "menu.help", "menu.showHelp menu.language | menu.licensing menu.thanks | menu.about");
+                var quit = CommandIdentity.menu(bar, "menu.file").getItems().getLast();
+                assertEquals("feature.menu0.item12", quit.getProperties().get(CommandIdentity.LEGACY_ID));
+            } finally {
+                window.disposeFeatures();
+                window.close();
+            }
+        });
+    }
+
+    private static void assertOrder(MenuBar bar, String id, String expected) {
+        assertEquals(expected, CommandIdentity.menu(bar, id).getItems().stream()
+                .map(item -> item instanceof javafx.scene.control.SeparatorMenuItem ? "|" : item.getId())
+                .collect(java.util.stream.Collectors.joining(" ")), id);
+    }
+
     @Test void explicitIdentitiesSurviveTranslationAndReordering() {
         FxTestUtil.runAndWait(() -> {
             String original = I18n.currentLanguageCode();

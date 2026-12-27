@@ -35,6 +35,10 @@ import javafx.util.Duration;
 public final class WorkspaceWindow extends Stage {
     private final TabPane tabs = new TabPane();
     private final BorderPane root = new BorderPane(tabs);
+    private final javafx.beans.property.ReadOnlyObjectWrapper<EditorWindow> pluginTarget =
+            new javafx.beans.property.ReadOnlyObjectWrapper<>();
+    private final javafx.collections.ObservableList<EditorWindow> pluginDocuments =
+            javafx.collections.FXCollections.observableArrayList();
     private Tab sideTab;
     private javafx.scene.Node sideContent;
     private final Map<Tab, EditorWindow> documents = new HashMap<>();
@@ -62,9 +66,20 @@ public final class WorkspaceWindow extends Stage {
         getScene().getAccelerators().put(new KeyCodeCombination(KeyCode.TAB, KeyCombination.CONTROL_DOWN), () -> selectRelative(1));
         getScene().getAccelerators().put(new KeyCodeCombination(KeyCode.TAB, KeyCombination.CONTROL_DOWN,
                 KeyCombination.SHIFT_DOWN), () -> selectRelative(-1));
+        getScene().focusOwnerProperty().addListener((_, _, focused) -> {
+            for (var node = focused; node != null; node = node.getParent()) {
+                for (var document : pluginDocuments) {
+                    if (node == document.getEditorRoot()) {
+                        pluginTarget.set(document);
+                        return;
+                    }
+                }
+            }
+        });
         tabs.getSelectionModel().selectedItemProperty().addListener((observable, oldTab, newTab) -> {
             if (newTab == sideTab) closeSideBySide();
             EditorWindow document = documents.get(newTab);
+            pluginTarget.set(document);
             if (document != null) { setTitle(document.getTitle()); document.getEditorControl().requestFocus(); }
         });
         setOnCloseRequest(event -> { if (!closeWorkspace()) event.consume(); });
@@ -85,6 +100,7 @@ public final class WorkspaceWindow extends Stage {
         content.getStylesheets().addAll(styles);
         Tab tab = new Tab(editor.getTitle(), content);
         documents.put(tab, editor);
+        pluginDocuments.add(editor);
         editor.titleProperty().addListener((observable, oldTitle, title) -> {
             tab.setText(title);
             if (tabs.getSelectionModel().getSelectedItem() == tab) setTitle(title);
@@ -112,6 +128,25 @@ public final class WorkspaceWindow extends Stage {
         return document;
     }
 
+    /** Opens the exact bytes already read through a consented, descriptor-relative workspace root. */
+    public void openProjectMarkdown(File file, com.gluonhq.richtextarea.model.Document source,
+            String fingerprint, int position) {
+        Path path = file.toPath().toAbsolutePath().normalize();
+        for (EditorWindow existing : openDocuments()) {
+            File current = existing.openingFile() != null ? existing.openingFile() : existing.getCurrentFile();
+            if (current != null && current.toPath().toAbsolutePath().normalize().equals(path)) {
+                focusDocument(existing);
+                if (!existing.getEditor().isModified() && existing.openingFile() == null) {
+                    existing.getEditor().revealProjectPosition(position, source.getText());
+                }
+                return;
+            }
+        }
+        EditorWindow target = newDocument();
+        target.getEditor().openProjectSnapshot(file, source, fingerprint);
+        target.getEditor().revealProjectPosition(position, source.getText());
+    }
+
     /** Ordered snapshot for explicitly consented host integrations. FX thread only. */
     public java.util.List<EditorWindow> openDocuments() {
         if (!javafx.application.Platform.isFxApplicationThread()) throw new IllegalStateException("FX thread required");
@@ -123,6 +158,16 @@ public final class WorkspaceWindow extends Stage {
         var tab = documents.entrySet().stream().filter(entry -> entry.getValue() == document).map(java.util.Map.Entry::getKey).findFirst().orElseThrow(() -> new SecurityException("Document closed"));
         tabs.getSelectionModel().select(tab);
     }
+    /** Document associated with the shared plugin dock, including the focused split editor. */
+    public javafx.beans.property.ReadOnlyObjectProperty<EditorWindow> pluginTargetProperty() {
+        return pluginTarget.getReadOnlyProperty();
+    }
+
+    /** Live, read-only membership for desktop plugin registrations. */
+    public javafx.collections.ObservableList<EditorWindow> pluginDocuments() {
+        return javafx.collections.FXCollections.unmodifiableObservableList(pluginDocuments);
+    }
+
     public EditorWindow activeDocument() { return documents.get(tabs.getSelectionModel().getSelectedItem()); }
     public int documentCount() { return documents.size(); }
     /** Snapshot barrier for the host's currently requested document operations. Call on FX, await off FX. */
@@ -168,12 +213,15 @@ public final class WorkspaceWindow extends Stage {
         sideTab.setContent(sideContent);
         sideTab = null; sideContent = null;
         root.setCenter(tabs);
+        pluginTarget.set(activeDocument());
     }
 
     private void remove(Tab tab) {
         if (tab == sideTab) closeSideBySide();
         EditorWindow editor = documents.remove(tab);
         if (editor == null) return;
+        pluginDocuments.remove(editor);
+        if (pluginTarget.get() == editor) pluginTarget.set(activeDocument());
         File file = editor.getCurrentFile();
         if (file != null) {
             closedFiles.push(file.toPath());
@@ -372,6 +420,8 @@ public final class WorkspaceWindow extends Stage {
         disposed = true;
         closeSideBySide();
         for (PauseTransition timer : pendingChecks.values()) timer.stop();
+        pluginTarget.set(null);
+        pluginDocuments.clear();
         for (EditorWindow document : documents.values()) document.disposeFeatures();
         queuedChecks.clear();
         io.shutdownNow();

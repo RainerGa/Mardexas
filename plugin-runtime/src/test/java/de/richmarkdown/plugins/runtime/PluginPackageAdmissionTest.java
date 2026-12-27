@@ -48,7 +48,7 @@ class PluginPackageAdmissionTest {
             assertEquals(fixture.manifest, store.load("test.plugin", fixture.policy).manifest());
             assertEquals("retained preferences", Files.readString(preferences));
             try (var files = Files.list(directory)) {
-                assertEquals(List.of(".settings", "test.plugin.mpx"),
+                assertEquals(List.of(".network", ".settings", "test.plugin.mpx"),
                         files.map(p -> p.getFileName().toString()).sorted().toList());
             }
         }

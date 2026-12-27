@@ -130,6 +130,29 @@ class WorkspaceWindowTest {
             });
         } finally { FxTestUtil.runAndWait(restored::dispose); }
     }
+    @Test void pluginTargetFollowsFocusedDocumentAndIgnoresDockFocus() {
+        var first = FxTestUtil.callAndWait(workspace::newDocument);
+        var second = FxTestUtil.callAndWait(workspace::newDocument);
+        flush();
+        FxTestUtil.runAndWait(() -> {
+            assertSame(second, workspace.pluginTargetProperty().get());
+            assertTrue(workspace.showSideBySide());
+            workspace.getScene().getRoot().applyCss();
+            workspace.getScene().getRoot().layout();
+            first.getEditorControl().requestFocus();
+            assertSame(first, workspace.pluginTargetProperty().get());
+            var dock = new javafx.scene.control.TextField();
+            ((javafx.scene.layout.BorderPane) workspace.getScene().getRoot()).setRight(dock);
+            dock.requestFocus();
+            assertSame(first, workspace.pluginTargetProperty().get());
+            workspace.closeSideBySide();
+            assertSame(second, workspace.pluginTargetProperty().get());
+            assertTrue(workspace.closeActive());
+            assertEquals(java.util.List.of(first), workspace.pluginDocuments());
+            assertSame(first, workspace.pluginTargetProperty().get());
+        });
+    }
+
     @Test void splitViewReusesDocumentsAndReturnsThemToTabs() {
         EditorWindow first = FxTestUtil.callAndWait(workspace::newDocument); flush();
         EditorWindow second = FxTestUtil.callAndWait(workspace::newDocument); flush();

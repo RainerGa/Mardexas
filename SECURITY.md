@@ -23,6 +23,7 @@ Wir bestätigen den Eingang und informieren über den weiteren Umgang und etwaig
 - Der Editor speichert Einstellungen und Dokumente im plattformüblichen Benutzerkonfigurations- bzw. Dokumentverzeichnis. Öffnen und speichern Sie nur Dateien aus vertrauenswürdigen Quellen.
 - Die Einstellungen werden UTF-8-kodiert abgelegt (`ApplicationSettings`).
 - Der Ausdruck erfolgt lokal; es werden keine Druckdaten an externe Dienste übermittelt.
+- Vertrauensfreigaben für signierte Java-Plugins im Desktop sind persönlich verwaltbar, sobald das Fehlen der zentralen Administratorrichtlinie sicher feststellbar ist. Für verwaltete Installationen hat die geschützte systemweite Richtlinie Vorrang und kann die Installation und Aktualisierung durch Benutzer oder sämtliche Plugins sperren. Einrichtung und Grenzen beschreibt [PLUGIN_ADMIN.md](docs/PLUGIN_ADMIN.md).
 
 ## Abhängigkeiten
 

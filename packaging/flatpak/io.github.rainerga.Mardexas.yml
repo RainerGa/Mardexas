@@ -5,6 +5,7 @@ sdk: org.freedesktop.Sdk
 command: mardexas
 finish-args:
   - --share=ipc
+  - --share=network
   # JavaFX 25 GTK uses X11, including XWayland in Wayland sessions.
   # fallback-x11 would hide X11 whenever a Wayland socket is available.
   - --socket=x11

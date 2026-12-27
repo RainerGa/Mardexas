@@ -10,6 +10,7 @@ import de.richmarkdown.plugins.PluginCommand;
 import de.richmarkdown.plugins.PluginContext;
 import de.richmarkdown.plugins.PluginContributions;
 import de.richmarkdown.plugins.PluginManifest;
+import de.richmarkdown.plugins.PluginExternalServices;
 import de.richmarkdown.plugins.PluginPolicy;
 import de.richmarkdown.plugins.PluginSettings;
 import java.io.IOException;
@@ -18,6 +19,7 @@ import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -49,8 +51,12 @@ public final class PluginRegistry implements AutoCloseable {
     });
     private final Map<String, Handle> running = new ConcurrentHashMap<>();
     private final Map<String, SharedSession> sharedSessions = new ConcurrentHashMap<>();
+    private static final int SHARED_DOCUMENT_LIMIT = 64;
+    private static final int DESKTOP_DOCUMENT_LIMIT = 100;
     private final Duration deadline;
     private volatile PluginPolicy policy;
+    private DesktopPluginTrust desktopTrust;
+    private volatile DesktopPluginTrust.Snapshot desktopSnapshot;
     private volatile boolean closed;
     private final AtomicBoolean closeRequested = new AtomicBoolean();
     private final CompletableFuture<Void> closedCleanup = new CompletableFuture<>();
@@ -69,23 +75,433 @@ public final class PluginRegistry implements AutoCloseable {
     }
 
     private volatile de.richmarkdown.plugins.PluginServicePolicy servicePolicy;
+    private static final ThreadPoolExecutor HTTP_WORKERS = new ThreadPoolExecutor(4, 4, 10, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(8), r -> { var thread = new Thread(r, "plugin-http"); thread.setDaemon(true); return thread; });
+    static { HTTP_WORKERS.allowCoreThreadTimeOut(true); }
+    record HttpProfile(String url, String bearer, String parameter) { }
+    private final Map<String,HttpProfile> httpProfiles = new ConcurrentHashMap<>();
+
+    /** Host-visible configuration. The credential itself stays inside the broker. */
+    public record HttpEndpointConfiguration(String url, boolean credentialConfigured, String parameter) {
+        public HttpEndpointConfiguration(String url, boolean credentialConfigured) {
+            this(url, credentialConfigured, "");
+        }
+    }
+
+    public java.util.Optional<HttpEndpointConfiguration> httpEndpointConfiguration(String id) {
+        if (closed || id == null) return java.util.Optional.empty();
+        var profile = httpProfiles.get(id);
+        if (profile == null || !endpointAllowed(id, profile.url)) return java.util.Optional.empty();
+        return java.util.Optional.of(new HttpEndpointConfiguration(profile.url, !profile.bearer.isEmpty(), profile.parameter));
+    }
+
+    /** Trusted host configuration, scoped to one plugin. Desktop profiles survive restarts. */
+    public synchronized void configureHttpEndpoint(String id, String url, String bearer) {
+        configureHttpEndpoint(id, url, bearer, false);
+    }
+
+    /** Retains a stored credential only when explicitly requested for the identical URL. */
+    public synchronized void configureHttpEndpoint(String id, String url, String bearer, boolean keepCredential) {
+        configureHttpEndpoint(id, url, bearer, keepCredential, "");
+    }
+
+    public synchronized void configureHttpEndpoint(String id, String url, String bearer, boolean keepCredential, String parameter) {
+        requireOpen();
+        try { refreshIfDesktop(); }
+        catch (IOException | GeneralSecurityException failure) { throw new SecurityException("Trust unavailable", failure); }
+        Objects.requireNonNull(bearer);
+        var previous = httpProfiles.get(id);
+        if (keepCredential) {
+            if (previous == null || !previous.url.equals(url) || !bearer.isEmpty())
+                throw new IllegalStateException("Network configuration changed");
+            bearer = previous.bearer;
+        }
+        var profile = new HttpProfile(url, bearer, parameter);
+        validateHttpProfile(profile);
+        if (!endpointAllowed(id, url)) throw new SecurityException("Network endpoint denied by trust policy");
+        if (desktopTrust != null || !parameter.isEmpty()) {
+            try {
+                var metadata = networkMetadata(id);
+                validateParameter(metadata, parameter);
+                if (desktopTrust != null) store.networkProfiles().write(networkOwner(metadata), profile);
+            } catch (IOException | GeneralSecurityException failure) {
+                throw new IllegalStateException("Network configuration could not be saved", failure);
+            }
+        }
+        httpProfiles.compute(id, (_, old) -> profile.equals(old) ? old : profile);
+    }
+
+    private static void validateHttpProfile(HttpProfile profile) {
+        String bearer = profile.bearer;
+        String url = profile.url;
+        if (bearer.length() > 4096 || bearer.chars().anyMatch(c -> c < 33 || c > 126))
+            throw new IllegalArgumentException("Invalid bearer credential");
+        new PluginExternalServices.HttpRequest("host", url, "POST", "application/json", "");
+        var uri = java.net.URI.create(url);
+        if (uri.getRawQuery() != null || uri.getScheme().equals("http")
+                && !Set.of("localhost", "127.0.0.1", "[::1]").contains(uri.getHost())
+                && (!bearer.isEmpty() || !privateIpv4(uri.getHost())))
+            throw new IllegalArgumentException("HTTPS, loopback or unauthenticated private IPv4 endpoint required");
+        if (profile.parameter.length() > 256 || profile.parameter.codePoints().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("Invalid service parameter");
+    }
+
+    private de.richmarkdown.plugins.PluginPackages.VerifiedPackageDetails networkMetadata(String id) throws IOException, GeneralSecurityException {
+        var current = effectivePolicy(id);
+        var snapshot = desktopSnapshot;
+        var metadata = snapshot == null ? store.loadPackageDetails(id, current) : store.loadPackageDetails(id, snapshot);
+        if (!metadata.verified().metadata().authorize(current, current.permissions()).permissions().contains("net.http.async"))
+            throw new SecurityException("Plugin does not have asynchronous network access");
+        return metadata;
+    }
+
+    /** Returns signed nonsecret configuration metadata to the trusted desktop. */
+    public de.richmarkdown.plugins.PluginPackageMetadata.NetworkConfiguration networkDescription(String id) {
+        try {
+            return networkMetadata(id).networkConfiguration();
+        } catch (IOException | GeneralSecurityException failure) {
+            throw new SecurityException("Network configuration unavailable", failure);
+        }
+    }
+
+    /** Endpoints are offered by the host rather than supplied by plugin UI data. */
+    public Set<de.richmarkdown.plugins.PluginServicePolicy.Endpoint> configuredNetworkEndpoints(String id) {
+        var current = servicePolicy;
+        return current == null ? Set.of() : current.http().getOrDefault(id, Set.of());
+    }
+
+    public boolean networkManaged() {
+        return desktopSnapshot == null || desktopSnapshot.managed();
+    }
+
+    private final Map<String, Map<String, HttpProfile>> sessionNamedProfiles = new HashMap<>();
+
+    private Map<String, HttpProfile> namedProfiles(String id) throws IOException, GeneralSecurityException {
+        var metadata = networkMetadata(id);
+        var profiles = new java.util.TreeMap<String, HttpProfile>();
+        profiles.putAll(desktopTrust == null ? sessionNamedProfiles.getOrDefault(id, Map.of())
+                : store.networkProfiles().readNamed(networkOwner(metadata)));
+        var active = httpProfiles.get(id);
+        if (active != null && !profiles.containsValue(active)) {
+            String name = "Default";
+            int index = 2;
+            while (profiles.containsKey(name)) name = "Default " + index++;
+            profiles.put(name, active);
+        }
+        return profiles;
+    }
+
+    /** Names and nonsecret endpoint metadata for the host profile picker. */
+    public synchronized Map<String, HttpEndpointConfiguration> networkProfiles(String id) {
+        try {
+            var result = new java.util.TreeMap<String, HttpEndpointConfiguration>();
+            namedProfiles(id).forEach((name, profile) -> {
+                if (endpointAllowed(id, profile.url()))
+                    result.put(name, new HttpEndpointConfiguration(profile.url(), !profile.bearer().isEmpty(), profile.parameter()));
+            });
+            return java.util.Collections.unmodifiableMap(result);
+        } catch (IOException | GeneralSecurityException failure) {
+            throw new IllegalStateException("Network profiles unavailable", failure);
+        }
+    }
+
+    /** Saves and activates a named profile without switching profiles while its dialog is open. */
+    public synchronized void configureNamedNetworkProfile(String id, String editing, String name,
+            String url, String bearer, boolean keepCredential, String parameter) {
+        requireOpen();
+        name = name.strip();
+        if (name.isBlank() || name.length() > 80 || name.codePoints().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("Invalid profile name");
+        try {
+            refreshIfDesktop();
+            var profiles = namedProfiles(id);
+            var previous = editing == null ? null : profiles.get(editing);
+            if (editing != null && previous == null) throw new IllegalStateException("Network profile changed");
+            if (!name.equals(editing) && profiles.containsKey(name)) throw new IllegalArgumentException("Duplicate profile name");
+            if (keepCredential) {
+                if (previous == null || !previous.url().equals(url) || !bearer.isEmpty())
+                    throw new IllegalStateException("Network configuration changed");
+                bearer = previous.bearer();
+            }
+            var profile = new HttpProfile(url, bearer, parameter);
+            validateHttpProfile(profile);
+            validateParameter(networkMetadata(id), parameter);
+            if (!endpointAllowed(id, url)) throw new SecurityException("Network endpoint denied by trust policy");
+            if (editing != null) profiles.remove(editing);
+            profiles.put(name, profile);
+            saveNamedProfiles(id, profiles);
+            configureHttpEndpoint(id, url, bearer, false, parameter);
+        } catch (IOException | GeneralSecurityException failure) {
+            throw new IllegalStateException("Network profile could not be saved", failure);
+        }
+    }
+
+    /** Discovers parameter IDs from the companion model-list endpoint using only host credentials. */
+    public CompletionStage<List<String>> discoverNetworkParameters(String id, String editing, String url,
+            String bearer, boolean keepCredential) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                HttpProfile profile;
+                String models;
+                synchronized (this) {
+                    requireOpen();
+                    refreshIfDesktop();
+                    var description = networkMetadata(id).networkConfiguration();
+                    if (description == null || !description.endpointExample().endsWith("/chat/completions")
+                            || !url.endsWith("/chat/completions")) throw new IllegalArgumentException("Discovery unavailable");
+                    var previous = editing == null ? null : namedProfiles(id).get(editing);
+                    if (keepCredential && (previous == null || !previous.url().equals(url)))
+                        throw new IllegalStateException("Network configuration changed");
+                    profile = new HttpProfile(url, keepCredential ? previous.bearer() : bearer, "");
+                    validateHttpProfile(profile);
+                    models = url.substring(0, url.length() - "/chat/completions".length()) + "/models";
+                    if (!endpointAllowed(id, url) || !endpointAllowed(id, models))
+                        throw new SecurityException("Discovery endpoint denied by trust policy");
+                }
+                var result = PluginHttpBroker.request(new PluginExternalServices.HttpRequest("host", models, "GET", "", ""),
+                        Duration.ofSeconds(8), profile.bearer());
+                if (result.status() < 200 || result.status() >= 300) throw new IllegalStateException("Discovery unavailable");
+                var json = com.google.gson.JsonParser.parseString(new String(java.util.Base64.getDecoder().decode(result.data()),
+                        java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                var names = new java.util.TreeSet<String>();
+                for (var item : json.getAsJsonArray("data")) {
+                    String name = item.getAsJsonObject().get("id").getAsString();
+                    if (!name.isBlank() && name.length() <= 256 && name.codePoints().noneMatch(Character::isISOControl)) names.add(name);
+                }
+                synchronized (this) {
+                    requireOpen();
+                    refreshIfDesktop();
+                    if (!endpointAllowed(id, models)) throw new SecurityException("Discovery endpoint denied by trust policy");
+                }
+                return names.stream().limit(256).toList();
+            } catch (Exception failure) {
+                throw new java.util.concurrent.CompletionException(failure);
+            }
+        }, HTTP_WORKERS);
+    }
+
+    public synchronized void activateNetworkProfile(String id, String name) {
+        try {
+            var profiles = namedProfiles(id);
+            var profile = profiles.get(name);
+            if (profile == null) throw new IllegalArgumentException("Unknown profile");
+            saveNamedProfiles(id, profiles);
+            configureHttpEndpoint(id, profile.url(), profile.bearer(), false, profile.parameter());
+        } catch (IOException | GeneralSecurityException failure) {
+            throw new IllegalStateException("Network profile unavailable", failure);
+        }
+    }
+
+    public synchronized void removeNetworkProfile(String id, String name) {
+        try {
+            var profiles = namedProfiles(id);
+            var removed = profiles.remove(name);
+            if (removed != null && removed.equals(httpProfiles.get(id))) {
+                if (desktopTrust != null) store.networkProfiles().clearActive(networkOwner(networkMetadata(id)));
+                httpProfiles.remove(id);
+            }
+            saveNamedProfiles(id, profiles);
+        } catch (IOException | GeneralSecurityException failure) {
+            throw new IllegalStateException("Network profile could not be removed", failure);
+        }
+    }
+
+    private void saveNamedProfiles(String id, Map<String, HttpProfile> profiles) throws IOException, GeneralSecurityException {
+        if (profiles.size() > 32) throw new IllegalArgumentException("Network profile count");
+        if (desktopTrust == null) sessionNamedProfiles.put(id, Map.copyOf(profiles));
+        else store.networkProfiles().writeNamed(networkOwner(networkMetadata(id)), profiles);
+    }
+
+    private String networkOwner(de.richmarkdown.plugins.PluginPackages.VerifiedPackageDetails metadata) {
+        var manifest = metadata.verified().metadata().manifest();
+        return PluginSettingsStore.owner(manifest.id(), effectivePolicy(manifest.id()).publishers().get(manifest.publisher()));
+    }
+
+    private static void validateParameter(de.richmarkdown.plugins.PluginPackages.VerifiedPackageDetails metadata, String parameter) {
+        if (metadata.networkConfiguration() == null ? !parameter.isEmpty() : parameter.isBlank())
+            throw new IllegalArgumentException("Missing or unexpected service parameter");
+    }
+
+    private void restoreHttpProfiles() throws IOException {
+        var restored = new java.util.HashMap<String, HttpProfile>();
+        for (String id : store.installedIds()) {
+            if (!effectivePolicy(id).permissions().contains("net.http.async")) continue;
+            try {
+                var metadata = networkMetadata(id);
+                var profile = store.networkProfiles().read(networkOwner(metadata));
+                if (profile == null) continue;
+                validateHttpProfile(profile);
+                validateParameter(metadata, profile.parameter);
+                if (endpointAllowed(id, profile.url)) restored.put(id, profile);
+            } catch (IOException | GeneralSecurityException | RuntimeException denied) {
+                // Invalid or no longer authorized configurations must never be used.
+            }
+        }
+        httpProfiles.keySet().retainAll(restored.keySet());
+        restored.forEach((id, profile) -> httpProfiles.compute(id, (_, old) -> profile.equals(old) ? old : profile));
+    }
+
+    /** Only literal private IPv4 addresses are accepted over LAN HTTP; no DNS aliases or credentials. */
+    private static boolean privateIpv4(String host) {
+        if (host == null || !host.matches("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}")) return false;
+        int[] octets = java.util.Arrays.stream(host.split("\\.")).mapToInt(Integer::parseInt).toArray();
+        if (java.util.Arrays.stream(octets).anyMatch(value -> value > 255)) return false;
+        return octets[0] == 10 || octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31
+                || octets[0] == 192 && octets[1] == 168;
+    }
+
+    /** Trusted host revocation; pending responses from the previous profile are discarded. */
+    public synchronized void clearHttpEndpoint(String id) {
+        if (desktopTrust != null) {
+            try {
+                refreshIfDesktop();
+                store.networkProfiles().clear(networkOwner(networkMetadata(id)));
+            } catch (IOException | GeneralSecurityException failure) {
+                throw new IllegalStateException("Network configuration could not be cleared", failure);
+            }
+        }
+        httpProfiles.remove(id);
+        sessionNamedProfiles.remove(id);
+    }
+
+    private boolean endpointAllowed(String id, String url) {
+        var trust = effectivePolicy(id);
+        if (!trust.allowedIds().contains(id) || trust.blockedIds().contains(id)
+                || !trust.permissions().contains("net.http.async")) return false;
+        var snapshot = desktopSnapshot;
+        if (snapshot != null && !snapshot.managed()) return true;
+        var endpoints = servicePolicy;
+        return endpoints != null && endpoints.trust() == trust
+                && endpoints.http().getOrDefault(id, Set.of()).stream()
+                    .anyMatch(endpoint -> endpoint.allows(java.net.URI.create(url)));
+    }
+
     private final Map<String,String> serviceEdges = new java.util.HashMap<>();
     /** Network endpoints require this additional administrator policy; the original constructor denies all network I/O. */
     public PluginRegistry(PluginStore store, de.richmarkdown.plugins.PluginServicePolicy policy, SandboxLauncher launcher,
             PluginAudit audit, Duration deadline) {
         this(store, policy.trust(), launcher, audit, deadline); servicePolicy = policy;
     }
+    /** Creates a desktop registry that observes administrator and per-plugin user trust. */
+    public PluginRegistry(PluginStore store, DesktopPluginTrust desktopTrust, SandboxLauncher launcher,
+            PluginAudit audit, Duration deadline) throws IOException, GeneralSecurityException {
+        this(store, new PluginPolicy(Map.of(), Set.of(), Set.of(), Set.of()), launcher, audit, deadline);
+        this.desktopTrust = Objects.requireNonNull(desktopTrust);
+        refreshDesktopTrust();
+    }
+
+    private PluginPolicy effectivePolicy(String id) {
+        var snapshot = desktopSnapshot;
+        return snapshot == null ? policy : snapshot.policy(id);
+    }
+
+    /** Reloads the trust source and revokes running plugins affected by a change or an invalid source. */
+    public synchronized DesktopPluginTrust.Snapshot refreshDesktopTrust() throws IOException, GeneralSecurityException {
+        requireOpen();
+        if (desktopTrust == null) throw new IllegalStateException("Not a desktop trust registry");
+        DesktopPluginTrust.Snapshot next;
+        try { next = desktopTrust.load(); }
+        catch (IOException | GeneralSecurityException | RuntimeException denied) {
+            replaceDesktopSnapshot(DesktopPluginTrust.denied());
+            throw denied;
+        }
+        replaceDesktopSnapshot(next);
+        try { restoreHttpProfiles(); }
+        catch (IOException failure) { httpProfiles.clear(); throw failure; }
+        return next;
+    }
+
+    /** Rechecks the signed installed package and the exact personal grant under the trust lock. */
+    public synchronized CompletionStage<Void> changePermissions(String id, DesktopPluginTrust.Snapshot expected,
+            Set<String> selected) throws IOException, GeneralSecurityException {
+        requireOpen();
+        if (desktopTrust == null || expected.managed()) throw new SecurityException("Personal approval required");
+        store.changePermissions(id, desktopTrust, expected, selected);
+        var active = running.get(id);
+        refreshDesktopTrust();
+        return active == null ? CompletableFuture.completedFuture(null) : active.closeAsync();
+    }
+
+    private void replaceDesktopSnapshot(DesktopPluginTrust.Snapshot next) {
+        var previous = desktopSnapshot;
+        if (!next.equals(previous)) {
+            servicePolicy = null;
+            httpProfiles.clear();
+            desktopSnapshot = next;
+            if (next.managed()) {
+                policy = next.central().trust();
+                servicePolicy = next.central();
+            }
+        }
+        for (Handle handle : List.copyOf(running.values())) {
+            // A mode change or a new approved artifact revokes the existing process.
+            if (previous == null || !next.sameArchive(handle.manifest.id(), previous)
+                    || !next.policy(handle.manifest.id()).permissions().equals(previous.policy(handle.manifest.id()).permissions())) handle.stop(PluginAudit.Kind.REVOKED);
+            else validateRunning(handle, previous.policy(handle.manifest.id()), next.policy(handle.manifest.id()));
+        }
+    }
+
+    private de.richmarkdown.plugins.PluginPackages.VerifiedPackage loadPackage(String id, PluginPolicy current)
+            throws IOException, GeneralSecurityException {
+        var snapshot = desktopSnapshot;
+        return snapshot == null ? store.loadPackage(id, current) : store.loadPackage(id, snapshot);
+    }
+
+    private void requireDesktopInstallation() {
+        var snapshot = desktopSnapshot;
+        if (snapshot != null && !snapshot.allowsInstallation()) throw new SecurityException("Plugin installation disabled by administrator");
+    }
+
+    private void refreshIfDesktop() throws IOException, GeneralSecurityException {
+        if (desktopTrust != null) refreshDesktopTrust();
+    }
+
     /** Replaces trust and endpoint policy together. Active requests recheck policy before returning results. */
     public void updateServicePolicy(de.richmarkdown.plugins.PluginServicePolicy replacement) {
-        servicePolicy = null; updatePolicy(replacement.trust()); servicePolicy = replacement;
+        if (desktopTrust != null) throw new IllegalStateException("Desktop trust must be refreshed from its source");
+        servicePolicy = null; httpProfiles.clear(); updatePolicy(replacement.trust()); servicePolicy = replacement;
     }
 
     /** Installs or updates offline. A running previous version is stopped before the replacement is exposed. */
     public CompletionStage<PluginManifest> install(Path archive) {
         return submit(() -> {
+            byte[] bytes = PluginStore.readArchive(archive);
             synchronized (this) {
                 requireOpen();
-                PluginManifest manifest = store.install(archive, policy);
+                refreshIfDesktop();
+                requireDesktopInstallation();
+                if (desktopSnapshot != null && !desktopSnapshot.managed()) throw new SecurityException("Explicit plugin consent required");
+                PluginManifest manifest = store.install(bytes, null, policy);
+                stop(manifest.id(), PluginAudit.Kind.STOPPED);
+                event(manifest.id(), PluginAudit.Kind.INSTALLED);
+                return manifest;
+            }
+        });
+    }
+
+    /** Installs exactly the bytes inspected by the desktop consent dialog. */
+    public CompletionStage<PluginManifest> install(byte[] archive, String id) {
+        return installPackage(archive, id, false);
+    }
+
+    /** Rechecks the source policy under the installation lock. */
+    public CompletionStage<PluginManifest> installGitHub(byte[] archive, String id) {
+        return installPackage(archive, id, true);
+    }
+
+    private CompletionStage<PluginManifest> installPackage(byte[] archive, String id, boolean github) {
+        Objects.requireNonNull(id);
+        byte[] bytes = archive.clone();
+        return submit(() -> {
+            synchronized (this) {
+                requireOpen();
+                refreshIfDesktop();
+                requireDesktopInstallation();
+                if (github && (desktopSnapshot == null || !desktopSnapshot.allowsGitHub())) {
+                    throw new SecurityException("GitHub disabled");
+                }
+                if (desktopSnapshot != null) desktopSnapshot.requireArchive(id, bytes);
+                PluginManifest manifest = store.install(bytes, id, effectivePolicy(id));
                 stop(manifest.id(), PluginAudit.Kind.STOPPED);
                 event(manifest.id(), PluginAudit.Kind.INSTALLED);
                 return manifest;
@@ -113,14 +529,17 @@ public final class PluginRegistry implements AutoCloseable {
             Handle handle;
             synchronized (this) {
                 requireOpen();
+                refreshIfDesktop();
                 if (running.containsKey(id) || !PROCESS_SLOTS.tryAcquire()) throw new RejectedExecutionException("Plugin process limit");
                 try {
-                    var stored = store.loadPackage(id, policy);
+                    PluginPolicy current = effectivePolicy(id);
+                    var activationPackage = store.loadForActivation(id, current, desktopSnapshot);
+                    var stored = activationPackage.details().verified();
                     var verified = new de.richmarkdown.plugins.PluginPackages.Verified(
-                            stored.metadata().authorize(policy, consent), stored.plugin().jar());
+                            stored.metadata().authorize(current, consent), stored.plugin().jar());
                     SandboxProcess process = launcher.launch(verified);
-                    handle = new Handle(verified.manifest(), scope, context, revoke, process, consent,
-                            PluginSettingsStore.owner(id, policy.publishers().get(verified.manifest().publisher())));
+                    handle = new Handle(verified.manifest(), activationPackage, scope, context, revoke, process, consent,
+                            PluginSettingsStore.owner(id, current.publishers().get(verified.manifest().publisher())));
                     running.put(id, handle);
                     owned.set(handle);
                 } catch (Exception failure) {
@@ -134,6 +553,9 @@ public final class PluginRegistry implements AutoCloseable {
                 JsonElement result = handle.exchange("activate", handle.capabilities());
                 handle.contributions = PluginWire.contributions(result);
                 if (handle.contributions == null) throw new IOException("Missing contribution description");
+                if (!handle.contributions.commands().stream().map(command -> command.id()).toList()
+                        .containsAll(handle.preferredShortcuts.keySet()))
+                    throw new SecurityException("Shortcut for unknown command");
                 if ((!handle.contributions.commands().isEmpty() && !handle.manifest.permissions().contains("commands"))
                         || (!handle.contributions.inputRules().isEmpty() && !handle.manifest.permissions().contains("input.rules"))
                         || (!handle.contributions.settings().fields().isEmpty() && !handle.manifest.permissions().contains("settings"))
@@ -160,7 +582,6 @@ public final class PluginRegistry implements AutoCloseable {
                 if (handle.isStopped()) throw new IOException("Plugin activation revoked");
                 handle.inFlight.set(false);
                 event(id, PluginAudit.Kind.STARTED);
-                handle.scheduleRecycle(240);
                 return handle;
             } catch (Exception failure) {
                 handle.stop(PluginAudit.Kind.FAILED);
@@ -178,7 +599,8 @@ public final class PluginRegistry implements AutoCloseable {
     }
 
     /**
-     * Registers one document in a shared activation of this plugin (at most 64 documents).
+     * Registers one document in a shared activation of this plugin (64 documents, or
+     * 100 for a desktop trust registry covering one workspace).
      * Closing a registration revokes only that document; the last registration stops the process.
      * Use a fresh document ID for every registration, including reopened documents.
      * Activation and callbacks remain globally bounded. Host contexts must recheck revocation before commit.
@@ -194,6 +616,7 @@ public final class PluginRegistry implements AutoCloseable {
         submit(() -> {
             synchronized (this) {
                 requireOpen();
+                refreshIfDesktop();
                 if (result.isCancelled()) throw new java.util.concurrent.CancellationException();
                 var shared = sharedSessions.computeIfAbsent(id, ignored -> new SharedSession());
                 var registration = new DocumentRegistration(shared, documentId, context, revoke, consent);
@@ -279,7 +702,8 @@ public final class PluginRegistry implements AutoCloseable {
         private Handle handle;
         private boolean closing;
         synchronized void add(DocumentRegistration registration) {
-            if (closing || documents.size() >= 64 || documents.containsKey(registration.documentId)) {
+            int limit = desktopTrust == null ? SHARED_DOCUMENT_LIMIT : DESKTOP_DOCUMENT_LIMIT;
+            if (closing || documents.size() >= limit || documents.containsKey(registration.documentId)) {
                 throw new RejectedExecutionException("Plugin document scope full, duplicate or stopping");
             }
             documents.put(registration.documentId, registration);
@@ -327,25 +751,32 @@ public final class PluginRegistry implements AutoCloseable {
     /** Atomically replaces trust decisions and stops sessions whose package or publisher is no longer authorized. */
     public synchronized void updatePolicy(PluginPolicy replacement) {
         requireOpen();
+        if (desktopTrust != null) throw new IllegalStateException("Desktop trust must be refreshed from its source");
         PluginPolicy previous = policy;
         policy = Objects.requireNonNull(replacement);
-        for (Handle handle : List.copyOf(running.values())) {
-            try {
-                policy.authorize(handle.manifest);
-                if (!Objects.equals(previous.publishers().get(handle.manifest.publisher()),
-                        policy.publishers().get(handle.manifest.publisher()))) {
-                    throw new SecurityException("Publisher key replaced");
-                }
-                // A publisher key replacement revokes even when the publisher name is unchanged.
-                store.load(handle.manifest.id(), policy);
-            } catch (IOException | GeneralSecurityException | RuntimeException denied) { handle.stop(PluginAudit.Kind.REVOKED); }
-        }
+        for (Handle handle : List.copyOf(running.values())) validateRunning(handle, previous, replacement);
+    }
+
+    private void validateRunning(Handle handle, PluginPolicy previous, PluginPolicy replacement) {
+        try {
+            replacement.authorize(handle.manifest);
+            if (!Objects.equals(previous.publishers().get(handle.manifest.publisher()),
+                    replacement.publishers().get(handle.manifest.publisher()))) {
+                throw new SecurityException("Publisher key replaced");
+            }
+            // A publisher key replacement revokes even when the publisher name is unchanged.
+            loadPackage(handle.manifest.id(), replacement);
+        } catch (IOException | GeneralSecurityException | RuntimeException denied) { handle.stop(PluginAudit.Kind.REVOKED); }
     }
 
     /** Stops a plugin and removes its package. */
     public CompletionStage<Void> uninstall(String id) {
         return submit(() -> {
-            synchronized (this) { requireOpen(); stop(id, PluginAudit.Kind.STOPPED); store.remove(id); }
+            synchronized (this) {
+                requireOpen(); stop(id, PluginAudit.Kind.STOPPED);
+                if (desktopTrust != null && httpProfiles.containsKey(id)) clearHttpEndpoint(id);
+                store.remove(id); httpProfiles.remove(id); sessionNamedProfiles.remove(id);
+            }
             return null;
         });
     }
@@ -369,6 +800,8 @@ public final class PluginRegistry implements AutoCloseable {
 
     public final class Handle implements AutoCloseable {
         private final PluginManifest manifest;
+        private final SessionMemory memory = new SessionMemory();
+        private final java.util.concurrent.atomic.AtomicLong generation = new java.util.concurrent.atomic.AtomicLong();
         private final Set<String> documentIds = ConcurrentHashMap.newKeySet();
         private final Set<String> pausedDocuments = ConcurrentHashMap.newKeySet();
         private volatile SharedSession sharedSession;
@@ -376,8 +809,11 @@ public final class PluginRegistry implements AutoCloseable {
         private final Map<String,Integer> hookTimeouts = new ConcurrentHashMap<>();
         private long operationExpires;
         private volatile de.richmarkdown.plugins.PluginExternalServices.Registration advertisedServices;
+        private final Map<String, java.util.concurrent.FutureTask<Void>> httpJobs = new ConcurrentHashMap<>();
         private long httpWindow;
         private int httpCount;
+        private long asyncHttpWindow;
+        private int asyncHttpCount;
         private boolean serviceAllowed(String id, String permission) {
             if (closed || stopped.get() || !documentIds.contains(id) || !manifest.permissions().contains(permission)) return false;
             var shared = sharedSession;
@@ -385,6 +821,80 @@ public final class PluginRegistry implements AutoCloseable {
             var lease = shared.documents.get(id);
             return lease != null && !lease.disposed.get() && lease.consent.contains(permission);
         }
+        private boolean httpAllowed(String document, HttpProfile profile) {
+            return serviceAllowed(document, "net.http.async") && httpProfiles.get(manifest.id()) == profile
+                    && endpointAllowed(manifest.id(), profile.url);
+        }
+
+        private HttpProfile configuredProfile;
+        private String configuredGeneration = "";
+
+        private PluginExternalServices.HttpConfiguration configurationDetails() {
+            var profile = httpProfiles.get(manifest.id());
+            if (profile == null || !endpointAllowed(manifest.id(), profile.url())) {
+                configuredProfile = null;
+                configuredGeneration = "";
+                return new PluginExternalServices.HttpConfiguration("", "");
+            }
+            if (configuredProfile != profile) {
+                configuredProfile = profile;
+                configuredGeneration = java.util.UUID.randomUUID().toString();
+            }
+            return new PluginExternalServices.HttpConfiguration(profile.parameter(), configuredGeneration);
+        }
+
+        private void submitHttp(PluginExternalServices.AsyncHttpRequest request, String generation) {
+            var profile = httpProfiles.get(manifest.id());
+            if (profile == null || !request.documentId().equals(operationDocument) || !httpAllowed(request.documentId(), profile))
+                throw new SecurityException("No approved network endpoint");
+            if (generation != null && (!generation.equals(configuredGeneration) || configuredProfile != profile))
+                throw new SecurityException("Network configuration changed");
+            if (httpJobs.size() >= 4) throw new IllegalStateException("HTTP job budget exceeded");
+            long now = System.nanoTime();
+            if (now - asyncHttpWindow >= TimeUnit.MINUTES.toNanos(1)) { asyncHttpWindow = now; asyncHttpCount = 0; }
+            if (++asyncHttpCount > 60) throw new SecurityException("HTTP rate budget");
+            String key = request.documentId() + ":" + request.requestId();
+            var job = new java.util.concurrent.FutureTask<Void>(() -> {
+                PluginExternalServices.AsyncHttpResult result;
+                try {
+                    refreshIfDesktop();
+                    if (!httpAllowed(request.documentId(), profile)) throw new SecurityException("Network endpoint revoked");
+                    var http = new PluginExternalServices.HttpRequest(request.documentId(), profile.url, "POST",
+                            "application/json", request.data());
+                    var response = PluginHttpBroker.request(http, Duration.ofSeconds(180), profile.bearer);
+                    refreshIfDesktop();
+                    result = new PluginExternalServices.AsyncHttpResult(request.documentId(), request.requestId(), response, "");
+                } catch (Exception failure) {
+                    result = new PluginExternalServices.AsyncHttpResult(request.documentId(), request.requestId(), null, PluginHttpBroker.diagnostic(failure));
+                }
+                deliverHttp(key, profile, result, System.nanoTime() + TimeUnit.SECONDS.toNanos(30));
+                return null;
+            });
+            if (httpJobs.putIfAbsent(key, job) != null) throw new IllegalArgumentException("Duplicate HTTP request");
+            try { HTTP_WORKERS.execute(job); }
+            catch (RuntimeException failure) { httpJobs.remove(key, job); throw failure; }
+        }
+
+        private void cancelHttp(String document, String request) {
+            var job = httpJobs.remove(document + ":" + request);
+            if (job != null) job.cancel(true);
+        }
+
+        private void deliverHttp(String key, HttpProfile profile, PluginExternalServices.AsyncHttpResult result, long until) {
+            if (!httpJobs.containsKey(key) || !serviceAllowed(result.documentId(), "net.http.async") || System.nanoTime() >= until) {
+                httpJobs.remove(key);
+                return;
+            }
+            var delivery = httpAllowed(result.documentId(), profile) ? result :
+                    new PluginExternalServices.AsyncHttpResult(result.documentId(), result.requestId(), null, "HTTP endpoint revoked");
+            v2Callback("net.http.result", result.documentId(), "net.http.async", delivery).whenComplete((_, error) -> {
+                if (error instanceof RejectedExecutionException && !stopped.get()) {
+                    try { watchdog.schedule(() -> deliverHttp(key, profile, result, until), 100, TimeUnit.MILLISECONDS); }
+                    catch (RejectedExecutionException closed) { httpJobs.remove(key); }
+                } else httpJobs.remove(key);
+            });
+        }
+
         private de.richmarkdown.plugins.PluginExternalServices.Reply callService(de.richmarkdown.plugins.PluginExternalServices.Call request) throws Exception {
             if (!serviceAllowed(request.documentId(), "ipc.services")) throw new SecurityException("Service consent denied");
             Handle target = running.get(request.pluginId());
@@ -410,7 +920,6 @@ public final class PluginRegistry implements AutoCloseable {
         private final Runnable revoke;
         private volatile SandboxProcess process;
         private final Object processLifecycle = new Object();
-        private volatile java.util.concurrent.ScheduledFuture<?> recycle;
         private final Set<String> hostPermissions;
         private final String settingsOwner;
         private final AtomicBoolean settingsPending = new AtomicBoolean();
@@ -429,9 +938,16 @@ public final class PluginRegistry implements AutoCloseable {
         private long requests;
         private long serviceRequests;
 
-        private Handle(PluginManifest manifest, Set<String> documentIds, PluginContext context,
+        private final int minimumApiRevision;
+
+        private final Map<String, String> preferredShortcuts;
+        public Map<String, String> preferredShortcuts() { return Map.copyOf(preferredShortcuts); }
+
+        private Handle(PluginManifest manifest, de.richmarkdown.plugins.PluginPackages.ActivationPackage activation, Set<String> documentIds, PluginContext context,
                 Runnable revoke, SandboxProcess process, Set<String> hostPermissions, String settingsOwner) {
             this.manifest = manifest;
+            this.minimumApiRevision = activation.minimumApiRevision();
+            this.preferredShortcuts = activation.preferredShortcuts();
             this.documentIds.addAll(documentIds);
             this.context = context;
             this.revoke = revoke;
@@ -462,22 +978,9 @@ public final class PluginRegistry implements AutoCloseable {
                     de.richmarkdown.plugins.ChunkedJsonFrames.MAX_MESSAGE_BYTES) : JsonFrames.read(process.input());
         }
 
-        private void scheduleRecycle(long seconds) {
-            if (manifest.apiVersion() != 2 || stopped.get() || closed) return;
-            try {
-                recycle = watchdog.schedule(() -> {
-                    if (isBusy()) scheduleRecycle(1);
-                    else restart().whenComplete((value, failure) -> {
-                        if (failure != null && !isStopped()) scheduleRecycle(1);
-                    });
-                }, seconds, TimeUnit.SECONDS);
-            } catch (RejectedExecutionException shuttingDown) {
-                if (!closed && !stopped.get()) stop(PluginAudit.Kind.FAILED);
-            }
-        }
-
         /**
-         * Recycles an idle v2 runner without replacing document registrations or host UI handles.
+         * Explicitly replaces an idle v2 runner without replacing document registrations or host UI handles.
+         * Rejects the request while an asynchronous HTTP result is outstanding.
          * Re-verifies signed bytes and policy. Changed contribution catalogs fail closed.
          */
         public CompletionStage<Void> restart() {
@@ -485,14 +988,23 @@ public final class PluginRegistry implements AutoCloseable {
                     new UnsupportedOperationException("Runner recycling requires API v2"));
             if (stopped.get() || closed || !inFlight.compareAndSet(false, true)) return CompletableFuture.failedFuture(
                     new RejectedExecutionException("Plugin stopped or busy"));
+            // Acquire the callback slot first so no new HTTP job can race this check.
+            if (!httpJobs.isEmpty()) {
+                inFlight.set(false);
+                return CompletableFuture.failedFuture(new RejectedExecutionException("HTTP delivery pending"));
+            }
             CompletionStage<Void> result = submit(() -> {
                 try {
-                    var scheduled = recycle;
-                    if (scheduled != null) scheduled.cancel(false);
+                    refreshIfDesktop();
                     synchronized (processLifecycle) {
                         if (stopped.get() || closed) throw new IOException("Plugin revoked");
-                        var stored = store.loadPackage(manifest.id(), policy);
-                        var authorized = stored.metadata().authorize(policy, hostPermissions);
+                        var current = effectivePolicy(manifest.id());
+                        var activationPackage = store.loadForActivation(manifest.id(), current, desktopSnapshot);
+                        if (minimumApiRevision != activationPackage.minimumApiRevision()
+                                || !preferredShortcuts.equals(activationPackage.preferredShortcuts()))
+                            throw new SecurityException("Contract revision changed");
+                        var stored = activationPackage.details().verified();
+                        var authorized = stored.metadata().authorize(current, hostPermissions);
                         if (!manifest.equals(authorized)) throw new SecurityException("Session grants changed");
                         process.close();
                         process = launcher.launch(new de.richmarkdown.plugins.PluginPackages.Verified(authorized, stored.plugin().jar()));
@@ -511,7 +1023,7 @@ public final class PluginRegistry implements AutoCloseable {
                             && !renderers.equals(PluginWire.renderers(exchange("renderers", null)))) {
                         throw new IOException("Renderers changed during recycling");
                     }
-                    scheduleRecycle(240);
+                    generation.incrementAndGet();
                     return null;
                 } catch (Exception failure) { stop(PluginAudit.Kind.FAILED); throw failure; }
                 finally { inFlight.set(false); }
@@ -827,8 +1339,33 @@ public final class PluginRegistry implements AutoCloseable {
             return result;
         }
 
+        /** Increases after a successful runner replacement. */
+        public long generation() { return generation.get(); }
+
+        private static boolean usesRevision12(de.richmarkdown.plugins.UiNode node) {
+            return switch (node.kind()) {
+                case VERTICAL_SPLIT, ICON_BUTTON -> true;
+                case SCROLL, COMPOSER -> node.options().contains("limit") || node.options().contains("fill")
+                        || node.children().stream().anyMatch(Handle::usesRevision12);
+                default -> node.children().stream().anyMatch(Handle::usesRevision12);
+            };
+        }
+
+        /** Requests a document-specific panel from a live v2 registration. */
+        public CompletionStage<Void> showView(String documentId) {
+            if (!serviceAllowed(documentId, "ui.panels")) {
+                return CompletableFuture.failedFuture(new SecurityException("Panel denied"));
+            }
+            return v2Callback("ui.show", documentId, "ui.panels", documentId).thenApply(_ -> null);
+        }
+
         /** Bounded UI callback dispatch; the host never invokes sandbox code on the FX thread. */
         public CompletionStage<Void> uiEvent(de.richmarkdown.plugins.UiEvent event) {
+            return uiEvent(event, generation());
+        }
+
+        /** Rejects actions captured from a view belonging to an earlier runner. */
+        public CompletionStage<Void> uiEvent(de.richmarkdown.plugins.UiEvent event, long expectedGeneration) {
             Objects.requireNonNull(event);
             if (manifest.apiVersion() != 2 || !documentIds.contains(event.documentId())
                     || !(manifest.permissions().contains("ui.panels") || manifest.permissions().contains("ui.commands.v2") || manifest.permissions().contains("ui.statusbar")))
@@ -837,7 +1374,7 @@ public final class PluginRegistry implements AutoCloseable {
                 return CompletableFuture.failedFuture(new RejectedExecutionException("Plugin stopped or busy"));
             var result = submit(() -> {
                 try {
-                    if (!documentIds.contains(event.documentId())) throw new SecurityException("Registration revoked");
+                    if (generation() != expectedGeneration || !documentIds.contains(event.documentId())) return (Void) null;
                     exchange("ui.event", event); return (Void) null;
                 } catch (InvocationFailure rejected) { throw rejected; }
                   catch (Exception failure) { stop(PluginAudit.Kind.FAILED); throw failure; }
@@ -1028,7 +1565,9 @@ public final class PluginRegistry implements AutoCloseable {
             operationConsent = consent;
             operationStream = method.equals("file.stream") || method.equals("file.source"); streamOffset = 0;
             streamDigest = operationStream ? java.security.MessageDigest.getInstance("SHA-256") : null;
-            operationDocument = operationResources != null ? operationResources.documentId()
+            operationDocument = method.equals("ui.show") ? (String) argument
+                    : operationResources != null ? operationResources.documentId()
+                    : argument instanceof PluginExternalServices.AsyncHttpResult result ? result.documentId()
                     : argument instanceof de.richmarkdown.plugins.PluginExternalServices.Invocation request ? request.documentId()
                     : argument instanceof de.richmarkdown.plugins.DocumentModelV2.RefreshRequest request ? request.documentId()
                     : argument instanceof de.richmarkdown.plugins.EditorHooks.Request request ? request.documentId()
@@ -1047,14 +1586,19 @@ public final class PluginRegistry implements AutoCloseable {
             long id = ++requests;
             long budget = argument instanceof de.richmarkdown.plugins.EditorHooks.Request request
                     ? hookTimeouts.getOrDefault(request.documentId(), 1000).longValue()
-                    : method.equals("widget.action") || method.equals("ui.event") ? 2000L : deadline.toMillis();
+                    : method.equals("widget.action") ? 2000L
+                    : method.equals("ui.event") && !manifest.permissions().contains("workspace.files.read")
+                            && !manifest.permissions().contains(de.richmarkdown.plugins.WorkspaceAutomation.READ) ? 2000L
+                    : deadline.toMillis();
             budget = Math.min(budget, deadline.toMillis());
             operationExpires = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budget);
             var timeout = watchdog.schedule(() -> stop(PluginAudit.Kind.TIMED_OUT), budget, TimeUnit.MILLISECONDS);
             operationTimeout = timeout;
+            boolean activation = PluginWire.activationMethod(method);
+            List<Exception> activationServiceFailures = activation ? new java.util.ArrayList<>() : List.of();
             try {
                 writeFrame(PluginWire.request(id, method, argument));
-                int calls = 0; int resourceBytes = 0; int outputBytes = 0; int sourceBytes = 0;
+                int calls = 0; int pageReads = 0; int resourceBytes = 0; int outputBytes = 0; int sourceBytes = 0;
                 while (!stopped.get()) {
                     var frame = readFrame();
                     if (frame == null) throw new IOException("Plugin exited");
@@ -1063,9 +1607,16 @@ public final class PluginRegistry implements AutoCloseable {
                     if (!message.has("method")) {
                         if (receivedId != id) throw new IOException("Unsolicited response");
                         if (message.has("failed")) {
-                            PluginWire.fields(message, "id", "failed");
+                            boolean diagnostic = activation && message.has("diagnostic");
+                            if (diagnostic) PluginWire.fields(message, "id", "failed", "diagnostic");
+                            else PluginWire.fields(message, "id", "failed");
                             if (!message.get("failed").isJsonPrimitive() || !message.get("failed").getAsJsonPrimitive().isBoolean()
                                     || !message.get("failed").getAsBoolean()) throw new IOException("Invalid failure response");
+                            if (diagnostic) {
+                                String details = PluginWire.string(message.get("diagnostic"));
+                                if (details.length() > PluginWire.MAX_ACTIVATION_DIAGNOSTIC) throw new IOException("Invalid activation diagnostic");
+                                throw new IOException("Plugin " + manifest.id() + " (" + method + "):\n" + details);
+                            }
                             throw new InvocationFailure();
                         }
                         PluginWire.fields(message, "id", "result");
@@ -1078,12 +1629,25 @@ public final class PluginRegistry implements AutoCloseable {
                         return message.get("result");
                     }
                     PluginWire.fields(message, "id", "method", "argument");
-                    if (++calls > (operationStream ? 1280 : operationResources == null ? 64 : 640) || receivedId != ++serviceRequests) throw new IOException("Service request limit or sequence violation");
+                    String serviceMethod = PluginWire.string(message.get("method"));
+                    boolean pagedRead = manifest.apiVersion() == 2 && switch (serviceMethod) {
+                        case "document.readRange", "document.structure" ->
+                                argument instanceof de.richmarkdown.plugins.DocumentEventV2 || argument instanceof PluginCommand;
+                        case "workspace.request" -> {
+                            if (!(argument instanceof de.richmarkdown.plugins.UiEvent)) yield false;
+                            var request = PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.PluginWorkspace.Request.class);
+                            yield request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.LIST_MARKDOWN
+                                    || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.READ_FILE;
+                        }
+                        default -> false;
+                    };
+                    if ((pagedRead ? ++pageReads > 768 : ++calls > (operationStream ? 1280 : operationResources == null ? 64 : 640))
+                            || receivedId != ++serviceRequests) throw new IOException("Service request limit or sequence violation");
                     JsonObject response;
                     try {
-                        if ("document.readCaret".equals(PluginWire.string(message.get("method")))
-                                && !(argument instanceof PluginCommand)) {
-                            throw new SecurityException("Caret reads require an active document command");
+                        if ("document.readCaret".equals(serviceMethod) && !(argument instanceof PluginCommand)
+                                && !(manifest.apiVersion() == 2 && argument instanceof de.richmarkdown.plugins.UiEvent)) {
+                            throw new SecurityException("Caret reads require an active document command or UI action");
                         }
                         if (operationSource != null && PluginWire.string(message.get("method")).equals("document.source")) {
                             var read = PluginSourceWire.read(message.get("argument"));
@@ -1103,11 +1667,19 @@ public final class PluginRegistry implements AutoCloseable {
                         if (System.nanoTime() >= operationExpires) throw new java.util.concurrent.TimeoutException("Operation expired");
                         response = PluginWire.response(receivedId, service(message));
                     }
-                    catch (Exception denied) { response = PluginWire.failure(receivedId); }
+                    catch (Exception denied) {
+                        if (activation) activationServiceFailures.add(new IOException("Host service " + serviceMethod + " failed", denied));
+                        response = PluginWire.failure(receivedId);
+                    }
                     if (stopped.get()) throw new IOException("Plugin revoked");
                     writeFrame(response);
                 }
                 throw new IOException("Plugin stopped");
+            } catch (IOException | RuntimeException failure) {
+                activationServiceFailures.forEach(failure::addSuppressed);
+                if (activation && System.nanoTime() >= operationExpires)
+                    throw new IOException("Plugin " + manifest.id() + " timed out during " + method + " (" + budget + " ms)", failure);
+                throw failure;
             } finally { operationDocument = null; operationResources = null; operationSource = null; operationStream = false; streamOffset = 0; streamDigest = null; operationConsent = () -> false; dataOnlyRendering = false; timeout.cancel(false);
                 if (operationTimeout != null) operationTimeout.cancel(false); operationTimeout = null; }
         }
@@ -1127,9 +1699,18 @@ public final class PluginRegistry implements AutoCloseable {
                 throw new SecurityException("Rendering admits source data and consented settings reads only");
             }
             var command = method.equals("document.command") ? PluginWire.documentCommand(message.get("argument")) : null;
+            if (method.equals("session.read") || method.equals("session.write")) {
+                if (manifest.apiVersion() != 2 || operationDocument == null || !documentIds.contains(operationDocument)
+                        || closed || stopped.get()) throw new SecurityException("Session revoked");
+                var argument = message.get("argument");
+                if (method.equals("session.read")) return memory.read(PluginWire.string(argument));
+                return memory.write(PluginV2Wire.read(argument, de.richmarkdown.plugins.PluginSessionData.class));
+            }
             String permission = switch (method) {
                 case "preview.interactive" -> "preview.render.v2";
+                case "net.http.cancel", "net.http.configuration", "net.http.configuration.details", "net.http.async.configured" -> "net.http.async";
                 case "ipc.register", "ipc.call" -> "ipc.services";
+                case "workspace.automation" -> de.richmarkdown.plugins.WorkspaceAutomation.READ;
                 case "workspace.request" -> PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.PluginWorkspace.Request.class).requiredPermission();
                 case "host.command" -> PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.HostCommand.class).requiredPermission();
                 case "document.model.read" -> "document.model.import";
@@ -1172,11 +1753,46 @@ public final class PluginRegistry implements AutoCloseable {
                     if (!serviceAllowed(request.documentId(), "preview.render.v2")) throw new SecurityException("Preview denied");
                     ui.showInteractivePreview(request).toCompletableFuture().get(deadline.toMillis(), TimeUnit.MILLISECONDS); yield Boolean.TRUE;
                 }
+                case "net.http.cancel" -> {
+                    var request = PluginV2Wire.read(argument, PluginExternalServices.HttpCancellation.class);
+                    if (!request.documentId().equals(operationDocument) || !serviceAllowed(request.documentId(), "net.http.async"))
+                        throw new SecurityException("HTTP cancellation denied");
+                    cancelHttp(request.documentId(), request.requestId());
+                    yield Boolean.TRUE;
+                }
+                case "net.http.configuration" -> {
+                    String document = PluginWire.string(argument);
+                    if (manifest.apiVersion() != 2 || !document.equals(operationDocument)
+                            || !serviceAllowed(document, "net.http.async"))
+                        throw new SecurityException("Network configuration denied");
+                    refreshIfDesktop();
+                    yield httpEndpointConfiguration(manifest.id()).map(HttpEndpointConfiguration::parameter).orElse("");
+                }
+                case "net.http.configuration.details" -> {
+                    String document = PluginWire.string(argument);
+                    if (manifest.apiVersion() != 2 || !document.equals(operationDocument)
+                            || !serviceAllowed(document, "net.http.async"))
+                        throw new SecurityException("Network configuration denied");
+                    refreshIfDesktop();
+                    yield configurationDetails();
+                }
+                case "net.http.async.configured" -> {
+                    if (manifest.apiVersion() != 2) throw new SecurityException("V2 services required");
+                    refreshIfDesktop();
+                    var request = PluginV2Wire.read(argument, PluginExternalServices.ConfiguredHttpRequest.class);
+                    submitHttp(request.request(), request.generation());
+                    yield Boolean.TRUE;
+                }
+                case "net.http.async" -> {
+                    if (manifest.apiVersion() != 2) throw new SecurityException("V2 services required");
+                    submitHttp(PluginV2Wire.read(argument, PluginExternalServices.AsyncHttpRequest.class), null);
+                    yield Boolean.TRUE;
+                }
                 case "net.http" -> {
                     if (manifest.apiVersion() != 2) throw new SecurityException("V2 services required");
                     var request = PluginV2Wire.read(argument, de.richmarkdown.plugins.PluginExternalServices.HttpRequest.class);
                     var endpoints = servicePolicy;
-                    if (!serviceAllowed(request.documentId(), "net.http") || endpoints == null || endpoints.trust() != policy
+                    if (!serviceAllowed(request.documentId(), "net.http") || endpoints == null || endpoints.trust() != effectivePolicy(manifest.id())
                             || endpoints.http().getOrDefault(manifest.id(), Set.of()).stream().noneMatch(endpoint -> endpoint.allows(java.net.URI.create(request.url())))) throw new SecurityException("Network endpoint denied");
                     long now = System.nanoTime(); if (now - httpWindow >= TimeUnit.MINUTES.toNanos(1)) { httpWindow = now; httpCount = 0; }
                     if (++httpCount > 10) throw new SecurityException("HTTP rate budget");
@@ -1197,9 +1813,19 @@ public final class PluginRegistry implements AutoCloseable {
                 case "workspace.request" -> {
                     if (manifest.apiVersion() != 2 || !(context instanceof de.richmarkdown.plugins.PluginWorkspace workspace)) throw new SecurityException("V2 workspace required");
                     var request = PluginV2Wire.read(argument, de.richmarkdown.plugins.PluginWorkspace.Request.class);
-                    if (!documentIds.contains(request.documentId()) || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_FILE
+                    if (!documentIds.contains(request.documentId()) || (request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_FILE
+                            || request.operation() == de.richmarkdown.plugins.PluginWorkspace.Operation.OPEN_PROJECT_MARKDOWN)
                             && !manifest.permissions().contains("workspace.files.read")) throw new SecurityException("Workspace denied");
                     yield workspace.workspace(request).toCompletableFuture().get(deadline.toMillis(), TimeUnit.MILLISECONDS);
+                }
+                case "workspace.automation" -> {
+                    if (manifest.apiVersion() != 2 || !(context instanceof de.richmarkdown.plugins.PluginWorkspace workspace))
+                        throw new SecurityException("V2 workspace required");
+                    var request = PluginV2Wire.read(argument, de.richmarkdown.plugins.WorkspaceAutomation.Request.class);
+                    if (!request.documentId().equals(operationDocument) || !documentIds.contains(request.documentId())
+                            || request.requiredPermissions().stream().anyMatch(grant -> !serviceAllowed(request.documentId(), grant)))
+                        throw new SecurityException("Workspace automation denied");
+                    yield workspace.automateWorkspace(request).toCompletableFuture().get(deadline.toMillis(), TimeUnit.MILLISECONDS);
                 }
                 case "host.command" -> {
                     if (manifest.apiVersion() != 2 || !(context instanceof de.richmarkdown.plugins.PluginWorkspace workspace)) throw new SecurityException("V2 workspace required");
@@ -1290,6 +1916,8 @@ public final class PluginRegistry implements AutoCloseable {
                     var view = PluginV2Wire.read(argument, de.richmarkdown.plugins.UiView.class);
                     if (!documentIds.contains(view.documentId()) || !view.commands().isEmpty() && !manifest.permissions().contains("ui.commands.v2")
                             || !view.status().isEmpty() && !manifest.permissions().contains("ui.statusbar")) throw new SecurityException("UI contribution denied");
+                    if (minimumApiRevision < 12 && usesRevision12(view.root()))
+                        throw new SecurityException("UI requires signed revision 12");
                     ui.publishUiView(view).toCompletableFuture().get(deadline.toMillis(), TimeUnit.MILLISECONDS); yield Boolean.TRUE;
                 }
                 case "ui.dialogs" -> {
@@ -1536,15 +2164,19 @@ public final class PluginRegistry implements AutoCloseable {
 
         private void removeDocument(String id) {
             documentIds.remove(id); pausedDocuments.remove(id);
+            httpJobs.forEach((key, job) -> {
+                if (key.startsWith(id + ":") && httpJobs.remove(key, job)) job.cancel(true);
+            });
             synchronized (pendingEvents) { pendingEvents.remove(id); }
         }
 
         private void stop(PluginAudit.Kind kind) {
             if (!stopped.compareAndSet(false, true)) return;
-            var scheduled = recycle;
-            if (scheduled != null) scheduled.cancel(false);
+            memory.close();
             synchronized (pendingEvents) { pendingEvents.clear(); }
             pausedDocuments.clear();
+            httpJobs.values().forEach(job -> job.cancel(true));
+            httpJobs.clear();
             hookTimeouts.clear();
             try { revoke.run(); }
             catch (RuntimeException ignored) { /* A host notification must not prevent process cleanup. */ }

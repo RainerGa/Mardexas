@@ -99,6 +99,14 @@ final class PluginContentEdits {
 
     /** Plain-text editing cannot bypass the independently granted object capabilities. */
     static Document text(Document source, DocumentEdit edit, Set<String> permissions) {
+        return text(source, edit, permissions, false);
+    }
+
+    static Document textPreservingStyle(Document source, DocumentEdit edit, Set<String> permissions) {
+        return text(source, edit, permissions, true);
+    }
+
+    private static Document text(Document source, DocumentEdit edit, Set<String> permissions, boolean preserveStyle) {
         int changeIndex = 0;
         for (var run : source.getDecorations()) {
             int position = run.getStart();
@@ -116,7 +124,7 @@ final class PluginContentEdits {
                 position = end;
             }
         }
-        Document result = EditorPluginSession.replacement(source, edit);
+        Document result = EditorPluginSession.replacement(source, edit, preserveStyle);
         if (result.getText().indexOf('\ufeff') >= 0) {
             var available = blocks(source);
             for (var entry : blocks(result).entrySet()) {

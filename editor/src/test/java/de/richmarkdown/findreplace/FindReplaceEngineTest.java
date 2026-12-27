@@ -197,6 +197,48 @@ class FindReplaceEngineTest {
     }
 
     @Test
+    void summaryUsesTheSameScopeFormatAndBoundariesAsTheFullList() {
+        setText("eins **eins** einstein **eins**");
+        FxTestUtil.runAndWait(() -> {
+            var options = opts();
+            options.setWholeWords(true);
+            checkSummary("eins", options);
+            options.setFormatFilter(FindReplaceEngine.FormatFilter.BOLD);
+            checkSummary("eins", options);
+            options.setFormatFilter(FindReplaceEngine.FormatFilter.ANY);
+            options.setRegex(true);
+            checkSummary("(?=eins)|einstein", options);
+            checkSummary("fehlt", options);
+            engine.selectMatch(new FindReplaceEngine.Match(0, 9));
+            options.setSelectionOnly(true);
+            checkSummary("eins", options);
+        });
+    }
+
+    private void checkSummary(String query, FindReplaceEngine.FindOptions options) {
+        var list = engine.findAll(query, options);
+        var summary = engine.summarizeMatches(engine.compilePattern(query, options), options);
+        assertEquals(list.size(), summary.count());
+        if (list.isEmpty()) {
+            assertNull(summary.first());
+        } else {
+            assertEquals(list.getFirst().getStart(), summary.first().getStart());
+            assertEquals(list.getFirst().getEnd(), summary.first().getEnd());
+        }
+    }
+
+    @Test
+    void summaryRetainsTheMatchLimit() {
+        setText("x".repeat(10_001));
+        FxTestUtil.runAndWait(() -> {
+            var options = opts();
+            var pattern = engine.compilePattern("x", options);
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> engine.summarizeMatches(pattern, options));
+        });
+    }
+
+    @Test
     void searchAfterImageKeepsEditorSelectionOffsetsInSync() {
         setText("""
                 # Heading One
@@ -649,6 +691,46 @@ class FindReplaceEngineTest {
             org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                     () -> engine.applyPreview(engine.getText(), previews));
         });
+    }
+
+    @Test
+    void indexedMatchSelectionIncludesPartialEmojiAndPreservesAdjacentBoundaries() {
+        setText("a😀b😀c");
+        FxTestUtil.runAndWait(() -> {
+            int[] revealed = {-1};
+            engine.setRevealHandler(position -> revealed[0] = position);
+            for (int[] range : new int[][] {
+                    {-5, 1, 0, 1}, {1, 2, 1, 2}, {2, 3, 1, 2}, {3, 4, 2, 3},
+                    {2, 5, 1, 4}, {6, 7, 4, 5}, {0, Integer.MAX_VALUE, 0, 5}}) {
+                engine.selectMatch(new FindReplaceEngine.Match(range[0], range[1]), false);
+                assertEquals(range[2], engine.getSelection().getStart());
+                assertEquals(range[3], engine.getSelection().getEnd());
+                assertEquals(range[3], revealed[0]);
+            }
+        });
+    }
+
+    @Test
+    void repeatedSearchTracksSameLengthReplacementsAndUndoRedo() {
+        setText("one two");
+        FxTestUtil.runAndWait(() -> {
+            assertEquals(1, engine.findAll("one", opts()).size());
+            assertEquals(1, engine.applyPreview(engine.getText(), engine.previewReplacements("one", "two", opts())));
+        });
+        flush();
+        assertEquals(2, FxTestUtil.callAndWait(() -> engine.findAll("two", opts()).size()));
+        FxTestUtil.runAndWait(() -> rta.getActionFactory().undo().execute(new ActionEvent()));
+        flush();
+        assertEquals(1, FxTestUtil.callAndWait(() -> engine.findAll("one", opts()).size()));
+        FxTestUtil.runAndWait(() -> rta.getActionFactory().redo().execute(new ActionEvent()));
+        flush();
+        assertEquals(2, FxTestUtil.callAndWait(() -> engine.findAll("two", opts()).size()));
+        FxTestUtil.runAndWait(() -> {
+            engine.selectMatch(engine.findAll("two", opts()).getFirst());
+            assertNotNull(engine.replaceSelection("two", "one", opts()));
+        });
+        flush();
+        assertEquals(1, FxTestUtil.callAndWait(() -> engine.findAll("one", opts()).size()));
     }
 
     @Test

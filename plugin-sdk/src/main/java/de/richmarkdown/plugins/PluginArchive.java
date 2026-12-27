@@ -10,6 +10,7 @@ import java.util.Map;
 
 /** Validates the small MPX ZIP envelope before any decompression; never extracts paths. */
 final class PluginArchive {
+    static final int MAX_PUBLIC_KEY_BYTES = 4096;
     private static final long LOCAL = 0x04034b50L;
     private static final long CENTRAL = 0x02014b50L;
     private static final long END = 0x06054b50L;
@@ -24,6 +25,7 @@ final class PluginArchive {
             case "manifest.json" -> 65536;
             case "plugin.jar" -> 16 * 1024 * 1024;
             case "signature.ed25519" -> 64;
+            case "publisher-public.der" -> MAX_PUBLIC_KEY_BYTES;
             default -> throw invalid();
         };
     }
@@ -37,8 +39,9 @@ final class PluginArchive {
                 end = p;
             }
         }
-        if (end < 0 || u16(bytes, end + 4) != 0 || u16(bytes, end + 6) != 0
-                || u16(bytes, end + 8) != 3 || u16(bytes, end + 10) != 3) throw invalid();
+        if (end < 0 || u16(bytes, end + 4) != 0 || u16(bytes, end + 6) != 0) throw invalid();
+        int count = u16(bytes, end + 10);
+        if ((count != 3 && count != 4) || u16(bytes, end + 8) != count) throw invalid();
         long directorySize = u32(bytes, end + 12);
         long directoryOffset = u32(bytes, end + 16);
         if (directoryOffset + directorySize != end) throw invalid();
@@ -46,7 +49,7 @@ final class PluginArchive {
         int p = directory;
         var entries = new HashMap<String, Entry>();
         var ordered = new ArrayList<Entry>();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < count; i++) {
             require(bytes, p, 46, end);
             if (u32(bytes, p) != CENTRAL) throw invalid();
             int version = u16(bytes, p + 6);

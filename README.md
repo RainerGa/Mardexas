@@ -39,13 +39,13 @@ Mardexas is a native desktop application built with **JavaFX 25**.
 
 ---
 
-## Plugin support in Mardexas 1.3.1
+## Plugin support in Mardexas 1.4.0
 
-Plugin API v2 lets developers extend the editor with their own commands and integrate document tools such as diagnostics. **No plugins are publicly available for Mardexas 1.3.1 yet.** Publishing the first plugins is planned as a next step.
+Plugin API v2 lets developers extend the editor with their own commands and integrate document tools such as diagnostics. Open Tools → Manage plugins to install signed packages from a file or GitHub.
 
-Version 1.3.1 also improves editing performance and opens the page view progressively for large documents.
+Version 1.4.0 also improves editing performance and opens the page view progressively for large documents.
 
-[Plugin guide](docs/PLUGINS.md) · [Release notes](releases/1.3.1.md)
+[Plugin guide](docs/PLUGINS.md) · [Release notes](releases/1.4.0.md)
 
 ## Download & Installation
 
@@ -136,6 +136,19 @@ provide classic menus, a toolbar or the editor alone. `EditorMenus` contributes
 commands for the active document to a host menu bar. Close these components
 when their host removes them. Ten runnable integration examples, the library ZIP
 and lifecycle rules are described in [docs/API.md](docs/API.md).
+
+---
+
+## Plugin management
+
+The experimental Java plugin system supports signed `.mpx` packages under
+**Extras → Manage plugins**. With no central administrator policy, and when its
+absence can be verified securely, users can personally approve publishers and
+permissions and install plugins without administrator rights. A protected
+system-wide policy takes precedence for managed deployments. Enterprise deployments
+can prohibit user installation and updates while retaining administrator-deployed
+plugins, or prohibit all plugins. See [plugin management and administration](docs/PLUGIN_ADMIN.md)
+for both modes and their platform requirements.
 
 ---
 

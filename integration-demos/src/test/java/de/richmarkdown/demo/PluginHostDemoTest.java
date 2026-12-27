@@ -340,34 +340,58 @@ class PluginHostDemoTest {
         Files.write(archive, PluginPackager.sign(manifest, Files.readAllBytes(jar), keys.getPrivate()));
         var store = new PluginStore(temporary.resolve("tasks-store"));
         store.install(archive, policy);
+        var root = Files.createDirectories(temporary.resolve("project/team"));
+        Path project = Files.writeString(root.resolve("plan.md"), "# Projekt\n\n- [ ] Projektaufgabe @2026-12-17 #wichtig\n");
         try (var registry = new PluginRegistry(store, policy,
                 SandboxLaunchers.fromInstallation(temporary.resolve("tasks-runtime")), event -> { },
                 Duration.ofSeconds(10))) {
-            var stage = FxTestUtil.callAndWait(Stage::new);
-            var editor = FxTestUtil.callAndWait(de.richmarkdown.editor.MarkdownEditor::new);
-            var host = FxTestUtil.callAndWait(() -> new EditorPlugins(editor, registry, metadata.permissions()));
+            var stage = FxTestUtil.callAndWait(() -> new de.richmarkdown.ui.WorkspaceWindow(
+                    new de.richmarkdown.io.WorkspaceSession(temporary.resolve("workspace.properties"))));
+            var window = FxTestUtil.callAndWait(stage::newDocument);
+            var editor = window.getEditor();
+            var host = FxTestUtil.callAndWait(() -> EditorPlugins.forWindow(window, registry, metadata.permissions()));
             try {
                 FxTestUtil.runAndWait(() -> {
-                    var layout = new javafx.scene.layout.BorderPane(editor.getControl());
-                    layout.setRight(host.getSidePanel());
-                    stage.setScene(new javafx.scene.Scene(layout, 800, 600));
+                    host.setWorkspaceRoots(Map.of("workspace", root.getParent()));
                     stage.show();
                     editor.setMarkdown("😀 Einleitung\n\n- [ ] **Erste Aufgabe**\n- [x] Zweite Aufgabe");
                 });
                 GuiTestSupport.pulses();
                 var handle = await(FxTestUtil.callAndWait(() -> host.enable(metadata.id())));
-                FxTestUtil.runAndWait(() -> fire(host, "Aufgaben finden"));
-                until(() -> !handle.isBusy() && host.getSidePanel().lookup(".list-view") != null);
+                until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-search") != null);
+                if (!metadata.version().equals("2.0.0")) {
+                    var date = java.time.LocalDate.of(2028, 2, 29);
+                    until(() -> !handle.isBusy() && host.getSidePanel().lookup(".date-picker") != null);
+                    FxTestUtil.runAndWait(() -> ((javafx.scene.control.DatePicker)
+                            host.getSidePanel().lookup(".date-picker")).setValue(date));
+                    until(() -> !handle.isBusy() && editor.getDocumentSnapshot().getText().contains("Erste Aufgabe @" + date));
+                    FxTestUtil.runAndWait(() -> {
+                        var writer = new de.richmarkdown.markdown.MarkdownWriter();
+                        String markdown = writer.write(editor.getDocumentSnapshot());
+                        assertTrue(markdown.contains("- [ ] **Erste Aufgabe** @" + date), markdown);
+                        var skin = (com.gluonhq.richtextarea.RichTextAreaSkin) editor.getControl().getSkin();
+                        assertTrue(skin.getViewModel().undoImmediately());
+                        assertFalse(writer.write(editor.getDocumentSnapshot()).contains("@" + date));
+                    });
+                    until(() -> !handle.isBusy() && host.getSidePanel().lookup(".date-picker")
+                            instanceof javafx.scene.control.DatePicker picker && picker.getValue() == null);
+                }
                 FxTestUtil.runAndWait(() -> {
-                    var rows = (javafx.scene.control.ListView<?>) host.getSidePanel().lookup(".list-view");
-                    assertEquals(2, rows.getItems().size());
-                    rows.getSelectionModel().selectFirst();
-                    rows.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
-                            "", "", javafx.scene.input.KeyCode.ENTER, false, false, false, false));
+                    var jump = (javafx.scene.control.Button) host.getSidePanel().lookupAll(".button").stream()
+                            .filter(node -> node.getId() != null && node.getId().startsWith("plugin-ui-jump"))
+                            .findFirst().orElseThrow();
+                    jump.fire();
                 });
-                until(() -> editor.getControl().getCaretPosition()
-                        == editor.getDocumentSnapshot().getText().indexOf("[ ]") + 3);
-                FxTestUtil.runAndWait(() -> fire(host, "Aufgabe in Cursorzeile umschalten"));
+                until(() -> !handle.isBusy() && editor.getControl().getCaretPosition() > 0);
+                until(() -> editor.getControl().lookupAll(".rme-plugin-widget").stream()
+                        .anyMatch(node -> node instanceof javafx.scene.control.CheckBox check && !check.isSelected()));
+                FxTestUtil.runAndWait(() -> {
+                    var check = editor.getControl().lookupAll(".rme-plugin-widget").stream()
+                            .filter(javafx.scene.control.CheckBox.class::isInstance)
+                            .map(javafx.scene.control.CheckBox.class::cast).filter(node -> !node.isSelected())
+                            .findFirst().orElseThrow();
+                    check.fire();
+                });
                 until(() -> !handle.isBusy() && editor.getDocumentSnapshot().getText().contains("[x] Erste Aufgabe"));
                 FxTestUtil.runAndWait(() -> {
                     var writer = new de.richmarkdown.markdown.MarkdownWriter();
@@ -376,8 +400,404 @@ class PluginHostDemoTest {
                     assertTrue(skin.getViewModel().undoImmediately());
                     assertTrue(writer.write(editor.getDocumentSnapshot()).contains("- [ ] **Erste Aufgabe**"));
                 });
+                until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-new") != null);
+                FxTestUtil.runAndWait(() -> {
+                    var model = ((com.gluonhq.richtextarea.RichTextAreaSkin) editor.getControl().getSkin()).getViewModel();
+                    model.setCaretPosition(0);
+                    editor.getControl().requestFocus();
+                });
+                FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-new")).fire());
+                until(() -> !handle.isBusy() && editor.getDocumentSnapshot().getText().startsWith("[ ] "));
+                var openMarker = java.util.regex.Pattern.compile("(?:^|\\n)\\[ \\] ");
+                long openBeforeEnter = FxTestUtil.callAndWait(() ->
+                        openMarker.matcher(editor.getDocumentSnapshot().getText()).results().count());
+                FxTestUtil.runAndWait(() -> {
+                    var model = ((com.gluonhq.richtextarea.RichTextAreaSkin) editor.getControl().getSkin()).getViewModel();
+                    model.setCaretPosition(model.getTextBuffer().getInternalPosition(editor.getDocumentSnapshot().getText().indexOf('\n')));
+                    editor.getControl().fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
+                            "", "", javafx.scene.input.KeyCode.ENTER, false, false, false, false));
+                });
+                until(() -> !handle.isBusy()
+                        && openMarker.matcher(editor.getDocumentSnapshot().getText()).results().count() == openBeforeEnter + 1);
+                FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-project")).fire());
+                until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-open0") != null);
+                FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-open0")).fire());
+                until(() -> !handle.isBusy() && stage.activeDocument() != window
+                        && project.toFile().equals(stage.activeDocument().getCurrentFile()));
+                FxTestUtil.runAndWait(() -> {
+                    var target = stage.activeDocument().getEditor();
+                    assertTrue(target.getDocumentSnapshot().getText().contains("[ ] Projektaufgabe"));
+                    assertFalse(target.isModified());
+                    assertEquals(target.getDocumentSnapshot().getText().indexOf("[ ] Projektaufgabe"), target.getInternalCaretPosition());
+                });
             } finally {
-                FxTestUtil.runAndWait(() -> { host.close(); stage.hide(); });
+                FxTestUtil.runAndWait(() -> { host.close(); stage.dispose(); stage.hide(); });
+            }
+        }
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "mardexas.test.external.tasks.jar", matches = ".+")
+    @EnabledIfSystemProperty(named = "mardexas.test.external.automation.jar", matches = ".+")
+    void externalPluginsShareResizableSidebarWithIndependentTabs() throws Exception {
+        var taskManifest = Files.readAllBytes(Path.of(System.getProperty("mardexas.test.external.tasks.manifest")));
+        var assistantManifest = Files.readAllBytes(Path.of(System.getProperty("mardexas.test.external.automation.manifest")));
+        var tasks = PluginPackages.readManifest(taskManifest);
+        var assistant = PluginPackages.readManifest(assistantManifest);
+        var keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var publishers = new java.util.HashMap<String, java.security.PublicKey>();
+        publishers.put(tasks.publisher(), keys.getPublic());
+        publishers.put(assistant.publisher(), keys.getPublic());
+        var permissions = new java.util.HashSet<>(tasks.permissions());
+        permissions.addAll(assistant.permissions());
+        var policy = new PluginPolicy(publishers, Set.of(tasks.id(), assistant.id()), Set.of(), permissions);
+        var store = new PluginStore(temporary.resolve("sidebar-store"));
+        var taskArchive = temporary.resolve("sidebar-tasks.mpx");
+        var assistantArchive = temporary.resolve("sidebar-assistant.mpx");
+        Files.write(taskArchive, PluginPackager.sign(taskManifest, Files.readAllBytes(
+                Path.of(System.getProperty("mardexas.test.external.tasks.jar"))), keys.getPrivate()));
+        Files.write(assistantArchive, PluginPackager.sign(assistantManifest, Files.readAllBytes(
+                Path.of(System.getProperty("mardexas.test.external.automation.jar"))), keys.getPrivate()));
+        store.install(taskArchive, policy);
+        store.install(assistantArchive, policy);
+        try (var registry = new PluginRegistry(store, policy,
+                SandboxLaunchers.fromInstallation(temporary.resolve("sidebar-runtime")), event -> { },
+                Duration.ofSeconds(10))) {
+            var stage = FxTestUtil.callAndWait(() -> new de.richmarkdown.ui.WorkspaceWindow(
+                    new de.richmarkdown.io.WorkspaceSession(temporary.resolve("sidebar-workspace.properties"))));
+            var window = FxTestUtil.callAndWait(stage::newDocument);
+            var host = FxTestUtil.callAndWait(() -> EditorPlugins.forWindow(window, registry, permissions));
+            try {
+                FxTestUtil.runAndWait(() -> {
+                    stage.show();
+                    window.getEditor().setMarkdown("# Plan\n\n- [ ] First task");
+                });
+                GuiTestSupport.pulses();
+                var taskHandle = await(FxTestUtil.callAndWait(() -> host.enable(tasks.id())));
+                until(() -> !taskHandle.isBusy() && host.getSidePanel().lookup("#plugin-ui-search") != null);
+                assertFalse(FxTestUtil.callAndWait(() -> host.isEnabled(assistant.id())));
+                var assistantHandle = await(FxTestUtil.callAndWait(() -> host.enable(assistant.id())));
+                assertTrue(FxTestUtil.callAndWait(() -> host.isEnabled(assistant.id())));
+                assertSame(assistantHandle, await(FxTestUtil.callAndWait(() -> host.enable(assistant.id()))));
+                await(FxTestUtil.callAndWait(() -> host.execute(assistant.id(),
+                        assistantHandle.contributions().commands().getFirst().id())));
+                until(() -> !assistantHandle.isBusy() && host.getSidePanel().lookup("#plugin-sidebar-tabs")
+                        instanceof javafx.scene.control.TabPane tabs && tabs.getTabs().size() == 2);
+                FxTestUtil.runAndWait(() -> {
+                    var tabs = (javafx.scene.control.TabPane) host.getSidePanel().lookup("#plugin-sidebar-tabs");
+                    assertEquals(java.util.List.of("Aufgaben", "KI-Editor"),
+                            tabs.getTabs().stream().map(javafx.scene.control.Tab::getText).toList());
+                    assertEquals("Aufgaben", tabs.getSelectionModel().getSelectedItem().getText());
+                    tabs.getSelectionModel().select(1);
+                });
+                until(() -> host.getSidePanel().lookup("#plugin-ui-input") != null);
+                FxTestUtil.runAndWait(() -> {
+                    var input = (javafx.scene.control.TextArea) host.getSidePanel().lookup("#plugin-ui-input");
+                    input.setText("Draft instruction");
+                    var tabs = (javafx.scene.control.TabPane) host.getSidePanel().lookup("#plugin-sidebar-tabs");
+                    tabs.getSelectionModel().select(0);
+                });
+                until(() -> host.getSidePanel().lookup("#plugin-ui-search") != null);
+                FxTestUtil.runAndWait(() -> {
+                    var tabs = (javafx.scene.control.TabPane) host.getSidePanel().lookup("#plugin-sidebar-tabs");
+                    tabs.getSelectionModel().select(1);
+                });
+                until(() -> host.getSidePanel().lookup("#plugin-ui-input") instanceof javafx.scene.control.TextArea input
+                        && input.getText().equals("Draft instruction"));
+                FxTestUtil.runAndWait(() -> {
+                    var input = (javafx.scene.control.TextArea) host.getSidePanel().lookup("#plugin-ui-input");
+                    input.appendText(" immediately");
+                    var tabs = (javafx.scene.control.TabPane) host.getSidePanel().lookup("#plugin-sidebar-tabs");
+                    tabs.getSelectionModel().select(0);
+                    window.getEditorControl().requestFocus();
+                    window.getEditorControl().fireEvent(new javafx.scene.input.KeyEvent(
+                            javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", javafx.scene.input.KeyCode.DIGIT2,
+                            true, true, false, false));
+                });
+                until(() -> host.getSidePanel().lookup("#plugin-ui-input") instanceof javafx.scene.control.TextArea input
+                        && input.isFocused() && input.getText().equals("Draft instruction immediately")
+                        && host.getSidePanel().lookup("#plugin-ui-scope") instanceof javafx.scene.control.ComboBox<?> scope
+                        && "Aktuelles Dokument".equals(scope.getValue()));
+                FxTestUtil.runAndWait(() -> {
+                    var divider = window.getEditorRoot().lookup("#plugin-sidebar-divider");
+                    assertNotNull(divider);
+                    double before = host.getSidePanel().getPrefWidth();
+                    divider.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
+                            "", "", javafx.scene.input.KeyCode.LEFT, false, false, false, false));
+                    assertTrue(host.getSidePanel().getPrefWidth() > before);
+                    host.disable(tasks.id());
+                    assertFalse(host.isEnabled(tasks.id()));
+                    assertTrue(host.isEnabled(assistant.id()));
+                    var tabs = (javafx.scene.control.TabPane) host.getSidePanel().lookup("#plugin-sidebar-tabs");
+                    assertEquals("KI-Editor", tabs.getSelectionModel().getSelectedItem().getText());
+                    assertEquals(1, tabs.getTabs().size());
+                });
+            } finally {
+                FxTestUtil.runAndWait(() -> { host.close(); stage.dispose(); stage.hide(); });
+            }
+        }
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "mardexas.test.external.automation.jar", matches = ".+")
+    void externalAutomationPluginUsesBrokerAndChangesOpenDocumentsTogether() throws Exception {
+        var jar = Path.of(System.getProperty("mardexas.test.external.automation.jar"));
+        var manifest = Files.readAllBytes(Path.of(System.getProperty("mardexas.test.external.automation.manifest")));
+        var metadata = PluginPackages.readManifest(manifest);
+        var keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var permissions = new java.util.HashSet<>(metadata.permissions());
+        permissions.add("settings");
+        var policy = new PluginPolicy(Map.of(metadata.publisher(), keys.getPublic()),
+                Set.of(metadata.id()), Set.of(), permissions);
+        var archive = temporary.resolve("automation.mpx");
+        Files.write(archive, PluginPackager.sign(manifest, Files.readAllBytes(jar), keys.getPrivate()));
+        var store = new PluginStore(temporary.resolve("automation-store"));
+        store.install(archive, policy);
+        var server = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"));
+        server.setSoTimeout(60000);
+        var bodies = new java.util.concurrent.LinkedBlockingQueue<String>();
+        var serverExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        var serverTask = java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                for (int step = 0; step < 6; step++) {
+                    serveAutomationResponse(server, bodies, step);
+                }
+            } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            catch (java.io.IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
+        }, serverExecutor);
+        String origin = "http://127.0.0.1:" + server.getLocalPort();
+        try {
+            try {
+                verifyExternalAutomation(metadata, store, policy, origin + "/completion", "mock",
+                        "Convert H2 to H1 in both open documents", 60, bodies);
+            } catch (AssertionError failure) {
+                if (serverTask.isCompletedExceptionally()) serverTask.get();
+                throw failure;
+            }
+            serverTask.get(5, TimeUnit.SECONDS);
+        } finally {
+            server.close();
+            serverTask.cancel(true);
+            serverExecutor.close();
+        }
+    }
+
+    private static void serveAutomationResponse(java.net.ServerSocket server,
+            java.util.concurrent.BlockingQueue<String> bodies, int step) throws java.io.IOException, InterruptedException {
+        try (var socket = server.accept()) {
+            socket.setSoTimeout(5000);
+            var input = new java.io.BufferedInputStream(socket.getInputStream());
+            var header = new ByteArrayOutputStream();
+            while (!header.toString(StandardCharsets.US_ASCII).endsWith("\r\n\r\n")) {
+                int next = input.read();
+                if (next < 0 || header.size() >= 8192) throw new java.io.IOException("Invalid HTTP header");
+                header.write(next);
+            }
+            int length = header.toString(StandardCharsets.US_ASCII).lines()
+                    .filter(line -> line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:"))
+                    .mapToInt(line -> Integer.parseInt(line.substring(line.indexOf(':') + 1).strip())).findFirst().orElseThrow();
+            String body = new String(input.readNBytes(length), StandardCharsets.UTF_8);
+            bodies.add(body);
+            System.out.println("Mock model request " + step);
+            var messages = com.google.gson.JsonParser.parseString(body).getAsJsonObject().getAsJsonArray("messages");
+            String action;
+            if (step == 0) {
+                assertTrue(com.google.gson.JsonParser.parseString(body).getAsJsonObject().has("response_format"));
+                byte[] data = "{\"error\":\"response_format unsupported\"}".getBytes(StandardCharsets.UTF_8);
+                sendModelResponse(socket, "400 Bad Request", data);
+                return;
+            } else if (step == 1) {
+                assertFalse(com.google.gson.JsonParser.parseString(body).getAsJsonObject().has("response_format"));
+                action = "{invalid JSON";
+            } else if (step == 2) {
+                assertTrue(body.contains("preceding reply was invalid JSON"));
+                action = """
+                        {"action":"apply","changes":[{"doc":"D1","heading":{"from":2,"to":1}},
+                        {"doc":"D2","heading":{"from":2,"to":1}}],"message":"Converted"}
+                        """;
+                Thread.sleep(2500); // exceeds the normal UI callback budget
+            } else if (step == 3) {
+                var context = com.google.gson.JsonParser.parseString(messages.get(1).getAsJsonObject()
+                        .get("content").getAsString()).getAsJsonObject();
+                var ranges = new com.google.gson.JsonArray();
+                for (var item : context.getAsJsonArray("openDocuments")) {
+                    var doc = item.getAsJsonObject();
+                    var range = new com.google.gson.JsonObject();
+                    range.add("doc", doc.get("doc"));
+                    range.addProperty("start", 0);
+                    range.add("end", doc.get("length"));
+                    ranges.add(range);
+                }
+                action = "{\"action\":\"read\",\"ranges\":" + ranges + "}";
+            } else if (step == 4) {
+                String tool = messages.get(messages.size() - 1).getAsJsonObject().get("content").getAsString();
+                var ranges = com.google.gson.JsonParser.parseString(tool.substring(tool.indexOf('{')))
+                        .getAsJsonObject().getAsJsonArray("ranges");
+                assertTrue(tool.contains("42 euros"));
+                var target = java.util.stream.StreamSupport.stream(ranges.spliterator(), false)
+                        .map(com.google.gson.JsonElement::getAsJsonObject)
+                        .filter(range -> range.get("text").getAsString().contains("15 euros")).findFirst().orElseThrow();
+                int offset = target.get("text").getAsString().indexOf("15 euros");
+                action = """
+                        {"action":"apply","changes":[{"doc":"%s","edits":[{"start":%d,"end":%d,"text":"42"}]}],"message":"Corrected"}
+                        """.formatted(target.get("doc").getAsString(), offset, offset + 2);
+            } else {
+                action = """
+                        {"action":"apply","changes":[{"doc":"D1","native":{"kind":"FORMAT","payload":{"spans":[{"start":0,"end":4,"italic":true}]}}}],"message":"Formatted"}
+                        """;
+            }
+            var chat = new com.google.gson.JsonObject(); chat.addProperty("content", action);
+            var choice = new com.google.gson.JsonObject(); choice.add("message", chat);
+            var choices = new com.google.gson.JsonArray(); choices.add(choice);
+            var reply = new com.google.gson.JsonObject(); reply.add("choices", choices);
+            byte[] data = reply.toString().getBytes(StandardCharsets.UTF_8);
+            sendModelResponse(socket, "200 OK", data);
+        }
+    }
+
+    private static void sendModelResponse(java.net.Socket socket, String status, byte[] data) throws java.io.IOException {
+        var response = new ByteArrayOutputStream();
+        response.write(("HTTP/1.1 " + status + "\r\nContent-Length: " + data.length
+                + "\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        response.write(data);
+        response.writeTo(socket.getOutputStream());
+        socket.getOutputStream().flush();
+        socket.shutdownOutput();
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "mardexas.test.real.endpoint", matches = ".+")
+    void externalAutomationPluginUsesRealModelForLocalAndSemanticEdits() throws Exception {
+        var jar = Path.of(System.getProperty("mardexas.test.external.automation.jar"));
+        var manifest = Files.readAllBytes(Path.of(System.getProperty("mardexas.test.external.automation.manifest")));
+        var metadata = PluginPackages.readManifest(manifest);
+        var keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var policy = new PluginPolicy(Map.of(metadata.publisher(), keys.getPublic()),
+                Set.of(metadata.id()), Set.of(), metadata.permissions());
+        var archive = temporary.resolve("real-automation.mpx");
+        Files.write(archive, PluginPackager.sign(manifest, Files.readAllBytes(jar), keys.getPrivate()));
+        var store = new PluginStore(temporary.resolve("real-automation-store"));
+        store.install(archive, policy);
+        verifyExternalAutomation(metadata, store, policy, System.getProperty("mardexas.test.real.endpoint"),
+                System.getProperty("mardexas.test.real.model"),
+                "Convert all H2 headings to H1 in both open documents. Use the local heading conversion directly, " +
+                        "action apply with heading from 2 to 1 for each document. No content or structure reads are required.",
+                360, null);
+    }
+
+    private void verifyExternalAutomation(PluginManifest metadata, PluginStore store, PluginPolicy policy,
+            String endpoint, String model, String instruction, int timeout, java.util.concurrent.BlockingQueue<String> bodies) throws Exception {
+        var uri = java.net.URI.create(endpoint);
+        String origin = uri.getScheme() + "://" + uri.getRawAuthority();
+        try (var registry = new PluginRegistry(store, policy.withExternalServices(Map.of(metadata.id(),
+                Set.of(new PluginServicePolicy.Endpoint(origin, uri.getRawPath())))),
+                SandboxLaunchers.fromInstallation(temporary.resolve("automation-runtime")),
+                event -> System.out.println("Automation sandbox: " + event.kind()), Duration.ofSeconds(10))) {
+            registry.configureHttpEndpoint(metadata.id(), endpoint, "", false, model);
+            var first = FxTestUtil.callAndWait(() -> new de.richmarkdown.ui.WorkspaceWindow(
+                    new de.richmarkdown.io.WorkspaceSession(temporary.resolve("automation-first.properties"))));
+            var second = FxTestUtil.callAndWait(() -> new de.richmarkdown.ui.WorkspaceWindow(
+                    new de.richmarkdown.io.WorkspaceSession(temporary.resolve("automation-second.properties"))));
+            var a = FxTestUtil.callAndWait(first::newDocument);
+            var b = FxTestUtil.callAndWait(second::newDocument);
+            var host = FxTestUtil.callAndWait(() -> EditorPlugins.forWindow(a, registry, policy.permissions()));
+            try {
+                FxTestUtil.runAndWait(() -> {
+                    host.setErrorHandler(failure -> System.out.println("Automation callback: " + failure.getClass().getSimpleName()));
+                    first.show(); second.show();
+                    a.getEditor().setMarkdown("## AlphaHeading\n\nConfidentialAlphaBody");
+                    b.getEditor().setMarkdown("## BetaHeading\n\nConfidentialBetaBody");
+                });
+                GuiTestSupport.pulses();
+                var handle = await(FxTestUtil.callAndWait(() -> host.enable(metadata.id())));
+                FxTestUtil.runAndWait(() -> fire(host, handle.contributions().commands().getFirst().title()));
+                until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-model") != null);
+                FxTestUtil.runAndWait(() -> {
+                    assertTrue(((javafx.scene.control.Label) host.getSidePanel().lookup("#plugin-ui-model")).getText().contains(model));
+                    @SuppressWarnings("unchecked")
+                    var scope = (javafx.scene.control.ComboBox<String>) host.getSidePanel().lookup("#plugin-ui-scope");
+                    scope.setValue("Alle geöffneten Dokumente");
+                    ((javafx.scene.control.TextArea) host.getSidePanel().lookup("#plugin-ui-input")).setText(instruction);
+                    ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-send")).fire();
+                });
+                awaitAssistantReview(host, handle, timeout);
+                assertTrue(FxTestUtil.callAndWait(() -> a.getEditor().getMarkdownSource().startsWith("## AlphaHeading")));
+                assertTrue(FxTestUtil.callAndWait(() -> b.getEditor().getMarkdownSource().startsWith("## BetaHeading")));
+                FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-approve")).fire());
+                String headingStatus = awaitAssistantResult(host, handle, timeout);
+                if (bodies != null) {
+                    String body = bodies.poll(20, TimeUnit.SECONDS);
+                    assertNotNull(body);
+                    assertEquals(model, com.google.gson.JsonParser.parseString(body).getAsJsonObject().get("model").getAsString());
+                    assertFalse(body.contains("ConfidentialAlphaBody"));
+                    assertFalse(body.contains("ConfidentialBetaBody"));
+                }
+                assertTrue(FxTestUtil.callAndWait(() -> a.getEditor().getMarkdownSource().startsWith("# AlphaHeading")), headingStatus);
+                assertTrue(FxTestUtil.callAndWait(() -> b.getEditor().getMarkdownSource().startsWith("# BetaHeading")), headingStatus);
+                assertTrue(headingStatus.contains("0 gelesene Textzeichen"), headingStatus);
+                if (bodies == null) System.out.println("Real model heading conversion: " + headingStatus);
+                assertFalse(handle.isStopped());
+                until(() -> !handle.isBusy());
+                FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-undo")).fire());
+                until(() -> !handle.isBusy() && a.getEditor().getMarkdownSource().startsWith("## AlphaHeading")
+                        && b.getEditor().getMarkdownSource().startsWith("## BetaHeading"));
+                {
+                    FxTestUtil.runAndWait(() -> {
+                        a.getEditor().setMarkdown("## AlphaHeading\n\nThe approved amount is 42 euros.");
+                        b.getEditor().setMarkdown("## BetaHeading\n\nThe approved amount is 15 euros.");
+                    });
+                    GuiTestSupport.pulses();
+                    FxTestUtil.runAndWait(() -> {
+                        ((javafx.scene.control.TextArea) host.getSidePanel().lookup("#plugin-ui-input")).setText(
+                                "Read the relevant text in both open documents. AlphaHeading is authoritative. "
+                                + "Find the conflicting approved amount in BetaHeading and correct only the wrong number "
+                                + "in that document using one precise edit. Preserve all other text and formatting.");
+                        ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-send")).fire();
+                    });
+                    awaitAssistantReview(host, handle, timeout);
+                    FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-approve")).fire());
+                    String analysisStatus = awaitAssistantResult(host, handle, timeout);
+                    if (bodies == null) System.out.println("Real model cross-document revision: " + analysisStatus);
+                    assertTrue(FxTestUtil.callAndWait(() -> b.getEditor().getMarkdownSource()).contains("The approved amount is 42 euros."), analysisStatus);
+                    assertTrue(FxTestUtil.callAndWait(() -> a.getEditor().getMarkdownSource()).contains("The approved amount is 42 euros."));
+                    assertTrue(FxTestUtil.callAndWait(() -> b.getEditor().getMarkdownSource()).startsWith("## BetaHeading"));
+                    until(() -> !handle.isBusy());
+                    FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-undo")).fire());
+                    until(() -> !handle.isBusy() && b.getEditor().getMarkdownSource().contains("The approved amount is 15 euros."));
+                    if (bodies != null) {
+                        FxTestUtil.runAndWait(() -> {
+                            ((javafx.scene.control.TextArea) host.getSidePanel().lookup("#plugin-ui-input")).setText("Italicize the first four characters of the first document.");
+                            ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-send")).fire();
+                        });
+                        awaitAssistantReview(host, handle, timeout);
+                        FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-approve")).fire());
+                        String formatStatus = awaitAssistantResult(host, handle, timeout);
+                        assertTrue(formatStatus.contains("0 gelesene Textzeichen"), formatStatus);
+                        assertTrue(FxTestUtil.callAndWait(() -> a.getEditor().getMarkdownSource().contains("*Alph*")
+                                || b.getEditor().getMarkdownSource().contains("*Beta*")), formatStatus);
+                        until(() -> !handle.isBusy());
+                        FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-undo")).fire());
+                        until(() -> !handle.isBusy() && a.getEditor().getMarkdownSource().startsWith("## AlphaHeading")
+                                && b.getEditor().getMarkdownSource().startsWith("## BetaHeading"));
+                        var initialSettings = await(handle.readSettings());
+                        assertTrue(initialSettings.values().values().stream().allMatch(String::isEmpty),
+                                "Conversation storage must be opt-in");
+                        FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-conversations")).fire());
+                        until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-saveChat") instanceof javafx.scene.control.Button button
+                                && !button.isDisabled());
+                        FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-saveChat")).fire());
+                        until(() -> !handle.isBusy());
+                        var savedSettings = await(handle.readSettings());
+                        assertTrue(savedSettings.revision() > initialSettings.revision());
+                        var encoded = new StringBuilder();
+                        for (int i = 0; i < savedSettings.values().size(); i++) encoded.append(savedSettings.values().get("data" + i));
+                        var decoded = new String(java.util.Base64.getDecoder().decode(encoded.toString()), StandardCharsets.UTF_8);
+                        assertTrue(decoded.contains("Italicize the first four characters"));
+
+                    }
+                }
+            } finally {
+                FxTestUtil.runAndWait(() -> { host.close(); first.dispose(); second.dispose(); first.hide(); second.hide(); });
             }
         }
     }
@@ -386,8 +806,28 @@ class PluginHostDemoTest {
         var menu = (Menu) host.getMenu().getItems().getFirst();
         menu.getItems().stream().filter(item -> item.getText().endsWith(" — " + label)).findFirst().orElseThrow().fire();
     }
+    private static void awaitAssistantReview(EditorPlugins host, PluginRegistry.Handle handle, int timeout) throws Exception {
+        until(() -> !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-confirm") != null, timeout);
+        FxTestUtil.runAndWait(() -> ((javafx.scene.control.Button) host.getSidePanel().lookup("#plugin-ui-confirm")).fire());
+        until(() -> handle.isStopped() || !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-approve") != null, timeout);
+        assertFalse(handle.isStopped());
+    }
+    private static String awaitAssistantResult(EditorPlugins host, PluginRegistry.Handle handle, int timeout) throws Exception {
+        until(() -> handle.isStopped() || !handle.isBusy() && host.getSidePanel().lookup("#plugin-ui-status") instanceof javafx.scene.control.Label label
+                && label.getText().contains("Modellaufrufe")
+                && host.getSidePanel().lookup("#plugin-ui-send") instanceof javafx.scene.control.Button, timeout);
+        assertFalse(handle.isStopped(), "Automation plugin stopped before returning a result");
+        return FxTestUtil.callAndWait(() -> {
+            var status = (javafx.scene.control.Label) host.getSidePanel().lookup("#plugin-ui-status");
+            assertFalse(status.getText().contains("Erneute Prüfung möglich"), status.getText());
+            return status.getText();
+        });
+    }
     private static void until(java.util.function.BooleanSupplier condition) throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
+        until(condition, 25);
+    }
+    private static void until(java.util.function.BooleanSupplier condition, int seconds) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
         while (System.nanoTime() < deadline) {
             if (FxTestUtil.callAndWait(condition::getAsBoolean)) return;
             Thread.sleep(25);

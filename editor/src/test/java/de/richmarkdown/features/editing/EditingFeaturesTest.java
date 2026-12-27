@@ -43,6 +43,20 @@ class EditingFeaturesTest {
             assertSame(source, ChapterModel.moveSibling(source, chapters.get(1).start(), -1));
         });
     }
+    @Test void chapterCountsSkipPreambleAndKeepUnicodeWordsAcrossNestedSections() {
+        var parser = new de.richmarkdown.markdown.MarkdownParser();
+        assertTrue(ChapterModel.chapters(parser.parseInto("Plain text without headings")).isEmpty());
+        var document = parser.parseInto("Preamble 123 😀\n\n# Alpha\n\n𐐀字 123\n\n"
+                + "## Child\n\nGrüße 😀 世界\n\n# End");
+        var chapters = ChapterModel.chapters(document);
+        assertEquals(3, chapters.size());
+        assertEquals(6, chapters.getFirst().words());
+        assertEquals(3, chapters.get(1).words());
+        assertEquals(1, chapters.getLast().words());
+        assertEquals(chapters.getLast().start(), chapters.getFirst().end());
+        assertEquals(chapters.getLast().start(), chapters.get(1).end());
+        assertEquals(document.getText().length(), chapters.getLast().end());
+    }
     @Test void structureFiltersAndMovesUndoably() {
         open("# Alpha\n\nbody\n\n## Child\n\n# Beta\n\ntail");
         String original = text();

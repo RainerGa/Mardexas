@@ -13,8 +13,8 @@ public final class PluginSettings {
     public static final long MAX_REVISION = 999999999999999999L;
     private PluginSettings() { }
 
-    /** Host-rendered control types; arbitrary widgets and executable validation are excluded. */
-    public enum Type { BOOLEAN, INTEGER, TEXT, CHOICE }
+    /** Host-rendered control types and plugin-managed DATA fields. */
+    public enum Type { BOOLEAN, INTEGER, TEXT, CHOICE, DATA }
 
     /** One declarative field. Only integer fields use minimum/maximum; only choice fields use choices. */
     public record Field(String key, String title, Type type, String defaultValue, Long minimum, Long maximum,
@@ -50,7 +50,7 @@ public final class PluginSettings {
                     if (number < minimum || number > maximum) throw new IllegalArgumentException("Integer outside bounds");
                 }
                 case CHOICE -> { if (!choices.contains(value)) throw new IllegalArgumentException("Unknown choice"); }
-                case TEXT -> { /* The common text bound applies. */ }
+                case TEXT, DATA -> { /* The common text bound applies. */ }
             }
         }
     }

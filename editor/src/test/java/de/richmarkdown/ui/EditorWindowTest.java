@@ -145,12 +145,13 @@ class EditorWindowTest {
                     .findFirst()
                     .orElseThrow()
                     .getItems().stream()
+                    .filter(item -> !(item instanceof javafx.scene.control.SeparatorMenuItem))
                     .map(item -> item.getText())
                     .toList();
         });
 
-        assertEquals(List.of("Hilfe anzeigen", "Über Mardexas", "Lizenzierung",
-                "Danke", "Sprache"), helpItems);
+        assertEquals(List.of("Hilfe anzeigen", "Sprache", "Lizenzierung",
+                "Danke", "Über Mardexas"), helpItems);
     }
 
     @Test
@@ -165,7 +166,7 @@ class EditorWindowTest {
                     .findFirst()
                     .orElseThrow();
             var languageMenu = (javafx.scene.control.Menu) helpMenu.getItems().stream()
-                    .filter(item -> item.getText().equals("Sprache"))
+                    .filter(item -> "Sprache".equals(item.getText()))
                     .findFirst()
                     .orElseThrow();
             return languageMenu.getItems().stream()
@@ -206,10 +207,9 @@ class EditorWindowTest {
                     .map(item -> item.getText())
                     .toList();
         });
-        // Datei-Reihenfolge wie in LibreOffice Writer: … Speichern unter…, Dateivergleich, Drucken…, Beenden
         assertEquals(List.of("Neu", "Neu aus Vorlage…", "Öffnen...", "Öffnen (schreibgeschützt)...",
                 "Zuletzt geöffnet", "Speichern", "Speichern unter...", I18n.text("menu.file.compareWith"),
-                "Drucken...", "Beenden", "Druckbereich und Gestaltung …"), labels);
+                "Druckbereich und Gestaltung …", "Drucken...", "Beenden"), labels);
     }
 
     @Test

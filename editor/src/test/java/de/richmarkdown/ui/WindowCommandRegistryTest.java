@@ -77,6 +77,36 @@ class WindowCommandRegistryTest {
         });
     }
 
+    @Test void pluginShortcutWorksInFieldAndConflictsAreIndependentOfRegistrationOrder() {
+        FxTestUtil.runAndWait(() -> {
+            var registry = window.getCommandRegistry();
+            var calls = new AtomicInteger();
+            var field = new javafx.scene.control.TextField();
+            window.getChrome().getChildren().add(field);
+            field.requestFocus();
+            var key = javafx.scene.input.KeyCode.DIGIT1;
+            var press = new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
+                    "", "", key, true, true, false, false);
+            var release = new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_RELEASED,
+                    "", "", key, true, true, false, false);
+            try (var first = registry.registerPluginCommand("plugin.test/one", new MenuItem("One"),
+                    calls::incrementAndGet, true, "Shortcut+Shift+1")) {
+                field.fireEvent(press);
+                field.fireEvent(press);
+                field.fireEvent(release);
+                assertEquals(1, calls.get());
+                try (var second = registry.registerPluginCommand("plugin.other/two", new MenuItem("Two"),
+                        calls::incrementAndGet, true, "Ctrl+Shift+1")) {
+                    assertNull(registry.get("plugin.test/one").shortcut());
+                    assertNull(registry.get("plugin.other/two").shortcut());
+                }
+                field.fireEvent(press);
+                field.fireEvent(release);
+                assertEquals(2, calls.get());
+            } catch (Exception failure) { throw new AssertionError(failure); }
+        });
+    }
+
     @Test void dynamicPluginCommandsRespectPaletteChoiceAndDisposeDispatch() {
         FxTestUtil.runAndWait(() -> {
             var registry = window.getCommandRegistry();

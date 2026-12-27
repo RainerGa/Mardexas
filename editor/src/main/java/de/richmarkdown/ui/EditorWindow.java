@@ -572,7 +572,7 @@ public class EditorWindow extends Stage {
                             skin.getViewModel());
             // Treffer nach der Markierung in den Sichtbereich scrollen
             // (reine Viewport-Aenderung, keine Selection-/Fokus-Eingriffe).
-            engine.setRevealHandler(editor::revealPosition);
+            engine.setRevealRangeHandler(editor::revealRangeIfNeeded);
             findReplaceDialog = new de.richmarkdown.ui.dialogs.FindReplaceDialog(
                     getDialogOwner(), engine, backwards -> confirmWrap(backwards));
             findReplaceDialog.setCriteriaHandler(this::rememberFindCriteria);
@@ -599,7 +599,7 @@ public class EditorWindow extends Stage {
         de.richmarkdown.findreplace.FindReplaceEngine engine =
                 new de.richmarkdown.findreplace.FindReplaceEngine(control,
                         skin.getViewModel());
-        engine.setRevealHandler(editor::revealPosition);
+        engine.setRevealRangeHandler(editor::revealRangeIfNeeded);
         de.richmarkdown.findreplace.FindReplaceEngine.SearchResult result;
         try {
             result = engine.findNext(lastFindText, lastFindOptions.copy());

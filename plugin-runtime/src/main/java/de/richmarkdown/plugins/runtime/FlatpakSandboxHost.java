@@ -24,7 +24,11 @@ final class FlatpakSandboxHost {
 
     static FlatpakSandboxHost current() throws IOException {
         Path info = ROOT.resolve(".flatpak-info");
-        if (!Files.exists(info)) return null;
+        try {
+            var attributes = Files.readAttributes(info, java.nio.file.attribute.BasicFileAttributes.class,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if (!attributes.isRegularFile()) throw new IOException("Invalid Flatpak metadata path");
+        } catch (java.nio.file.NoSuchFileException absent) { return null; }
         if (!Files.isExecutable(USR.resolve("bin/flatpak-spawn"))) throw new IOException("Flatpak host bridge missing");
         byte[] bytes;
         try (var input = Files.newInputStream(info)) { bytes = input.readNBytes(65537); }
@@ -64,6 +68,48 @@ final class FlatpakSandboxHost {
         if (path.startsWith(USR)) return runtime.resolve(USR.relativize(path)).toString();
         if (path.startsWith(home)) return path.toString();
         throw new IOException("Flatpak runner files must be in the deployment or persistent home");
+    }
+
+    /** Reads the actual host policy, including when a Flatpak filesystem mount is absent or stale. */
+    byte[] readSystemPolicy() throws IOException {
+        // Each existing component must be protected. Listing a readable parent distinguishes
+        // a genuinely absent child from errors, including access denial or a dangling symlink.
+        String script = """
+                check() {
+                    [ ! -L "$1" ] || exit 3
+                    mode=$(/usr/bin/stat -c '%u %a' -- "$1") || exit 3
+                    set -- $mode
+                    [ "$#" -eq 2 ] && [ "$1" = 0 ] && [ $((0$2 & 022)) -eq 0 ] || exit 3
+                }
+                check /
+                parent=/
+                for name in etc mardexas plugins policy.json; do
+                    [ -d "$parent" ] && [ -r "$parent" ] && [ -x "$parent" ] || exit 3
+                    child=$(/usr/bin/find "$parent" -mindepth 1 -maxdepth 1 -name "$name" -print -quit) || exit 3
+                    [ -n "$child" ] || exit 4
+                    check "$child"
+                    parent=$child
+                done
+                [ -f "$parent" ] || exit 3
+                /usr/bin/head -c 65537 -- "$parent" || exit 3
+                """;
+        var process = new ProcessBuilder(command(List.of("/bin/sh", "-c", script)))
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        var reader = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try { return process.getInputStream().readNBytes(65537); }
+            catch (IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
+        });
+        try {
+            if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) throw new IOException("Host plugin policy check timed out");
+            byte[] bytes = reader.get(1, java.util.concurrent.TimeUnit.SECONDS);
+            if (process.exitValue() == 4 && bytes.length == 0) return null;
+            if (process.exitValue() != 0 || bytes.length == 0 || bytes.length > 65536) throw new IOException("Host plugin policy unavailable");
+            return bytes;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt(); throw new IOException("Host plugin policy check interrupted", interrupted);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException failure) {
+            throw new IOException("Host plugin policy check failed", failure);
+        } finally { process.destroyForcibly(); reader.cancel(true); }
     }
 
     List<String> command(List<String> arguments) {

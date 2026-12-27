@@ -65,20 +65,35 @@ public final class WritingAssistActions {
         dialog.initOwner(owner);
         dialog.setTitle("Textbaustein-Kürzel");
         dialog.setHeaderText("Kürzel exakt eingeben, zum Beispiel ;adresse");
-        dialog.showAndWait().ifPresent(shortcut -> {
-            if (shortcut.isBlank()) return;
-            Task<List<MarkdownLibraryStore.Entry>> task = new Task<>() {
-                @Override protected List<MarkdownLibraryStore.Entry> call() throws Exception {
-                    return MarkdownLibraryStore.userLibrary(MarkdownLibraryStore.Kind.SNIPPET).list();
-                }
-            };
-            task.setOnSucceeded(event -> task.getValue().stream()
-                    .filter(entry -> entry.shortcut().equals(shortcut.strip())).findFirst()
-                    .ifPresentOrElse(entry -> TemplateFieldsDialog.resolve(owner, entry.content()).ifPresent(insert),
-                            () -> error(owner, "Für dieses Kürzel ist kein Textbaustein gespeichert.")));
-            task.setOnFailed(event -> error(owner, task.getException().getMessage()));
-            Thread.ofVirtual().name("snippet-lookup").start(task);
-        });
+        dialog.showAndWait().ifPresent(value -> insertShortcut(owner, value, insert));
+    }
+
+    /** Looks up a shortcut locally and retains the usual template-field dialog. */
+    public static void insertShortcut(Window owner, String shortcut, Consumer<String> insert) {
+        if (shortcut.isBlank()) return;
+        useEntry(owner, MarkdownLibraryStore.Kind.SNIPPET, shortcut.strip(), true, insert);
+    }
+
+    /** Looks up an exact library name without exposing library contents to a caller. */
+    public static void useNamedEntry(Window owner, MarkdownLibraryStore.Kind kind, String name, Consumer<String> target) {
+        useEntry(owner, kind, name.strip(), false, target);
+    }
+
+    private static void useEntry(Window owner, MarkdownLibraryStore.Kind kind, String key, boolean shortcut,
+                                 Consumer<String> target) {
+        Task<List<MarkdownLibraryStore.Entry>> task = new Task<>() {
+            @Override protected List<MarkdownLibraryStore.Entry> call() throws Exception {
+                return MarkdownLibraryStore.userLibrary(kind).list();
+            }
+        };
+        task.setOnSucceeded(event -> task.getValue().stream()
+                .filter(entry -> shortcut ? entry.shortcut().equals(key) : entry.name().equalsIgnoreCase(key)).findFirst()
+                .ifPresentOrElse(entry -> {
+                    try { TemplateFieldsDialog.resolve(owner, entry.content()).ifPresent(target); }
+                    catch (RuntimeException failure) { error(owner, failure.getMessage()); }
+                }, () -> error(owner, "Für diese Angabe ist kein Bibliothekseintrag gespeichert.")));
+        task.setOnFailed(event -> error(owner, task.getException().getMessage()));
+        Thread.ofVirtual().name("writing-library-lookup").start(task);
     }
 
     private static void dateTime(Window owner, Consumer<String> insert) {

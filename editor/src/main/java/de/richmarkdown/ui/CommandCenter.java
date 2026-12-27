@@ -104,7 +104,8 @@ public final class CommandCenter {
         KeyCombination key = shortcut.isBlank() ? null : KeyCombination.keyCombination(shortcut);
         validateShortcut(command, key);
         I18n.setPreference("shortcut." + command.id(), key == null ? "" : key.getName());
-        command.item().setAccelerator(key);
+        if (!command.id().startsWith("plugin.")) command.item().setAccelerator(key);
+        WindowCommandRegistry.updateShortcuts();
     }
     private void applyShortcut(Command command, KeyCombination key) {
         validateShortcut(command, key);
@@ -115,6 +116,19 @@ public final class CommandCenter {
         if (key == null) return;
         if (!(key instanceof KeyCodeCombination)) throw new IllegalArgumentException(
                 FeatureUi.text("Bitte eine gültige Tastenkombination eingeben.", "Enter a valid key combination."));
+        if (command.id().startsWith("plugin.") && !WindowCommandRegistry.validPluginKey(key))
+            throw new IllegalArgumentException(FeatureUi.text("Strg oder Cmd mit Buchstabe oder Ziffer verwenden.",
+                    "Use Ctrl or Cmd with a letter or digit."));
+        String owner = reservedOwner(key);
+        if (owner != null && !owner.equals(command.id())) {
+            throw new IllegalArgumentException(FeatureUi.text("Reserviert für ", "Reserved for ") + owner);
+        }
+        for (Command other : commands) if (!other.id().equals(command.id()) && effective(key).equals(effective(WindowCommandRegistry.shortcut(other.item())))) {
+            throw new IllegalArgumentException(FeatureUi.text("Kürzel bereits belegt: ", "Shortcut already assigned: ") + other.label());
+        }
+    }
+
+    static String reservedOwner(KeyCombination key) {
         java.util.Map<KeyCombination, String> reserved = java.util.Map.ofEntries(
                 java.util.Map.entry(KeyCombination.keyCombination("Shortcut+A"), "menu.selectAll"),
                 java.util.Map.entry(KeyCombination.keyCombination("Shortcut+C"), "menu.copy"),
@@ -129,16 +143,10 @@ public final class CommandCenter {
                 java.util.Map.entry(KeyCombination.keyCombination("Ctrl+Tab"), "tabs.next"),
                 java.util.Map.entry(KeyCombination.keyCombination("Ctrl+Shift+Tab"), "tabs.previous"),
                 java.util.Map.entry(KeyCombination.keyCombination("Shortcut+Shift+P"), "commands.search"));
-        String owner = reserved.entrySet().stream().filter(entry -> effective(entry.getKey()).equals(effective(key)))
+        return reserved.entrySet().stream().filter(entry -> effective(entry.getKey()).equals(effective(key)))
                 .map(java.util.Map.Entry::getValue).findFirst().orElse(null);
-        if (owner != null && !owner.equals(command.id())) {
-            throw new IllegalArgumentException(FeatureUi.text("Dieses Kürzel ist reserviert.", "This shortcut is reserved."));
-        }
-        for (Command other : commands) if (!other.id().equals(command.id()) && effective(key).equals(effective(other.item().getAccelerator()))) {
-            throw new IllegalArgumentException(FeatureUi.text("Kürzel bereits belegt: ", "Shortcut already assigned: ") + other.label());
-        }
     }
-    private static KeyCombination effective(KeyCombination key) {
+    static KeyCombination effective(KeyCombination key) {
         if (key == null) return null;
         return KeyCombination.keyCombination(key.getName().replace("Shortcut", 
                 System.getProperty("os.name", "").startsWith("Mac") ? "Meta" : "Ctrl"));
@@ -195,7 +203,7 @@ public final class CommandCenter {
     }
     private static String explanation(Command command) {
         String result = java.util.Objects.toString(command.item().getProperties().get("command.description"), command.label());
-        var shortcut = command.item().getAccelerator();
+        var shortcut = WindowCommandRegistry.shortcut(command.item());
         if (shortcut != null) result += " (" + shortcut.getDisplayText() + ")";
         boolean toggle = command.item() instanceof CheckMenuItem || command.item() instanceof RadioMenuItem;
         boolean selected = command.item() instanceof CheckMenuItem check && check.isSelected()
@@ -234,7 +242,9 @@ public final class CommandCenter {
                 super.updateItem(command, empty);
                 setGraphic(empty || command == null || !CommandIcons.supports(command.id()) ? null : CommandIcons.create(command.id(), 16));
                 setText(empty || command == null ? null : command.label()
-                        + (command.item().getAccelerator() == null ? "" : " [" + command.item().getAccelerator().getDisplayText() + "]"));
+                        + (WindowCommandRegistry.conflict(command.item()).isEmpty() ? ""
+                                : FeatureUi.text(" – Konflikt mit ", " – Conflict with ") + WindowCommandRegistry.conflict(command.item()))
+                        + (WindowCommandRegistry.shortcut(command.item()) == null ? "" : " [" + WindowCommandRegistry.shortcut(command.item()).getDisplayText() + "]"));
             }
         });
         list.getItems().setAll(commands);
@@ -242,7 +252,7 @@ public final class CommandCenter {
         TextField shortcut = new TextField(); shortcut.setPromptText("Shortcut+Shift+K");
         CheckBox favorite = new CheckBox(FeatureUi.text("In Symbolleiste anzeigen", "Show in toolbar"));
         list.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, value) -> {
-            shortcut.setText(value == null || value.item().getAccelerator() == null ? "" : value.item().getAccelerator().getName());
+            shortcut.setText(value == null || WindowCommandRegistry.shortcut(value.item()) == null ? "" : WindowCommandRegistry.shortcut(value.item()).getName());
             favorite.setSelected(value != null && isPinned(value));
         });
         favorite.setOnAction(event -> {
@@ -256,6 +266,20 @@ public final class CommandCenter {
                     if (command != null) try { assignShortcut(command, shortcut.getText()); list.refresh(); }
                     catch (RuntimeException failure) { FeatureUi.error(window.getDialogOwner(), failure); }
                 });
+        Button reset = FeatureUi.button(FeatureUi.text("Plugin-Standard", "Plugin default"),
+                FeatureUi.text("Persönliche Belegung zurücksetzen", "Restore default binding"), () -> {
+                    var selected = list.getSelectionModel().getSelectedItem();
+                    if (selected == null || !selected.id().startsWith("plugin.")) return;
+                    I18n.setPreference("shortcut." + selected.id(), "@default");
+                    WindowCommandRegistry.updateShortcuts();
+                    var key = WindowCommandRegistry.shortcut(selected.item());
+                    shortcut.setText(key == null ? "" : key.getName());
+                    list.refresh();
+                });
+        reset.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(() -> {
+            var selected = list.getSelectionModel().getSelectedItem();
+            return selected == null || !selected.id().startsWith("plugin.");
+        }, list.getSelectionModel().selectedItemProperty()));
         Button execute = FeatureUi.button(FeatureUi.text("Ausführen", "Run"), FeatureUi.text("Ausgewählten Befehl ausführen", "Run selected command"), () -> {
             Command command = list.getSelectionModel().getSelectedItem();
             if (command != null) {
@@ -264,7 +288,7 @@ public final class CommandCenter {
             }
         });
         list.setOnMouseClicked(event -> { if (event.getClickCount() == 2) execute.fire(); });
-        dialog.getDialogPane().setContent(new VBox(8, filter, list, shortcut, assign, favorite, execute));
+        dialog.getDialogPane().setContent(new VBox(8, filter, list, shortcut, assign, reset, favorite, execute));
         dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
         dialog.getDialogPane().setPrefSize(650, 600); dialog.setResizable(true); dialog.show();
         filter.requestFocus();

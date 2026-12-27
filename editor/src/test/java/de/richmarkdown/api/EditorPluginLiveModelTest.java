@@ -80,6 +80,40 @@ class EditorPluginLiveModelTest {
         var revoked = session.showDialog(new DialogSpec(session.documentId(), "second", "Plugin form", root, "OK", "Cancel", 5000));
         GuiTestSupport.pulses(); FxTestUtil.runAndWait(session::close); assertFalse(done(revoked).confirmed());
     }
+    @Test void dialogFocusesSelectedTextAndUsesCancelForDestructiveConfirmation() throws Exception {
+        var input = UiNode.leaf("name", UiNode.Kind.TEXT_FIELD, "Name", "Existing name");
+        var pending = session.showDialog(new DialogSpec(session.documentId(), "edit", "Edit", input, "Save", "Cancel", 5000));
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            var pane = pluginDialog();
+            var field = (javafx.scene.control.TextField) pane.getContent();
+            assertSame(field, pane.getScene().getFocusOwner());
+            assertEquals("Existing name", field.getSelectedText());
+            field.replaceSelection("New name");
+            ((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().getFirst())).fire();
+        });
+        assertEquals(Map.of("name", "New name"), done(pending).values());
+        var question = UiNode.leaf("question", UiNode.Kind.LABEL, "Delete?", "");
+        var confirmation = session.showDialog(new DialogSpec(session.documentId(), "delete", "Delete", question, "Delete", "Cancel", 5000));
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            var pane = pluginDialog();
+            var accept = (javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().getFirst());
+            var cancel = (javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().getLast());
+            assertFalse(accept.isDefaultButton());
+            assertTrue(cancel.isDefaultButton());
+            assertSame(cancel, pane.getScene().getFocusOwner());
+            cancel.fire();
+        });
+        assertFalse(done(confirmation).confirmed());
+    }
+
+    private javafx.scene.control.DialogPane pluginDialog() {
+        return javafx.stage.Window.getWindows().stream().filter(w -> w != stage && w.isShowing())
+                .map(w -> w.getScene().getRoot()).filter(javafx.scene.control.DialogPane.class::isInstance)
+                .map(javafx.scene.control.DialogPane.class::cast).findFirst().orElseThrow();
+    }
+
     @Test void deltaEventsPreserveUtf16ChangesAcrossReplacementAndTerminalDelivery() throws Exception {
         var events = new ArrayList<DocumentEventV2>();
         var observer = FxTestUtil.callAndWait(() -> new EditorPluginEventsV2(editor, session, events::add));

@@ -868,6 +868,9 @@ public final class PluginManager implements AutoCloseable {
         if (current != null && current.managed() && !current.allowsInstallation()) {
             message += " " + I18n.text("plugins.trust.installBlocked");
         }
+        if (current != null && current.allowsInstallation() && !current.allowsGitHub()) {
+            message += " " + I18n.text("plugins.github.blocked");
+        }
         trustMode.setText(message);
     }
 

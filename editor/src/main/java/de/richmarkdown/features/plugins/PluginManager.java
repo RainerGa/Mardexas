@@ -520,7 +520,7 @@ public final class PluginManager implements AutoCloseable {
                 registry.installApproved(archive, manifest.id(), inspection.publisherKey(), selection.get(), online)
                         .thenAccept(installed -> PluginActivationPreferences.forget(installed.id()))
                         .whenComplete((value, failure) -> finishInstallation(failure));
-            } catch (IOException | GeneralSecurityException | RuntimeException failure) { finishInstallation(failure); }
+            } catch (RuntimeException failure) { finishInstallation(failure); }
         });
     }
 

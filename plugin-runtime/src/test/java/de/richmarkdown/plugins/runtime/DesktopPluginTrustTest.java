@@ -36,6 +36,25 @@ import static org.junit.jupiter.api.Assertions.*;
 class DesktopPluginTrustTest {
     @TempDir Path temporary;
 
+    @Test void githubBlockPreservesLocalInstallationAndApproval() throws Exception {
+        var fixture = new TestPackages(Set.of("document.read", "views", "settings"));
+        var archive = fixture.archive(metadata("test.plugin", "document.read", "views", "settings"));
+        var source = new java.util.concurrent.atomic.AtomicReference<PluginPolicyFiles.DesktopPolicy>();
+        var trust = new DesktopPluginTrust(temporary.resolve("profile"), source::get);
+        var store = new PluginStore(temporary.resolve("packages"));
+        try (var registry = new PluginRegistry(store, trust, _ -> { throw new AssertionError(); },
+                _ -> { }, Duration.ofSeconds(2))) {
+            source.set(PluginPolicyFiles.parseDesktop("{"allowGitHub":false}".getBytes(StandardCharsets.UTF_8)));
+            assertThrows(SecurityException.class, () -> new GitHubCatalog(registry).list());
+            assertThrows(ExecutionException.class, () -> registry.installApproved(archive, "test.plugin",
+                    fixture.key.getPublic(), Set.of(), true).toCompletableFuture().get(4, TimeUnit.SECONDS));
+            assertTrue(trust.load().grantedIds().isEmpty());
+            registry.installApproved(archive, "test.plugin", fixture.key.getPublic(), Set.of(), false)
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertEquals("test.plugin", store.load("test.plugin", trust.load()).manifest().id());
+        }
+    }
+
     @Test void persistsIndependentPublisherAndPermissionGrantsPerPlugin() throws Exception {
         var first = new TestPackages(Set.of("document.read", "views", "settings"));
         var second = new TestPackages(Set.of("document.edit"));

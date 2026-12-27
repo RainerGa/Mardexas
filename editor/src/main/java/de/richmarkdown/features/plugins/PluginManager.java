@@ -79,7 +79,7 @@ public final class PluginManager implements AutoCloseable {
     private volatile PluginRegistry registry;
     private java.util.Map<String, java.util.Set<String>> optionalPermissions = java.util.Map.of();
     private volatile DesktopPluginTrust.Snapshot snapshot;
-    private DesktopPluginTrust trust;
+    private volatile DesktopPluginTrust trust;
     private PluginStore store;
     private EditorPlugins plugins;
     private volatile boolean closed;

@@ -89,13 +89,13 @@ class WindowCommandRegistryTest {
                     "", "", key, true, true, false, false);
             var release = new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_RELEASED,
                     "", "", key, true, true, false, false);
-            try (var first = registry.registerPluginCommand("plugin.test/one", new MenuItem("One"),
+            try (var _ = registry.registerPluginCommand("plugin.test/one", new MenuItem("One"),
                     calls::incrementAndGet, true, "Shortcut+Shift+1")) {
                 field.fireEvent(press);
                 field.fireEvent(press);
                 field.fireEvent(release);
                 assertEquals(1, calls.get());
-                try (var second = registry.registerPluginCommand("plugin.other/two", new MenuItem("Two"),
+                try (var _ = registry.registerPluginCommand("plugin.other/two", new MenuItem("Two"),
                         calls::incrementAndGet, true, "Ctrl+Shift+1")) {
                     assertNull(registry.get("plugin.test/one").shortcut());
                     assertNull(registry.get("plugin.other/two").shortcut());

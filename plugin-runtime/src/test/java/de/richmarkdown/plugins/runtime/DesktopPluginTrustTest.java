@@ -44,7 +44,7 @@ class DesktopPluginTrustTest {
         var store = new PluginStore(temporary.resolve("packages"));
         try (var registry = new PluginRegistry(store, trust, _ -> { throw new AssertionError(); },
                 _ -> { }, Duration.ofSeconds(2))) {
-            source.set(PluginPolicyFiles.parseDesktop("{"allowGitHub":false}".getBytes(StandardCharsets.UTF_8)));
+            source.set(PluginPolicyFiles.parseDesktop("{\"allowGitHub\":false}".getBytes(StandardCharsets.UTF_8)));
             assertThrows(SecurityException.class, () -> new GitHubCatalog(registry).list());
             assertThrows(ExecutionException.class, () -> registry.installApproved(archive, "test.plugin",
                     fixture.key.getPublic(), Set.of(), true).toCompletableFuture().get(4, TimeUnit.SECONDS));

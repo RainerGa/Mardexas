@@ -83,6 +83,7 @@ jobs:
       - name: Linux checkout script tests
         if: runner.os == 'Linux'
         run: |
+          python3 -m pip install --only-binary=:all: psutil==7.1.0
           bash -n scripts/checkout-linux.sh
           python3 -B -m unittest discover -s scripts -p 'test_*.py'
 

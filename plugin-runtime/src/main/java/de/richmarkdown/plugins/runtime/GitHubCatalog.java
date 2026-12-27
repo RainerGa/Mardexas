@@ -97,18 +97,13 @@ public final class GitHubCatalog {
                 if (!"https".equals(uri.getScheme()) || !HOSTS.contains(uri.getHost()) || uri.getUserInfo() != null
                         || uri.getPort() != -1) throw new IOException("Unexpected redirect");
                 var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30)).build();
-                var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-                try (var body = response.body()) {
-                    if (response.statusCode() == 200) {
-                        byte[] bytes = body.readNBytes(limit + 1);
-                        if (bytes.length > limit) throw new IOException("Oversized download");
-                        return bytes;
-                    }
-                    if (!Set.of(301, 302, 303, 307, 308).contains(response.statusCode())) {
-                        throw new IOException("GitHub HTTP " + response.statusCode());
-                    }
-                    uri = uri.resolve(response.headers().firstValue("location").orElseThrow());
+                var handler = HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofByteArray(), limit);
+                var response = client.send(request, handler);
+                if (response.statusCode() == 200) return response.body();
+                if (!Set.of(301, 302, 303, 307, 308).contains(response.statusCode())) {
+                    throw new IOException("GitHub HTTP " + response.statusCode());
                 }
+                uri = uri.resolve(response.headers().firstValue("location").orElseThrow());
             }
         }
         throw new IOException("Too many redirects");

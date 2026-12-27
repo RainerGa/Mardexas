@@ -406,6 +406,7 @@ public final class PluginManager implements AutoCloseable {
         picker.setTitle(I18n.text("plugins.github"));
         picker.setHeaderText(I18n.text("plugins.github.choose"));
         picker.setContentText("GitHub");
+        picker.getDialogPane().getButtonTypes().setAll(DialogButtons.OK, DialogButtons.CANCEL);
         var selected = picker.showAndWait().map(choices::get);
         if (selected.isEmpty() || closed) {
             setBusy(false);
@@ -418,8 +419,11 @@ public final class PluginManager implements AutoCloseable {
         confirm.initOwner(dialog.getDialogPane().getScene().getWindow());
         confirm.setHeaderText(entry.name() + " " + entry.version() + " · mardexas");
         confirm.setContentText(entry.description() + "\n\n" + entry.permissions() + "\nAPI 2 / " + entry.revision());
-        var action = new javafx.scene.control.ButtonType(I18n.text(current == null ? "plugins.install" : "plugins.github.update"));
-        confirm.getButtonTypes().setAll(action, javafx.scene.control.ButtonType.CANCEL);
+        var action = new ButtonType(I18n.text(current == null ? "plugins.install" : "plugins.github.update"));
+        confirm.getButtonTypes().setAll(DialogButtons.CANCEL, action);
+        var cancel = (Button) confirm.getDialogPane().lookupButton(DialogButtons.CANCEL);
+        cancel.setDefaultButton(true);
+        confirm.setOnShown(event -> cancel.requestFocus());
         confirm.getDialogPane().lookupButton(action).setDisable(!available);
         if (!available) confirm.setContentText(confirm.getContentText() + "\n" + I18n.text("plugins.github.unavailable"));
         if (confirm.showAndWait().orElse(null) != action || closed) {
@@ -439,8 +443,13 @@ public final class PluginManager implements AutoCloseable {
 
     private static boolean newer(String version, String installed) {
         if (!installed.matches("[0-9]+[.][0-9]+[.][0-9]+")) return false;
-        return Runtime.Version.parse(version.replaceFirst("([.]0)+$", ""))
-                .compareTo(Runtime.Version.parse(installed.replaceFirst("([.]0)+$", ""))) > 0;
+        var latest = version.split("[.]");
+        var previous = installed.split("[.]");
+        for (int index = 0; index < latest.length; index++) {
+            int order = new java.math.BigInteger(latest[index]).compareTo(new java.math.BigInteger(previous[index]));
+            if (order != 0) return order > 0;
+        }
+        return false;
     }
 
     private void installOnline(byte[] archive, String id) {

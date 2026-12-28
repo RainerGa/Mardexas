@@ -427,7 +427,7 @@ public class MarkdownParser {
                 i++;
             } else if (LIST_ITEM.matcher(line).matches()) {
                 i = collectListItems(lines, i, blocks);
-            } else if (i + 1 < lines.size() && line.contains("|")
+            } else if (i + 1 < lines.size() && hasTablePipe(line)
                     && isTableSeparatorLine(lines.get(i + 1))) {
                 i = collectTable(lines, i, blocks);
             } else if (IMAGE_LINE.matcher(line).matches()) {
@@ -534,7 +534,7 @@ public class MarkdownParser {
         List<String[]> rows = new ArrayList<>();
         rows.add(splitTableRow(lines.get(start)));
         int i = start + 2; // Kopfzeile + Trennzeile überspringen
-        while (i < lines.size() && lines.get(i).contains("|") && !lines.get(i).isBlank()) {
+        while (i < lines.size() && hasTablePipe(lines.get(i))) {
             rows.add(splitTableRow(lines.get(i)));
             i++;
         }
@@ -543,7 +543,8 @@ public class MarkdownParser {
         for (String[] row : rows) {
             for (int c = 0; c < columnCount; c++) {
                 String cell = c < row.length ? row[c] : "";
-                cells.add(parseInlines(cell));
+                // U+200B is reserved for the editor's structural cell boundaries.
+                cells.add(parseInlines(cell.replace(TABLE_SEPARATOR, ""), true));
             }
         }
         String[] separators = splitTableRow(lines.get(start + 1));
@@ -556,20 +557,23 @@ public class MarkdownParser {
         return i;
     }
 
-    /** Teilt eine Tabellenzeile in Zellen; führende/trailing Pipe wird entfernt. */
+    private static boolean hasTablePipe(String line) {
+        return findUnescaped(line, "|", 0, line.length()) >= 0;
+    }
+
+    /** Nur unmaskierte Pipes trennen Zellen. Äußere Begrenzungen sind optional. */
     private String[] splitTableRow(String line) {
         String trimmed = line.trim();
-        if (trimmed.startsWith("|")) {
-            trimmed = trimmed.substring(1);
-        }
-        if (trimmed.endsWith("|")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        String[] parts = trimmed.split("\\|", -1);
-        for (int i = 0; i < parts.length; i++) {
-            parts[i] = parts[i].trim();
-        }
-        return parts;
+        List<String> cells = new ArrayList<>();
+        int start = trimmed.startsWith("|") ? 1 : 0;
+        do {
+            int separator = findUnescaped(trimmed, "|", start, trimmed.length());
+            int end = separator < 0 ? trimmed.length() : separator;
+            // Table escaping applies before inline parsing, including inside code spans.
+            cells.add(trimmed.substring(start, end).trim().replace("\\|", "|"));
+            start = end + 1;
+        } while (start < trimmed.length());
+        return cells.toArray(String[]::new);
     }
 
     private Block parseImageLine(String line) {
@@ -812,13 +816,31 @@ public class MarkdownParser {
     // ---------- Inline-Parsing ----------
 
     private List<Inline> parseInlines(String text) {
-        List<Inline> inlines = scan(text, Format.PLAIN);
-        return Inline.mergeAdjacent(inlines);
+        return parseInlines(text, false);
+    }
+
+    private List<Inline> parseInlines(String text, boolean tableCell) {
+        return Inline.mergeAdjacent(scan(text, Format.PLAIN, tableCell));
     }
 
     private record ScanFrame(String text, Format format, int offset, int end) { }
 
-    private List<Inline> scan(String source, Format initial) {
+    // Code and link targets bypass normal inline escaping. After the table
+    // splitter consumes the pipe escape, each pair before a pipe is one slash.
+    private static String rawCellText(String value) {
+        if (!value.contains("\\|")) return value;
+        StringBuilder text = new StringBuilder(value.length());
+        int copied = 0;
+        for (int pipe = value.indexOf('|'); pipe >= 0; pipe = value.indexOf('|', pipe + 1)) {
+            int start = pipe;
+            while (start > 0 && value.charAt(start - 1) == '\\') start--;
+            text.append(value, copied, pipe - (pipe - start) / 2);
+            copied = pipe;
+        }
+        return text.append(value, copied, value.length()).toString();
+    }
+
+    private List<Inline> scan(String source, Format initial, boolean tableCell) {
         List<Inline> result = new ArrayList<>();
         java.util.ArrayDeque<ScanFrame> frames = new java.util.ArrayDeque<>();
         frames.push(new ScanFrame(source, initial, 0, source.length()));
@@ -865,7 +887,7 @@ public class MarkdownParser {
                         String code = text.substring(runEnd, close).replace('\n', ' ');
                         if (code.startsWith(" ") && code.endsWith(" ") && !code.isBlank()) code = code.substring(1, code.length() - 1);
                         flush(plain, result, base);
-                        result.add(Inline.builder(code).code(true).build());
+                        result.add(Inline.builder(tableCell ? rawCellText(code) : code).code(true).build());
                         i = close + length;
                         continue;
                     }
@@ -882,7 +904,8 @@ public class MarkdownParser {
                             flush(plain, result, base);
                             String inner = decodeHtmlEntities(text.substring(anchor.end(), close));
                             frames.push(new ScanFrame(text, base, close + 4, limit));
-                            frames.push(new ScanFrame(inner, base.withUrl(decodeHtmlEntities(href)), 0, inner.length()));
+                            String url = decodeHtmlEntities(tableCell ? rawCellText(href) : href);
+                            frames.push(new ScanFrame(inner, base.withUrl(url), 0, inner.length()));
                             i = limit;
                             break;
                         }
@@ -900,6 +923,7 @@ public class MarkdownParser {
                             String url = text.substring(closeBracket + 2, closeParen);
                             flush(plain, result, base);
                             frames.push(new ScanFrame(text, base, closeParen + 1, limit));
+                            if (tableCell) url = rawCellText(url);
                             frames.push(new ScanFrame(text, base.withUrl(url), i + 1, closeBracket));
                             i = limit;
                             break;
@@ -944,6 +968,7 @@ public class MarkdownParser {
                         if (!url.isEmpty() && !containsAny(url, WHITESPACE_DELIMS)
                                 && (url.startsWith("http://") || url.startsWith("https://"))) {
                             flush(plain, result, base);
+                            if (tableCell) url = rawCellText(url);
                             result.add(Inline.builder(url).url(url).build());
                             i = close + 1;
                             continue;
@@ -956,6 +981,7 @@ public class MarkdownParser {
                 if (urlLen > 0) {
                     flush(plain, result, base);
                     String urlText = text.substring(i, i + urlLen);
+                    if (tableCell) urlText = rawCellText(urlText);
                     result.add(Inline.builder(urlText).url(urlText).build());
                     i += urlLen;
                     continue;
@@ -1168,6 +1194,9 @@ public class MarkdownParser {
                 inlines.addAll(table.getCell(row, column));
             }
         }
+        // A final empty 1x1 table has neither a separator nor a paragraph terminator.
+        // Its zero-length run carries the table decoration through document creation.
+        if (inlines.isEmpty()) inlines.add(Inline.text(""));
         javafx.scene.text.TextAlignment[][] alignments = new javafx.scene.text.TextAlignment[table.getRows()][table.getColumns()];
         for (int r = 0; r < table.getRows(); r++) for (int c = 0; c < table.getColumns(); c++) alignments[r][c] = table.getColumnAlignment(c);
         ParagraphDecoration pd = ParagraphDecoration.builder().presets()

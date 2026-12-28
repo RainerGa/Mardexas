@@ -73,7 +73,7 @@ The additional writing tools and their Markdown compatibility rules are document
 - **Classic menus or Ribbon:** Switch immediately under View → User interface. Both presentations share commands, shortcuts, favorites and scalable icons. The preference is stored outside Markdown files. [Usage and implementation (German)](editor/RIBBON_IMPLEMENTATION.md).
 
 - **✨ Visual Formatting:** Apply headings (H1–H6), bold, italic, underline, strikethrough, blockquotes, lists, links, images, and horizontal rules using standard hotkeys or the intuitive toolbar.
-- **📊 Interactive Table Editor:** Create and edit GitHub-Flavored Markdown tables with column alignment, keyboard navigation across cells, and visual row/column management.
+- **📊 Interactive Table Editor:** Create and edit GitHub-Flavored Markdown tables with column alignment, keyboard navigation across cells, and visual row/column management. Tab and Shift+Tab select the next and previous cell contents. Tab in the last cell adds a row. Literal pipes in cells are escaped automatically when saving Markdown.
 - **🔍 Advanced Find & Replace:** Find text and table cell content with case matching, whole-word filtering, occurrences highlighting, and instant replacement.
 - **📈 Document Statistics:** Live word count, character count, estimated reading time, and paragraph style indicator in the status bar.
 - **🧭 Structure & Navigation:** Browse headings in the collapsible document outline panel and navigate backward/forward through your editing history.

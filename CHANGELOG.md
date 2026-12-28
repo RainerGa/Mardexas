@@ -6,6 +6,20 @@ in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased / Noch nicht veröffentlicht
+
+### Table editing
+
+- Tab and Shift+Tab select the next and previous cell contents, including at the end of a document. Tab in the last cell adds one row. Undo restores the previous selection.
+- Arrow keys follow wrapped text within a cell. Selecting and deleting text preserves cell boundaries. Row and column edits retain the formatting of the other cells.
+- Empty tables with a single cell survive saving and reopening. A literal pipe in a cell, such as `A|B`, is saved as `A\|B` in Markdown. Pipes in inline code and link destinations also stay in the same cell.
+
+### Tabellenbearbeitung
+
+- Tab und Umschalt+Tab markieren auch am Dokumentende den Inhalt der nächsten beziehungsweise vorherigen Zelle. In der letzten Zelle fügt Tab eine Zeile an. Rückgängig stellt die vorherige Auswahl wieder her.
+- Die Pfeiltasten folgen den Textumbrüchen innerhalb einer Zelle. Beim Markieren und Löschen von Text bleiben Zellgrenzen erhalten. Änderungen an Zeilen und Spalten bewahren die Formatierung der übrigen Zellen.
+- Leere Tabellen mit einer einzigen Zelle bleiben beim Speichern und erneuten Öffnen erhalten. Mardexas speichert einen senkrechten Strich im Zelltext, etwa in `A|B`, als `A\|B` in Markdown. Auch in Inline-Code und Linkzielen bleiben senkrechte Striche in derselben Zelle.
+
 ## [1.3.1] - 2026-12-13
 
 - Update RichTextArea to 3.8-RG to reduce edit allocations in large documents and open the page view progressively.

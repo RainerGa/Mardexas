@@ -558,6 +558,7 @@ public class MarkdownWriter {
 
     /** Rendert eine GFM-Tabelle: Kopfzeile, Trennzeile, Datenzeilen. */
     private void renderTable(TableBlock table, StringBuilder sb) {
+        StringBuilder cell = new StringBuilder();
         for (int row = 0; row < table.getRows(); row++) {
             if (row > 0) {
                 sb.append('\n');
@@ -567,7 +568,10 @@ public class MarkdownWriter {
                 if (column > 0) {
                     sb.append(" | ");
                 }
-                renderInlines(table.getCell(row, column), sb, false);
+                cell.setLength(0);
+                renderInlines(table.getCell(row, column), cell, false, true);
+                // Escape only cell content, including code spans and links.
+                sb.append(cell.toString().replace("|", "\\|"));
             }
             sb.append(" |");
             if (row == 0) {
@@ -661,6 +665,15 @@ public class MarkdownWriter {
      * round-trippen ({@code **a *b* c**} statt {@code **a ****b**** c**}).
      */
     private void renderInlines(List<Inline> inlines, StringBuilder sb, boolean lineStart) {
+        renderInlines(inlines, sb, lineStart, false);
+    }
+
+    // Only double runs directly before a pipe. Backslashes elsewhere in code
+    // and link destinations are literal, both inside and outside tables.
+    private static final java.util.regex.Pattern BEFORE_PIPE =
+            java.util.regex.Pattern.compile("(?<!\\\\)\\\\++(?=\\|)");
+
+    private void renderInlines(List<Inline> inlines, StringBuilder sb, boolean lineStart, boolean tableCell) {
         MarkerState state = new MarkerState();
         boolean first = true;
 
@@ -683,7 +696,7 @@ public class MarkdownWriter {
                         || text.startsWith(" ") && text.endsWith(" ") && !text.isBlank();
                 sb.append(delimiter);
                 if (pad) sb.append(' ');
-                sb.append(text);
+                sb.append(tableCell ? BEFORE_PIPE.matcher(text).replaceAll("$0$0") : text);
                 if (pad) sb.append(' ');
                 sb.append(delimiter);
                 continue;
@@ -697,7 +710,8 @@ public class MarkdownWriter {
                 continue;
             }
             if (inline.getUrl() != null && placeholder == null) {
-                renderLink(inline, text, sb, state);
+                String target = tableCell ? BEFORE_PIPE.matcher(inline.getUrl()).replaceAll("$0$0") : inline.getUrl();
+                renderLink(inline, text, target, sb, state);
             } else if (placeholder != null) {
                 Inline plainText = Inline.builder(inline.getText())
                         .bold(inline.isBold())
@@ -715,16 +729,16 @@ public class MarkdownWriter {
         state.closeAll(sb);
     }
 
-    private void renderLink(Inline inline, String text, StringBuilder sb, MarkerState state) {
+    private void renderLink(Inline inline, String text, String target, StringBuilder sb, MarkerState state) {
         if (inline.getText().equals(inline.getUrl())) {
-            sb.append('<').append(inline.getUrl()).append('>');
+            sb.append('<').append(target).append('>');
             return;
         }
         MarkerState saved = state.copy();
         sb.append('[');
         state.adjust(sb, inline, text);
         state.closeTo(sb, saved);
-        sb.append("](").append(inline.getUrl()).append(")");
+        sb.append("](").append(target).append(")");
         state.restore(saved);
     }
 

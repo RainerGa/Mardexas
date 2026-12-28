@@ -357,6 +357,67 @@ class MarkdownTableImageTest {
     }
 
     @Test
+    void escapedPipesAreLiteralInFormattedAndCodeCells() {
+        String markdown = "| **A\\|B** | `x\\|y` |\n| --- | ---: |\n| a\\\\\\|b | c\\| |";
+        Document document = parser.parseInto(markdown);
+        assertEquals(String.join(SEP, "A|B", "x|y", "a\\|b", "c|"), document.getText());
+        assertEquals(markdown, writer.write(document));
+        assertEquals(document.getText(), parser.parseInto(writer.write(document)).getText());
+    }
+
+    @Test
+    void evenBackslashRunEndsAtColumnBoundaryAndFinalEscapedPipeIsData() {
+        Document document = parser.parseInto("a\\\\|b\\|\n---|---");
+        assertEquals("a\\" + SEP + "b|", document.getText());
+        assertEquals("| a\\\\ | b\\| |\n| --- | --- |", writer.write(document));
+    }
+
+    @Test
+    void literalBackslashesBeforePipesSurviveCodeAndLinkRoundTrips() {
+        for (int count = 1; count <= 3; count++) {
+            String content = "x\\z" + "\\".repeat(count) + "|y";
+            String target = "https://example.com/" + content;
+            var table = tableDecoration(1, 2);
+            Document document = doc(content + SEP + "link",
+                    dm(0, content.length(), TextDecoration.builder().presets()
+                            .fontFamily(MarkdownStyles.MONOSPACED).build(), table),
+                    dm(content.length(), 1, normal(), table),
+                    dm(content.length() + 1, 4, TextDecoration.builder().presets().url(target).build(), table));
+            String markdown = writer.write(document);
+            TableBlock parsed = (TableBlock) parser.parse(markdown).getBlocks().getFirst();
+            assertEquals(2, parsed.getColumns());
+            assertEquals(content, parsed.getCellText(0, 0));
+            assertTrue(parsed.getCell(0, 0).getFirst().isCode());
+            assertEquals(target, parsed.getCell(0, 1).getFirst().getUrl());
+            assertRoundTrip(markdown);
+        }
+        assertRoundTrip("`x\\|y` [link](https://example.com/x\\|y)");
+    }
+
+    @Test
+    void escapedPipeAloneDoesNotStartOrContinueATable() {
+        assertFalse(parser.parse("a\\|b\n---|---").getBlocks().getFirst() instanceof TableBlock);
+        var blocks = parser.parse("| a | b |\n| --- | --- |\na\\|b").getBlocks();
+        assertEquals(2, blocks.size());
+        assertEquals(1, ((TableBlock) blocks.getFirst()).getRows());
+        assertTrue(blocks.getLast() instanceof ParagraphBlock);
+    }
+
+    @Test
+    void zeroWidthSpaceInCellCannotInjectAnotherColumn() {
+        Document document = parser.parseInto("| a\u200bb | c |\n| --- | --- |");
+        assertEquals("ab" + SEP + "c", document.getText());
+        assertEquals("| ab | c |\n| --- | --- |", writer.write(document));
+    }
+
+    @Test
+    void emptySingleCellKeepsItsOwnDecorationAtDocumentEnd() {
+        assertRoundTrip("|  |\n| --- |");
+        assertRoundTrip("Vorher\n\n|  |\n| ---: |");
+        assertRoundTrip("|  |\n| --- |\n\nNachher");
+    }
+
+    @Test
     void roundTrip_image() {
         assertRoundTrip("![](https://example.com/img.png)");
     }

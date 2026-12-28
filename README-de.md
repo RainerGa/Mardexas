@@ -66,7 +66,7 @@ Die vorgefertigten Release-Pakete enthalten eine optimierte Java-Laufzeitumgebun
 ## Wichtigste Funktionen
 
 - **✨ Visuelles Formatieren:** Überschriften (H1–H6), Fett, Kursiv, Unterstrichen, Durchgestrichen, Zitate, Listen, Links, Bilder und Trennlinien per Tastenkürzel oder Symbolleiste anwenden.
-- **📊 Interaktiver Tabelleneditor:** GitHub-Flavored-Markdown-Tabellen mit Spaltenausrichtung, Tastaturnavigation zwischen Zellen und visueller Zeilen-/Spaltenverwaltung erstellen und bearbeiten.
+- **📊 Interaktiver Tabelleneditor:** GitHub-Flavored-Markdown-Tabellen mit Spaltenausrichtung, Tastaturnavigation zwischen Zellen und visueller Zeilen-/Spaltenverwaltung erstellen und bearbeiten. Tab und Umschalt+Tab markieren den Inhalt der nächsten beziehungsweise vorherigen Zelle. In der letzten Zelle fügt Tab eine Zeile an. Senkrechte Striche im Zelltext werden beim Speichern in Markdown automatisch maskiert.
 - **🔍 Suchen & Ersetzen:** Text- und Tabellenzellensuche mit Groß-/Kleinschreibung, Ganzwortsuche, visueller Treffer-Hervorhebung und Sofortersetzung.
 - **📈 Dokumentstatistiken:** Live-Wortzählung, Zeichenzählung, Lesezeit-Schätzung und Absatzstil-Anzeige in der Statusleiste.
 - **🧭 Gliederung & Navigationsverlauf:** Dokumentüberschriften im Strukturpanel durchsuchen und im Bearbeitungsverlauf vor- und zurücknavigieren.

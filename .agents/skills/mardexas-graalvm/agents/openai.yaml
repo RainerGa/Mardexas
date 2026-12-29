@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mardexas mit GraalVM"
+  short_description: "Native Images bauen und den Editorstart prüfen"
+  default_prompt: "Nutze $mardexas-graalvm, um Mardexas für dieses System nativ zu bauen und alle automatisierten Laufzeitprüfungen auszuwerten."

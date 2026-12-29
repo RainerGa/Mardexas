@@ -6,6 +6,8 @@ import com.gluonhq.richtextarea.model.*;
 import de.richmarkdown.FxTestUtil;
 import de.richmarkdown.GuiTestSupport;
 import de.richmarkdown.editor.MarkdownEditor;
+import de.richmarkdown.i18n.I18n;
+import de.richmarkdown.settings.ApplicationSettings;
 import de.richmarkdown.markdown.*;
 import de.richmarkdown.plugins.*;
 import java.util.*;
@@ -27,6 +29,29 @@ class EditorPluginLiveModelTest {
         }); GuiTestSupport.pulses();
     }
     @AfterEach void cleanup() { FxTestUtil.runAndWait(() -> { session.close(); stage.hide(); }); }
+
+    @Test void pluginDialogUsesSavedInterfaceSizeForContentAndButtons(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path profile) throws Exception {
+        I18n.setSettingsStore(new ApplicationSettings(profile));
+        try {
+            I18n.setPreference("access.size", "21");
+            var input = UiNode.leaf("name", UiNode.Kind.TEXT_FIELD, "Name", "");
+            var pending = session.showDialog(new DialogSpec(session.documentId(), "form", "Form", input,
+                    "OK", "Cancel", 5000));
+            GuiTestSupport.pulses();
+            FxTestUtil.runAndWait(() -> {
+                var pane = pluginDialog();
+                var field = (javafx.scene.control.TextField) pane.getContent();
+                var cancel = (javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().getLast());
+                assertEquals(21, field.getFont().getSize(), 0.01);
+                assertEquals(21, cancel.getFont().getSize(), 0.01);
+                cancel.fire();
+            });
+            assertFalse(done(pending).confirmed());
+        } finally {
+            I18n.resetSettingsStore();
+        }
+    }
     private static <T> T done(CompletionStage<T> stage) throws Exception { return stage.toCompletableFuture().get(8, TimeUnit.SECONDS); }
     private DocumentModelV2.Query query() throws Exception { var snapshot = done(session.readDocument(session.documentId())); return new DocumentModelV2.Query(snapshot.documentId(), snapshot.revision()); }
     @Test void metadataAndLayoutAreSingleUndoTransactionsAndRejectStaleReadOnlyWrites() throws Exception {

@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
 package de.richmarkdown.features.plugins;
 
+import de.richmarkdown.ui.AccessibilityOptions;
 import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.plugins.PluginManifest;
 import de.richmarkdown.ui.dialogs.DialogButtons;
@@ -23,6 +24,7 @@ final class PluginConfigurationDialog extends Dialog<Void> {
         this.manifest = manifest;
         this.active = active;
         if (owner != null) initOwner(owner);
+        AccessibilityOptions.applyDialogFont(this);
         setTitle(I18n.text("plugins.configuration"));
         setHeaderText(id);
         getDialogPane().getButtonTypes().add(DialogButtons.CLOSE);
@@ -114,6 +116,7 @@ final class PluginConfigurationDialog extends Dialog<Void> {
         var proceed = new ButtonType(I18n.text(actionKey));
         var alert = new Alert(Alert.AlertType.CONFIRMATION, I18n.text(messageKey), DialogButtons.CANCEL, proceed);
         if (owner != null) alert.initOwner(owner);
+        AccessibilityOptions.applyDialogFont(alert);
         alert.setTitle(proceed.getText());
         alert.setHeaderText(target);
         var cancel = (Button) alert.getDialogPane().lookupButton(DialogButtons.CANCEL);

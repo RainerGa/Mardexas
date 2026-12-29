@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
 package de.richmarkdown.api;
 
+import de.richmarkdown.ui.AccessibilityOptions;
 import com.gluonhq.richtextarea.model.Document;
 import de.richmarkdown.editor.MarkdownEditor;
 import de.richmarkdown.i18n.I18n;
@@ -73,6 +74,7 @@ public final class EditorPluginRendering {
         return renderV2(pluginId, providerId, PluginRenderers.Kind.PREVIEW).thenCompose(output -> onFx(() -> {
             if (closed.getAsBoolean() || previews.size() >= 4) throw new IllegalStateException("Preview unavailable");
             var preview = new MarkdownEditor(); var dialog = new javafx.scene.control.Dialog<Void>();
+            AccessibilityOptions.applyDialogFont(dialog);
             var control = preview.getControl();
             dialog.initModality(javafx.stage.Modality.NONE);
             var scene = editor.getControl().getScene(); if (scene != null && scene.getWindow() != null) dialog.initOwner(scene.getWindow());
@@ -110,6 +112,7 @@ public final class EditorPluginRendering {
             if (previews.size() >= 4) throw new java.util.concurrent.RejectedExecutionException("Too many preview windows");
             var preview = new MarkdownEditor();
             var dialog = new javafx.scene.control.Dialog<Void>();
+            AccessibilityOptions.applyDialogFont(dialog);
             try {
                 var control = preview.getControl();
                 dialog.initModality(javafx.stage.Modality.NONE);

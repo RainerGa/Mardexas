@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
 package de.richmarkdown.features.plugins;
 
+import de.richmarkdown.ui.AccessibilityOptions;
 import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.plugins.PluginSettings;
 import de.richmarkdown.ui.dialogs.DialogButtons;
@@ -46,6 +47,7 @@ public final class PluginSettingsDialog extends Dialog<Void> {
         this.read = java.util.Objects.requireNonNull(read);
         this.write = java.util.Objects.requireNonNull(write);
         if (owner != null) initOwner(owner);
+        AccessibilityOptions.applyDialogFont(this);
         setTitle(I18n.text("plugins.settings") + " — " + pluginId);
         setHeaderText(pluginId);
         setResizable(true);

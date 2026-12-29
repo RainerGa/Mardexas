@@ -2,7 +2,7 @@
 
 ## API v2 foundation / API-v2-Fundament
 
-**English.** The host accepts major 1, revisions 1–10, and major 2, revisions 1–12.
+**English.** The host accepts major 1, revisions 1–10, and major 2, revisions 1–13.
 `PluginApi.VERSION = 1` and `REVISION = 10` retain their v1 meaning;
 `SUPPORTED_VERSIONS` and `V2_REVISION` describe the second contract independently.
 A v2 entry point implements `PluginV2.activate(PluginContextV2, HostCapabilities)`.
@@ -39,7 +39,7 @@ separate v2 record-pattern baseline and sandbox fixture supplement the unchanged
 v1 API descriptor fixture. Negative tests use major 3 as the unknown future major.
 
 **Deutsch.** Der Host akzeptiert Major 1 mit Revisionen 1–10 sowie Major 2 mit
-Revisionen 1–12. `PluginApi.VERSION = 1` und `REVISION = 10` behalten ihre v1-Bedeutung;
+Revisionen 1–13. `PluginApi.VERSION = 1` und `REVISION = 10` behalten ihre v1-Bedeutung;
 `SUPPORTED_VERSIONS` und `V2_REVISION` beschreiben den zweiten Vertrag getrennt.
 Ein v2-Einstiegspunkt implementiert
 `PluginV2.activate(PluginContextV2, HostCapabilities)`. Der Handshake enthält die

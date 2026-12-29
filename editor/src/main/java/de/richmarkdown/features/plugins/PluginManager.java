@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
 package de.richmarkdown.features.plugins;
 
+import de.richmarkdown.ui.AccessibilityOptions;
 import de.richmarkdown.api.EditorPlugins;
 import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.plugins.PluginPackages;
@@ -171,6 +172,7 @@ public final class PluginManager implements AutoCloseable {
         this.window = window;
         workspace = window.getWorkspace();
         dialog.initOwner(window.getDialogOwner());
+        AccessibilityOptions.applyDialogFont(dialog);
         dialog.setTitle(I18n.text("plugins.manage"));
         dialog.setHeaderText(I18n.text("plugins.header"));
         dialog.setResizable(true);
@@ -675,6 +677,7 @@ public final class PluginManager implements AutoCloseable {
             refreshList();
             if (installation && failure != null && dialog.isShowing()) {
                 var alert = new Alert(Alert.AlertType.ERROR);
+                AccessibilityOptions.applyDialogFont(alert);
                 alert.initOwner(dialog.getDialogPane().getScene().getWindow());
                 alert.setTitle(I18n.text("plugins.install"));
                 alert.setHeaderText(null);
@@ -722,6 +725,7 @@ public final class PluginManager implements AutoCloseable {
 
     static Alert activationFailureDialog(String id, String summary, Throwable failure) {
         var alert = new Alert(Alert.AlertType.ERROR);
+        AccessibilityOptions.applyDialogFont(alert);
         alert.setTitle(I18n.text("plugins.activationFailed"));
         alert.setHeaderText(id.isBlank() ? summary : id + "\n" + summary);
         var trace = new java.io.StringWriter();

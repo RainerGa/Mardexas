@@ -135,25 +135,63 @@ localized logging lookups and shutdown-time XML service lookups. They use
 exact reachability metadata and fail on missing registrations. These extra
 registrations address paths a single virtual display trace cannot cover.
 
+The native build includes the locales for all ten supported languages
+and selected regional variants. GraalVM needs the regional locale (for
+example, `de-DE`) to register the lookup that falls back to `de`.
+The package check formats the status bar's character counts in each locale
+before opening the English workspace for the rendering comparison. This
+exercises the number formats even when the build host uses English.
+
+### Native desktop acceptance
+
+Use the [repository skill](../.agents/skills/mardexas-graalvm/SKILL.md)
+for the build and failure diagnosis. Select GraalVM using `GRAALVM_HOME`
+or `JAVA_HOME` and set `JAVAFX_PLATFORM` to `linux` or `win` on that host.
+Use a fresh `NATIVE_WORK_DIR` on a local filesystem supporting directory
+symlinks. The default is `editor/target/native-image`. The plugin probe
+needs symlinks to verify rejection of an invalid installation.
+
+`bash packaging/build-native-image.sh --preflight` checks prerequisites
+without running Maven or the native compiler. The regular build includes
+this step. Linux needs a C compiler, zlib development files, Xvfb, xauth
+and a systemd user session with the sandbox capabilities checked by
+`packaging/check-linux-sandbox.sh`. On Windows use Git Bash and the MSVC
+toolchain with the Windows SDK.
+
+The regular build runs two scenarios with both the default and software
+renderers, first under the JVM tracing agent and then on the staged native
+executable. The rendering probe exercises the named plugin runtime module.
+The startup probe launches `RichMarkDownEditorApp` without application
+arguments in a fresh profile. It checks the welcome dialog and saved
+preference, a restored UTF-8 Markdown document, German regional settings,
+the status bar, insertion, undo, redo and readiness of the plugin manager.
+The separate native broker probe exercises installation with the bundled
+Java companion and signed test plugins. Only a successful run of all stages
+replaces `dist/native/<platform>`.
+
 The normal JavaFX application also requires reflective access to
 `de.richmarkdown.RichMarkDownEditorApp()` (its public no-argument constructor).
 This registration lives in `native-image/common/reachability-metadata.json`
 and applies to both Windows and Linux independently of agent traces.
-`--verify-package` launches the separate `PackageVerification` application,
-so its successful trace and rendering checks do not cover the normal
-application constructor. The packaging regression test checks the effective
-common/target metadata without relying on a startup trace.
+`--verify-package` launches the separate `PackageVerification` application.
+The additional startup traces cover the normal application constructor.
+The packaging regression test also checks the effective common/target
+metadata independently of tracing.
 
 If a Windows executable exits with `MissingReflectionRegistrationError` for
 `RichMarkDownEditorApp#<init>()`, rebuild it on Windows with the corrected
 metadata using `JAVAFX_PLATFORM=win bash packaging/build-native-image.sh`.
 Editing JSON beside an already built EXE cannot repair it: Native Image
-embeds registrations at build time. After rebuilding, also launch
-`Mardexas.exe` without `--verify-package` on Windows to check normal startup.
+embeds registrations at build time. Check the Windows startup logs from
+the rebuilt executable.
 The same error observed under Wine identifies a missing registration;
 Wine rendering messages alone do not establish Windows compatibility.
 
-Reports are stored under `editor/target/package-check/<platform>`,
+Native evidence is under `$NATIVE_WORK_DIR/check/<platform>`. Inspect
+`jvm-*` and `native-*` for rendering, `startup-jvm-*` and `startup-native-*`
+for normal startup, and `trace-*` for the four agent recordings. A trace
+only covers the paths actually exercised. Extend the scenario when adding
+dynamic features. The other formats use `editor/target/package-check/<platform>`,
 `portable-check/<platform>`, and `fat-check/<platform>`.
 
 ## Notices and source provenance

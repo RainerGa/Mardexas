@@ -3,8 +3,12 @@ package de.richmarkdown.api;
 
 import de.richmarkdown.FxTestUtil;
 import de.richmarkdown.i18n.I18n;
+import de.richmarkdown.io.WorkspaceSession;
+import de.richmarkdown.plugins.UiNode;
 import de.richmarkdown.settings.ApplicationSettings;
+import de.richmarkdown.ui.AccessibilityOptions;
 import de.richmarkdown.ui.CommandIcons;
+import de.richmarkdown.ui.WorkspaceWindow;
 import java.nio.file.Path;
 import java.util.List;
 import javafx.event.Event;
@@ -35,6 +39,46 @@ class EditorPluginSidebarTest {
 
     @BeforeAll static void toolkit() throws Exception {
         FxTestUtil.startToolkit();
+    }
+
+    @Test void workspacePluginControlsInheritLiveInterfaceSizeAcrossDocuments() {
+        FxTestUtil.runAndWait(() -> {
+            I18n.setSettingsStore(ApplicationSettings.inMemory());
+            var workspace = new WorkspaceWindow(new WorkspaceSession(profile.resolve("session.properties")));
+            var root = (BorderPane) workspace.getScene().getRoot();
+            try (var first = new EditorPluginSidebar(root, new VBox(), true);
+                    var second = new EditorPluginSidebar(root, new VBox(), true);
+                    var renderer = new PluginUiRenderer((id, values) -> {})) {
+                var document = workspace.newDocument();
+                var other = workspace.newDocument();
+                workspace.focusDocument(document);
+                var access = new AccessibilityOptions(document);
+                var field = (TextField) renderer.render(UiNode.leaf("input", UiNode.Kind.TEXT_FIELD, "Text", ""));
+                first.content("tools", "Tools").getChildren().add(field);
+                first.refresh();
+                first.mount(true);
+                workspace.show();
+                root.applyCss();
+                assertEquals(13, field.getFont().getSize(), 0.01);
+                access.apply(false, false, 21);
+                root.applyCss();
+                assertEquals(21, field.getFont().getSize(), 0.01);
+                first.mount(false);
+                workspace.focusDocument(other);
+                var label = (Label) renderer.render(UiNode.leaf("label", UiNode.Kind.LABEL, "Result", ""));
+                second.content("tools", "Tools").getChildren().add(label);
+                second.refresh();
+                second.mount(true);
+                root.applyCss();
+                assertEquals(21, label.getFont().getSize(), 0.01);
+                var tabLabel = (Label) root.lookup("#plugin-sidebar-tabs .tab-label");
+                assertEquals(21, tabLabel.getFont().getSize(), 0.01);
+            } finally {
+                workspace.dispose();
+                workspace.close();
+                I18n.resetSettingsStore();
+            }
+        });
     }
 
     @Test void dragAndKeyboardResizeSurviveProfileReloadAndNarrowWindows() {
@@ -73,15 +117,16 @@ class EditorPluginSidebarTest {
                         Event.fireEvent(divider, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.LEFT,
                                 false, false, false, false));
                         root.layout();
-                        assertEquals(632, panel.getWidth(), 1);
-                        assertEquals(632, secondPanel.getPrefWidth(), 1);
+                        // JavaFX snaps the dock and its children separately at fractional scales.
+                        assertEquals(632, panel.getWidth(), 2);
+                        assertEquals(632, secondPanel.getPrefWidth(), 2);
                         root.resize(800, 650);
                         root.layout();
                         assertEquals(312, panel.getWidth(), 1);
-                        assertTrue(root.getCenter().getLayoutBounds().getWidth() >= 280);
+                        assertTrue(root.getCenter().getLayoutBounds().getWidth() >= 280 - 2);
                         root.resize(1400, 650);
                         root.layout();
-                        assertEquals(632, panel.getWidth(), 1);
+                        assertEquals(632, panel.getWidth(), 2);
                     }
                 } finally {
                     stage.hide();
@@ -94,7 +139,7 @@ class EditorPluginSidebarTest {
                 try (var sidebar = new EditorPluginSidebar(reopened, restored)) {
                     sidebar.content("example.first", "First").getChildren().add(new Label("Restored document"));
                     sidebar.refresh();
-                    assertEquals(632, restored.getPrefWidth(), 1);
+                    assertEquals(632, restored.getPrefWidth(), 2);
                 }
             } finally {
                 I18n.resetSettingsStore();
@@ -119,6 +164,10 @@ class EditorPluginSidebarTest {
                 sidebar.mount(true);
                 stage.show();
                 root.applyCss();
+                var divider = (javafx.scene.layout.Region) root.lookup("#plugin-sidebar-divider");
+                var line = divider.getBackground().getFills().getLast();
+                assertEquals(Color.web("#747b85"), line.getFill());
+                assertEquals(2, divider.getPrefWidth() - line.getInsets().getLeft() - line.getInsets().getRight());
                 var path = (SVGPath) icon.lookup(".rme-command-icon-outline");
                 assertNotNull(path);
                 assertEquals(Color.web("#202020"), path.getStroke());

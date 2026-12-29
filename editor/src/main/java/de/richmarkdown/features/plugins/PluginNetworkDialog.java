@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
 package de.richmarkdown.features.plugins;
 
+import de.richmarkdown.ui.AccessibilityOptions;
 import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.plugins.PluginServicePolicy;
 import de.richmarkdown.plugins.PluginPackageMetadata.NetworkConfiguration;
@@ -30,6 +31,7 @@ final class PluginNetworkDialog {
     static Dialog<ButtonType> profilePicker(Window owner, NetworkConfiguration description, ListView<String> choices) {
         var picker = new Dialog<ButtonType>();
         picker.initOwner(owner);
+        AccessibilityOptions.applyDialogFont(picker);
         picker.setTitle(description == null ? I18n.text("plugins.http.configure") : description.title());
         choices.setPrefSize(380, 160);
         picker.getDialogPane().setContent(choices);
@@ -40,6 +42,7 @@ final class PluginNetworkDialog {
     static TextInputDialog profileName(Window owner, String selected) {
         var dialog = new TextInputDialog(selected == null ? "Default" : selected);
         dialog.initOwner(owner);
+        AccessibilityOptions.applyDialogFont(dialog);
         dialog.setTitle(I18n.text("plugins.http.configure"));
         dialog.setHeaderText(I18n.text("plugins.http.profileName"));
         focusOnOpen(dialog, dialog.getEditor());
@@ -49,6 +52,7 @@ final class PluginNetworkDialog {
     static ChoiceDialog<String> parameterPicker(Window owner, String label, String current, List<String> names) {
         var choice = new ChoiceDialog<>(names.contains(current) ? current : names.getFirst(), names);
         choice.initOwner(owner);
+        AccessibilityOptions.applyDialogFont(choice);
         choice.setTitle(I18n.text("plugins.http.discover"));
         choice.setHeaderText(label);
         focusOnOpen(choice, (ComboBox<?>) choice.getDialogPane().lookup(".combo-box"));
@@ -92,6 +96,7 @@ final class PluginNetworkDialog {
             ConfigureProfile configure, Discover discover) {
         var dialog = new Dialog<ButtonType>();
         dialog.initOwner(owner);
+        AccessibilityOptions.applyDialogFont(dialog);
         dialog.setTitle(description == null ? I18n.text("plugins.http.configure") : description.title());
         dialog.setHeaderText(pluginId);
         dialog.setResizable(true);

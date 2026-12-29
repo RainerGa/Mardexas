@@ -73,6 +73,10 @@ final class EditorPluginSidebar implements AutoCloseable {
 
         divider.setId("plugin-sidebar-divider");
         divider.getStyleClass().add("rme-plugin-divider");
+        // The workspace panel's stylesheet does not cascade to its sibling.
+        if (workspace) {
+            divider.getStylesheets().setAll(panel.getStylesheets());
+        }
         divider.setMinWidth(DIVIDER_WIDTH);
         divider.setPrefWidth(DIVIDER_WIDTH);
         divider.setMaxWidth(DIVIDER_WIDTH);

@@ -10,7 +10,14 @@ public final class AccessibilityOptions {
     public AccessibilityOptions(EditorWindow window) { this.window = window; applySaved(); }
     public void apply(boolean dark, boolean contrast, int size) {
         if (size < 10 || size > 32) throw new IllegalArgumentException("UI size must be between 10 and 32");
-        String style = "-fx-font-size: " + size + "px;";
+        String fontSize = fontSizeStyle(size);
+        // The workspace dock is a sibling of the document tabs. Set the size once
+        // on their common parent so existing and newly mounted panels inherit it.
+        var workspace = window.getWorkspace();
+        if (workspace != null) {
+            workspace.getScene().getRoot().setStyle(fontSize);
+        }
+        String style = workspace == null ? fontSize : "";
         if (contrast) style += "-fx-base: black; -fx-background: black; -fx-control-inner-background: black; -fx-text-base-color: white; -fx-text-inner-color: white; -fx-accent: yellow; -fx-focus-color: yellow;";
         else if (dark) style += "-fx-base: #303238; -fx-background: #25272b; -fx-control-inner-background: #25272b; -fx-text-base-color: #eeeeee; -fx-text-inner-color: #eeeeee; -fx-accent: #6ea5ed;";
         window.getEditorRoot().getStyleClass().removeAll("rme-dark", "rme-high-contrast");
@@ -18,6 +25,15 @@ public final class AccessibilityOptions {
         else if (dark) window.getEditorRoot().getStyleClass().add("rme-dark");
         window.getEditorRoot().setStyle(style);
     }
+    private static String fontSizeStyle(int size) {
+        return "-fx-font-size: " + size + "px;";
+    }
+
+    /** A separate dialog scene cannot inherit the editor's interface font size. */
+    public static void applyDialogFont(Dialog<?> dialog) {
+        dialog.getDialogPane().setStyle(fontSizeStyle(savedSize()));
+    }
+
     static int savedSize() {
         int size;
         try { size = Integer.parseInt(I18n.preference("access.size", "13")); } catch (NumberFormatException invalid) { size = 13; }

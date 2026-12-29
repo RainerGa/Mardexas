@@ -157,7 +157,8 @@ class PluginUiRendererTest {
                 var second = (Button) grid.getChildren().get(1);
                 assertEquals(1, grid.getColumnConstraints().size());
                 assertTrue(second.getLayoutY() > first.getLayoutY());
-                assertTrue(first.getWidth() <= grid.getWidth());
+                // GridPane rounds the track and the button separately on scaled displays.
+                assertTrue(first.getWidth() <= grid.getWidth() + 1);
                 assertTrue(first.getAccessibleText().contains("Klarer"));
                 assertTrue(first.isFocusTraversable());
                 first.fire();

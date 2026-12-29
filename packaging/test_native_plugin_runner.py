@@ -97,6 +97,49 @@ class NativePluginRunnerTest(unittest.TestCase):
             self.assertEqual('unset', arguments[0])
             self.assertIn('-L' + str(library), arguments)
 
+    @unittest.skipUnless(sys.platform.startswith('linux') and platform.machine() == 'x86_64', 'Linux x64 preflight')
+    def test_native_preflight_rejects_bad_toolchain_and_missing_inputs_without_building(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            script = root / 'packaging/build-native-image.sh'
+            script.parent.mkdir()
+            shutil.copyfile(Path(__file__).with_name(script.name), script)
+            (root / 'editor').mkdir()
+            (root / 'editor/pom.xml').write_text('<version>1.2.0</version>\n')
+            for name in ('linux', 'linux-sw', 'common'):
+                directory = script.parent / 'native-image' / name
+                directory.mkdir(parents=True)
+                (directory / 'reachability-metadata.json').write_text('{"reflection":[{"type":"App"}]}')
+            (script.parent / 'check-linux-sandbox.sh').write_text('echo sandbox-checked\n')
+            tools = root / 'jdk/bin'
+            tools.mkdir(parents=True)
+            for name in ('cc', 'java', 'javac', 'jlink', 'xauth', 'Xvfb', 'xvfb-run', 'native-image', 'mvn'):
+                command = tools / name
+                body = {'native-image': 'echo "native-image $VERSION"',
+                        'mvn': 'touch "$NATIVE_WORK_DIR/maven-started"'}.get(name, 'exit 0')
+                command.write_text('#!/bin/sh\n' + body + '\n')
+                command.chmod(0o755)
+            env = dict(os.environ, GRAALVM_HOME=str(tools.parent), JAVAFX_PLATFORM='linux', APP_VERSION='1.2.0',
+                       NATIVE_LIBRARY_DIR='', NATIVE_WORK_DIR=str(root / 'work'), VERSION='21',
+                       PATH=str(tools) + os.pathsep + os.environ['PATH'])
+
+            def preflight(code, expected):
+                result = subprocess.run(['bash', str(script), '--preflight'], env=env,
+                                        capture_output=True, text=True, timeout=15)
+                self.assertEqual(code, result.returncode, result.stdout + result.stderr)
+                self.assertIn(expected, result.stdout + result.stderr)
+                self.assertFalse((root / 'work/maven-started').exists())
+
+            preflight(1, 'Expected GraalVM Native Image 25')
+            env['VERSION'] = '25.0.2'
+            preflight(1, 'rich-text-area submodule')
+            rta = root / 'rich-text-area/rta'
+            rta.mkdir(parents=True)
+            (rta / 'pom.xml').touch()
+            preflight(0, 'Native preflight OK')
+            (script.parent / 'native-image/common/reachability-metadata.json').write_text('{}')
+            preflight(1, 'Empty Native Image metadata')
+
     def test_failed_runtime_link_leaves_no_installable_partial_companion(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -120,10 +163,10 @@ class NativePluginRunnerTest(unittest.TestCase):
     def test_native_metadata_retains_sdk_records_and_guard_without_registering_plugin_bytecode(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with zipfile.ZipFile(root / 'plugin-sdk.jar', 'w') as archive:
+            with zipfile.ZipFile(root / 'plugin-sdk-1.4.0.jar', 'w') as archive:
                 archive.writestr('de/richmarkdown/plugins/PluginRenderers$Result.class', b'')
                 archive.writestr('module-info.class', b'')
-            with zipfile.ZipFile(root / 'plugin-runtime.jar', 'w') as archive:
+            with zipfile.ZipFile(root / 'plugin-runtime-1.4.0.jar', 'w') as archive:
                 archive.writestr('de/richmarkdown/plugins/runtime/PluginRunner.class', b'')
             data = metadata.plugin_metadata(root)
             self.assertEqual(['de.richmarkdown.plugins.PluginRenderers$Result', 'java.lang.Record'],
@@ -133,6 +176,11 @@ class NativePluginRunnerTest(unittest.TestCase):
             self.assertEqual([{'glob': 'de/richmarkdown/plugins/runtime/native/' + name}
                               for name in ('libmardexas-sandbox.so', 'mardexas-sandbox.dll', 'mardexas-sandbox.exe')],
                              data['resources'])
+            with zipfile.ZipFile(root / 'javafx-graphics-25-test.jar', 'w') as archive:
+                archive.writestr('com/sun/javafx/font/freetype/FTFactory.class', b'')
+            desktop = metadata.metadata(root, 'linux')
+            for entry in data['resources']:
+                self.assertIn({'module': 'de.richmarkdown.plugins.runtime', **entry}, desktop['resources'])
 
 
 if __name__ == '__main__':

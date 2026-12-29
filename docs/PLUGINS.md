@@ -327,6 +327,9 @@ share an aggregate limit of 131,072 UTF-16 code units, including when individual
 valid elements are combined. Bare hosts place `getSidePanel()` themselves;
 embedded and standalone window registrations attach it to the editor's side area.
 Plugins with right-side contributions receive individual labeled tabs.
+The interface text size in Readability and accessibility applies to the sidebar
+and its plugin controls immediately, including when switching documents. Plugin
+dialogs, previews and configuration windows use the saved size when opened.
 The divider adjusts the sidebar width and the application profile restores
 the preferred width after a restart.
 

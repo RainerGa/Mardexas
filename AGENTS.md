@@ -39,6 +39,13 @@ inside release archives for these boundaries.
   Package size follows functional coherence, not an arbitrary file count or
   elapsed time; necessary progress updates and failure diagnosis still apply.
 
+# GraalVM Native Image
+
+For Mardexas native desktop builds and startup failures, use the repository
+skill [mardexas-graalvm](.agents/skills/mardexas-graalvm/SKILL.md).
+The desktop build must pass the normal startup and plugin checks on the target
+OS before reporting a verified native package.
+
 # Test resource budget
 
 Use parallel tests when resources permit, within a predictable resource budget:

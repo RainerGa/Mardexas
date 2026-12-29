@@ -1,6 +1,9 @@
 package de.richmarkdown.ui;
 
 import de.richmarkdown.FxTestUtil;
+import de.richmarkdown.GuiTestSupport;
+import javafx.scene.paint.Color;
+import javafx.scene.text.Text;
 import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.settings.ApplicationSettings;
 import org.junit.jupiter.api.BeforeAll;
@@ -9,6 +12,60 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AccessibilityOptionsTest {
     @BeforeAll static void toolkit() throws Exception { FxTestUtil.startToolkit(); }
+
+    @Test void paperAndTextFollowReadabilitySettings() throws Exception {
+        EditorWindow window = FxTestUtil.callAndWait(() -> {
+            I18n.setSettingsStore(ApplicationSettings.inMemory());
+            return new EditorWindow();
+        });
+        try {
+            FxTestUtil.runAndWait(() -> {
+                window.setWidth(1000);
+                window.setHeight(720);
+                window.show();
+                window.getEditor().setMarkdown("");
+            });
+            GuiTestSupport.pulses();
+            FxTestUtil.runAndWait(() -> {
+                var access = new AccessibilityOptions(window);
+                var area = window.getEditorControl();
+                for (boolean contrast : new boolean[]{false, true}) {
+                    access.apply(true, contrast, 17);
+                    area.applyCss();
+                    area.layout();
+                    var image = area.snapshot(null, null);
+                    var bar = area.lookup(".scroll-bar:horizontal");
+                    double bottom = bar.isVisible()
+                            ? area.sceneToLocal(bar.localToScene(bar.getBoundsInLocal())).getMinY()
+                            : image.getHeight();
+                    int x = (int) image.getWidth() / 2;
+                    for (int y = 5; y < bottom - 2; y++) {
+                        assertEquals(Color.BLACK, image.getPixelReader().getColor(x, y), "row " + y);
+                    }
+                }
+                window.getEditor().setMarkdown("Probe");
+            });
+            GuiTestSupport.pulses();
+            FxTestUtil.runAndWait(() -> {
+                var access = new AccessibilityOptions(window);
+                var area = window.getEditorControl();
+                for (boolean dark : new boolean[]{true, false}) {
+                    access.apply(dark, false, 13);
+                    area.applyCss();
+                    var text = area.lookupAll(".text-flow > Text").stream()
+                            .map(Text.class::cast).filter(node -> "Probe".equals(node.getText()))
+                            .findFirst().orElseThrow();
+                    assertEquals(dark ? Color.WHITE : Color.BLACK, text.getFill());
+                }
+            });
+        } finally {
+            FxTestUtil.runAndWait(() -> {
+                window.disposeFeatures();
+                window.close();
+                I18n.resetSettingsStore();
+            });
+        }
+    }
     @Test void displayOptionsDoNotModifyMarkdownOrDirtyState() {
         FxTestUtil.runAndWait(() -> {
             I18n.setSettingsStore(ApplicationSettings.inMemory());

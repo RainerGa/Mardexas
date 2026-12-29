@@ -97,8 +97,12 @@ def metadata(input_dir, platform):
     # provider lookup can happen after the agent has already written its trace.
     resources[('', 'META-INF/services/**')] = {'glob': 'META-INF/services/**'}
     plugins = plugin_metadata(input_dir)
+    # The desktop image runs on the module path. The companion probe uses
+    # the class path and keeps the unqualified entries from plugin_metadata.
+    guards = [{'module': 'de.richmarkdown.plugins.runtime', **entry}
+              for entry in plugins['resources']]
     return {"reflection": [*reflection.values(), *plugins['reflection']],
-            "resources": [*resources.values(), *plugins['resources']]}
+            "resources": [*resources.values(), *guards]}
 
 
 def main():

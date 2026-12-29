@@ -65,6 +65,8 @@ Die vorgefertigten Release-Pakete enthalten eine optimierte Java-Laufzeitumgebun
 
 ## Wichtigste Funktionen
 
+Bei dunkler Oberfläche und hohem Kontrast erscheint die Schrift weiß auf schwarzer Schreibfläche. Ziehe die Trennlinie zwischen Editor und Plugin-Seitenleiste, um die Breite der Seitenleiste anzupassen.
+
 - **✨ Visuelles Formatieren:** Überschriften (H1–H6), Fett, Kursiv, Unterstrichen, Durchgestrichen, Zitate, Listen, Links, Bilder und Trennlinien per Tastenkürzel oder Symbolleiste anwenden.
 - **📊 Interaktiver Tabelleneditor:** GitHub-Flavored-Markdown-Tabellen mit Spaltenausrichtung, Tastaturnavigation zwischen Zellen und visueller Zeilen-/Spaltenverwaltung erstellen und bearbeiten. Tab und Umschalt+Tab markieren den Inhalt der nächsten beziehungsweise vorherigen Zelle. In der letzten Zelle fügt Tab eine Zeile an. Senkrechte Striche im Zelltext werden beim Speichern in Markdown automatisch maskiert.
 - **🔍 Suchen & Ersetzen:** Text- und Tabellenzellensuche mit Groß-/Kleinschreibung, Ganzwortsuche, visueller Treffer-Hervorhebung und Sofortersetzung.

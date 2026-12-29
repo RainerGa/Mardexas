@@ -8,6 +8,7 @@ import signal
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 
 def read_report(path):
@@ -55,7 +56,14 @@ def run_check(command, output, platform, environment=None):
     output.mkdir(parents=True, exist_ok=True)
     report = output / "fonts.properties"
     report.unlink(missing_ok=True)  # A stale successful report must never pass.
-    command = [str(item) for item in command] + ["--verify-package", str(output)]
+    run_gui([*command, "--verify-package", output], output, platform, environment, "PACKAGE_VERIFICATION_OK ")
+    if not report.is_file():
+        raise RuntimeError(f"Missing GUI verification report: {report}")
+    return read_report(report)
+
+
+def run_gui(command, output, platform, environment, marker):
+    command = list(map(str, command))
     if platform == "linux":
         command = ["xvfb-run", "-a", "--server-args=-screen 0 1600x1200x24"] + command
     log_path = output / "run.log"
@@ -82,19 +90,72 @@ def run_check(command, output, platform, environment=None):
             code = process.wait(timeout=15)
     log = log_path.read_text(encoding="utf-8", errors="replace")
     excerpt = log[-4000:]
-    for marker in ('MissingReflectionRegistrationError:', 'MissingResourceRegistrationError:',
-                   'MissingJNIRegistrationError:'):
-        position = log.find(marker)
+    for diagnostic in ('MissingReflectionRegistrationError:', 'MissingResourceRegistrationError:',
+                       'MissingJNIRegistrationError:'):
+        position = log.find(diagnostic)
         if position >= 0:
             excerpt = log[max(0, position - 100):position + 1200] + '\n...\n' + excerpt
             break
-    if timed_out or code or "PACKAGE_VERIFICATION_OK" not in log or not report.is_file():
+    success = any(line.startswith(marker) if marker.endswith(" ") else line == marker
+                  for line in log.splitlines())
+    if timed_out or code or not success:
         reason = "timeout" if timed_out else str(code)
         raise RuntimeError(f"GUI verification failed ({reason}); full log: {log_path}\n{excerpt}")
-    if any(marker in log for marker in ("MissingReflectionRegistration", "MissingJNIRegistration",
-                                        "MissingResourceRegistration", "Exception in thread", "UnsatisfiedLinkError")):
-        raise RuntimeError(f"GUI verification reported a native registration error; full log: {log_path}\n{excerpt}")
-    return read_report(report)
+    if any(error in log for error in ("MissingReflectionRegistration", "MissingJNIRegistration",
+                                     "MissingResourceRegistration", "MissingSerializationRegistration",
+                                     "Exception in thread", "UnsatisfiedLinkError", "STARTUP_VERIFICATION_FAILED",
+                                     "NoClassDefFoundError", "ExceptionInInitializerError", "MissingResourceException")):
+        raise RuntimeError(f"GUI verification reported a runtime error; full log: {log_path}\n{excerpt}")
+
+
+def run_startup(args, renderer, options):
+    """Run the regular main class without application arguments, using only synthetic user data."""
+    tracing = args.mode == "trace"
+    output = args.output_dir.resolve() / (("startup-jvm-" if tracing else "startup-native-") + renderer)
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output) as temporary:
+        profile = Path(temporary)
+        settings = profile / "RichMarkDownEditor"
+        settings.mkdir()
+        document = profile / "startup.md"
+        document.write_text("# Grüße aus Köln\n\nMit **Fettdruck** und Umlauten.\n", encoding="utf-8")
+        (settings / "settings.properties").write_text("language=de\n", encoding="utf-8")
+        (settings / "workspace.properties").write_text(
+            f"count=1\nactive=0\n0.path={document.as_posix()}\n", encoding="utf-8")
+        env = dict(os.environ, XDG_CONFIG_HOME=temporary, APPDATA=temporary)
+        flags = ["-Dmardexas.verify.startup=true", "-Duser.language=de", "-Duser.country=DE",
+                 f"-Drme.config.dir={profile}", f"-Djava.util.prefs.userRoot={profile / 'prefs'}",
+                 f"-Djavafx.cachedir={profile / 'javafx'}", *options]
+        if tracing:
+            trace = args.output_dir.resolve() / ("trace-startup-" + renderer)
+            if trace.exists():
+                shutil.rmtree(trace)
+            trace.mkdir()
+            command = jvm_command(args, [f"-agentlib:native-image-agent=config-output-dir={trace}", *flags])
+        else:
+            command = [args.executable.resolve(), "-XX:MissingRegistrationReportingMode=Exit", *flags]
+        run_gui(command, output, args.platform, env, "MARDEXAS_STARTUP_OK")
+        if read_report(settings / "settings.properties").get("features.acknowledgements.seen") != "true":
+            raise RuntimeError(f"First-start settings not persisted, see {output / 'run.log'}")
+        if tracing:
+            validate_trace(trace)
+    print(f"Normal startup, German session, edit/undo/redo and plugin manager passed: {output}")
+
+
+def jvm_command(args, flags):
+    return [args.java, "-Xms64m", "-Xmx768m", "-XX:MaxDirectMemorySize=128m",
+            "-XX:ActiveProcessorCount=2", "--enable-native-access=javafx.graphics",
+            *flags, "--module-path", args.input_dir.resolve(),
+            "--add-exports=com.gluonhq.richtextarea/com.gluonhq.richtextarea.viewmodel=RichMarkDownEditor",
+            "--module", "RichMarkDownEditor/de.richmarkdown.Launcher"]
+
+
+def validate_trace(directory):
+    import json
+    metadata = json.loads((directory / "reachability-metadata.json").read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict) or any(
+            not isinstance(metadata.get(key), list) or not metadata[key] for key in ("reflection", "resources")):
+        raise ValueError(f"Incomplete Native Image agent trace: {directory}")
 
 
 def main():
@@ -133,11 +194,10 @@ def main():
                 trace.mkdir(parents=True, exist_ok=True)
                 agent = [f"-agentlib:native-image-agent=config-output-dir={trace}"]
             options = [] if renderer == "default" else ["-Dprism.order=sw"]
-            run_check([args.java, *agent,
-                       "-Dprism.debugfonts=true", *options,
-                       "--module-path", args.input_dir.resolve(),
-                       "--add-exports=com.gluonhq.richtextarea/com.gluonhq.richtextarea.viewmodel=RichMarkDownEditor",
-                       "--module", "RichMarkDownEditor/de.richmarkdown.Launcher"], baseline, args.platform)
+            run_check(jvm_command(args, [*agent, f"-Djavafx.cachedir={baseline / 'javafx'}",
+                      "-Dprism.debugfonts=true", *options]), baseline, args.platform)
+            if args.mode == "trace":
+                validate_trace(trace)
         else:
             if not args.executable:
                 parser.error("--executable is required for package verification")
@@ -158,6 +218,8 @@ def main():
                 command = [args.executable.resolve()]
             native = run_check(command, output / (args.mode + "-" + renderer), args.platform, environment)
             compare(read_report(baseline / "fonts.properties"), native)
+        if args.mode in ("trace", "native"):
+            run_startup(args, renderer, options)
     print(f"Package {args.mode} checks passed: {output}")
 
 

@@ -1,11 +1,13 @@
 import copy
 import hashlib
+import json
 import os
 import shutil
 import importlib.util
 from pathlib import Path
 import tempfile
 import subprocess
+import sys
 import struct
 import tarfile
 import unittest
@@ -119,9 +121,17 @@ class RenderingComparisonTest(unittest.TestCase):
                     (baseline / 'fonts.properties').write_text(''.join(f'{k}={v}\n' for k, v in report.items()))
                 arguments = SimpleNamespace(mode=mode, java='java', input_dir=root,
                                             output_dir=root, platform='win', executable=root / 'Mardexas')
-                with patch.object(verify.argparse.ArgumentParser, 'parse_args', return_value=arguments), patch.object(verify, 'run_check', return_value=report) as run:
+                with patch.object(verify.argparse.ArgumentParser, 'parse_args', return_value=arguments), \
+                        patch.object(verify, 'run_check', return_value=report) as run, \
+                        patch.object(verify, 'validate_trace') as trace, \
+                        patch.object(verify, 'run_startup') as startup:
                     verify.main()
                 self.assertEqual(2, run.call_count)
+                self.assertEqual(2 if mode == 'trace' else 0, trace.call_count)
+                self.assertEqual(2 if mode in ('trace', 'native') else 0, startup.call_count)
+                if mode in ('trace', 'native'):
+                    self.assertEqual([(arguments, 'default', []), (arguments, 'sw', ['-Dprism.order=sw'])],
+                                     [call.args for call in startup.call_args_list])
                 commands = [call.args[0] for call in run.call_args_list]
                 if mode == 'trace':
                     self.assertTrue(any('native-image-agent' in str(arg) for arg in commands[0]))
@@ -156,6 +166,79 @@ class RenderingComparisonTest(unittest.TestCase):
                         verify.main()
                 arguments.platform = 'win'
                 with self.assertRaises(SystemExit): verify.main()
+
+
+class StartupVerificationTest(unittest.TestCase):
+    def test_normal_launch_uses_a_disposable_german_session_and_distinct_traces(self):
+        for mode in ('trace', 'native'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                args = SimpleNamespace(mode=mode, java='java', input_dir=root, output_dir=root,
+                                       platform='win', executable=root / 'Mardexas.exe')
+                profiles = []
+
+                def check(command, output, platform, env, marker):
+                    profile = Path(env['APPDATA'])
+                    profiles.append(profile)
+                    self.assertEqual(profile, Path(env['XDG_CONFIG_HOME']))
+                    self.assertEqual(output, profile.parent)
+                    self.assertEqual('MARDEXAS_STARTUP_OK', marker)
+                    self.assertNotIn('--verify-package', command)
+                    for flag in ('-Duser.language=de', '-Duser.country=DE', '-Dmardexas.verify.startup=true',
+                                 '-Dprism.order=sw', f'-Drme.config.dir={profile}'):
+                        self.assertIn(flag, command)
+                    settings = profile / 'RichMarkDownEditor'
+                    session = verify.read_report(settings / 'workspace.properties')
+                    self.assertIn('Grüße aus Köln', Path(session['0.path']).read_text(encoding='utf-8'))
+                    prefs = settings / 'settings.properties'
+                    self.assertEqual('de', verify.read_report(prefs)['language'])
+                    prefs.write_text('features.acknowledgements.seen=true\n', encoding='utf-8')
+                    if mode == 'trace':
+                        trace = root / 'trace-startup-sw'
+                        self.assertIn(f'-agentlib:native-image-agent=config-output-dir={trace}', command)
+                        self.assertEqual('RichMarkDownEditor/de.richmarkdown.Launcher', command[-1])
+                        (trace / 'reachability-metadata.json').write_text(
+                            json.dumps({'reflection': [{'type': 'App'}], 'resources': [{'glob': 'app.css'}]}))
+                    else:
+                        self.assertEqual(args.executable, command[0])
+                        self.assertIn('-XX:MissingRegistrationReportingMode=Exit', command)
+
+                with patch.object(verify, 'run_gui', side_effect=check):
+                    verify.run_startup(args, 'sw', ['-Dprism.order=sw'])
+                self.assertFalse(profiles[0].exists())
+
+    def test_success_marker_alone_cannot_mask_failed_first_start_persistence(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(verify, 'run_gui'):
+            root = Path(temporary)
+            args = SimpleNamespace(mode='native', output_dir=root, platform='win', executable=root / 'Mardexas')
+            with self.assertRaisesRegex(RuntimeError, 'not persisted'):
+                verify.run_startup(args, 'default', [])
+
+    def test_gui_requires_a_fresh_marker_clean_log_and_successful_exit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = 'MARDEXAS_STARTUP_OK'
+
+            def check(text, code=0):
+                verify.run_gui([sys.executable, '-c', f'print({text!r}); raise SystemExit({code})'],
+                               root, 'win', None, marker)
+
+            check(marker)
+            for output, code in [('', 0), (marker + '_OTHER', 0), (marker, 1),
+                                 ('STARTUP_VERIFICATION_FAILED\n' + marker, 0),
+                                 (marker + '\nException in thread "worker"', 0),
+                                 (marker + '\nMissingSerializationRegistrationError', 0)]:
+                with self.subTest(output=output, code=code), self.assertRaises(RuntimeError):
+                    check(output, code)
+
+    def test_incomplete_or_malformed_agent_output_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for data in ([], {}, {'reflection': [{}]}, {'reflection': [{}], 'resources': []},
+                         {'reflection': 'invalid', 'resources': [{}]}):
+                (root / 'reachability-metadata.json').write_text(json.dumps(data))
+                with self.subTest(data=data), self.assertRaisesRegex(ValueError, 'Incomplete'):
+                    verify.validate_trace(root)
 
 
 class TargetMetadataTest(unittest.TestCase):

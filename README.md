@@ -68,6 +68,8 @@ and reproducible build commands are documented in [Packaging](docs/PACKAGING.md)
 
 ## Key Features
 
+Dark interface and high contrast display white text on a black writing surface. Drag the divider between the editor and the plugin sidebar to adjust the sidebar width.
+
 The additional writing tools and their Markdown compatibility rules are documented in [Writing features](editor/WRITING_FEATURES.md) (German).
 
 - **Classic menus or Ribbon:** Switch immediately under View → User interface. Both presentations share commands, shortcuts, favorites and scalable icons. The preference is stored outside Markdown files. [Usage and implementation (German)](editor/RIBBON_IMPLEMENTATION.md).

@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
 package de.richmarkdown.features.plugins;
 
+import de.richmarkdown.ui.AccessibilityOptions;
 import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.plugins.PluginPackages;
 import de.richmarkdown.ui.dialogs.DialogButtons;
@@ -21,6 +22,7 @@ final class PluginTrustDialog {
         var manifest = metadata.manifest();
         var consent = new Dialog<Set<String>>();
         consent.initOwner(owner);
+        AccessibilityOptions.applyDialogFont(consent);
         consent.setTitle(I18n.text("plugins.trust.title"));
         consent.setHeaderText(I18n.text("plugins.trust.verify"));
         var approve = new ButtonType(I18n.text("plugins.trust.approve"), ButtonBar.ButtonData.OK_DONE);

@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Rainer Garbotz. SPDX-License-Identifier: GPL-3.0-or-later */
 package de.richmarkdown.api;
 
+import de.richmarkdown.ui.AccessibilityOptions;
 import com.gluonhq.richtextarea.model.Document;
 import de.richmarkdown.editor.MarkdownEditor;
 import de.richmarkdown.features.editing.DocumentEdits;
@@ -1214,6 +1215,7 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
             if (!dialogs.isEmpty()) throw new IllegalStateException("A plugin dialog is already open");
             var renderer = new PluginUiRenderer((id, values) -> { });
             var dialog = new javafx.scene.control.Dialog<de.richmarkdown.plugins.DialogResult>();
+            AccessibilityOptions.applyDialogFont(dialog);
             var scene = editor.getControl().getScene(); if (scene != null) dialog.initOwner(scene.getWindow());
             dialog.setTitle(spec.title()); dialog.getDialogPane().getStyleClass().add("rme-dialog");
             if (scene != null) dialog.getDialogPane().getStylesheets().setAll(scene.getStylesheets());
@@ -1268,6 +1270,7 @@ public final class EditorPluginSession implements PluginContext, de.richmarkdown
             authorize(spec.documentId(), "preview.render.v2");
             if (snapshot().revision() != spec.revision() || !interactivePreviews.isEmpty()) throw new IllegalStateException("Stale or duplicate preview");
             var dialog = new javafx.scene.control.Dialog<Void>();
+            AccessibilityOptions.applyDialogFont(dialog);
             var scene = editor.getControl().getScene(); if (scene != null) dialog.initOwner(scene.getWindow());
             var renderer = new PluginUiRenderer((id, values) -> {
                 synchronized (this) {

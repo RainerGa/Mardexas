@@ -106,6 +106,10 @@ tools:
 mvn -B -ntp -pl integration-demos -am '-Pfork-tests,fatjar' '-Dtest.forkCount=1' '-Dmardexas.sandbox.tests=true' install
 ```
 
+Add `-Dmardexas.sandbox.lifetime.tests=true` to include the idle lifetime test.
+It leaves a v2 runner idle for 310 seconds, checks that the same generation
+can process a command, then verifies explicit restart and shutdown.
+
 `PlatformSandboxTest` exercises the installed v1/v2 runner; its Windows cases also
 check private host-file denial, denied loopback access to a listening host socket,
 temporary profile creation and cleanup after thread exhaustion
@@ -249,6 +253,10 @@ Beide Desktop-Vertrauensmodi beschreibt [PLUGIN_ADMIN.md](PLUGIN_ADMIN.md).
 Das obige Maven-Kommando prüft mit einem Fork SDK, Runtime, Editor und Demos unter
 JDK 25; Ressourcen vorher prüfen und keine weiteren Maven-/Validierungsläufe
 parallel starten. Die bestehenden GUI-Speicher-/CPU-/Cachegrenzen bleiben gültig.
+Mit `-Dmardexas.sandbox.lifetime.tests=true` wartet der zusätzliche Langzeittest
+310 Sekunden ohne Aktivität. Er prüft, dass dieselbe v2-Prozessgeneration noch
+einen Befehl ausführt, und testet anschließend Neustart und Beendigung.
+
 `PlatformSandboxTest` prüft den installierten v1-/v2-Runner und unter Windows
 zusätzlich Hostdatei-/Loopbacksperre gegen einen lauschenden Hostsocket,
 Anlage und Bereinigung des temporären Profils bei Threadüberlast

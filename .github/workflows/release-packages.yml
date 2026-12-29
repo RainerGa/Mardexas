@@ -426,7 +426,7 @@ jobs:
           requested="$REQUESTED_RELEASE"
           [[ "$GITHUB_REF" != refs/tags/v* ]] || requested="$GITHUB_REF_NAME"
           [[ -z "$requested" || "${requested#v}" == "$version" ]] || exit 2
-      - name: Build and verify native GUI and fonts
+      - name: Build and verify native startup, editing, rendering and plugin runtime
         env:
           JAVAFX_PLATFORM: ${{ matrix.platform }}
         run: packaging/build-native-image.sh
@@ -448,7 +448,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: package-check-${{ matrix.label }}
-          path: editor/target/package-check/
+          path: editor/target/native-image/check/${{ matrix.platform }}/
           if-no-files-found: warn
 
   publish-release:

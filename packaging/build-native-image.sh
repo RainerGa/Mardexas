@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --preflight ) ]]; then
+    echo "Usage: bash packaging/build-native-image.sh [--preflight]" >&2
+    exit 2
+fi
+
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 JAVAFX_PLATFORM="${JAVAFX_PLATFORM:?Set JAVAFX_PLATFORM to linux or win}"
 APP_POM_VERSION="$(sed -n 's/^[[:space:]]*<version>\([^<]*\)<\/version>[[:space:]]*$/\1/p' "$PROJECT_DIR/editor/pom.xml" | head -n1)"
@@ -89,7 +94,7 @@ if [[ -z "$NATIVE_IMAGE" ]]; then
     exit 1
 fi
 
-if ! "$NATIVE_IMAGE" --version 2>&1 | grep -qi "native-image"; then
+if ! NATIVE_VERSION=$("$NATIVE_IMAGE" --version 2>&1) || [[ "$NATIVE_VERSION" != *native-image* ]]; then
     echo "The selected native-image command is not a GraalVM Native Image installation." >&2
     exit 1
 fi
@@ -122,6 +127,45 @@ if [[ "$JAVAFX_PLATFORM" == linux ]]; then
     rm -rf "$LINK_CHECK"
 fi
 
+if [[ ! "$NATIVE_VERSION" =~ native-image[[:space:]]25([.[:space:]]|$) ]]; then
+    echo "Expected GraalVM Native Image 25, found: $NATIVE_VERSION" >&2
+    exit 1
+fi
+for tool in mvn python3 java javac jlink; do
+    command -v "$tool" >/dev/null || { echo "Missing required tool: $tool" >&2; exit 1; }
+done
+if [[ "$NATIVE_WORK_DIR" == *,* || "$PROJECT_DIR" == *,* ]]; then
+    echo "Native Image configuration directory paths must not contain commas." >&2
+    exit 1
+fi
+if [[ ! -f "$PROJECT_DIR/rich-text-area/rta/pom.xml" ]]; then
+    echo "Initialize the rich-text-area submodule before building." >&2
+    exit 1
+fi
+if [[ "$JAVAFX_PLATFORM" == linux ]]; then
+    for tool in xvfb-run Xvfb xauth; do
+        command -v "$tool" >/dev/null || { echo "Missing Linux GUI tool: $tool" >&2; exit 1; }
+    done
+    export GDK_BACKEND=x11
+    bash "$PROJECT_DIR/packaging/check-linux-sandbox.sh"
+fi
+IFS=, read -ra CONFIG_DIRS <<< "$NATIVE_IMAGE_CONFIG_DIRS"
+python3 - "$NATIVE_WORK_DIR" "${CONFIG_DIRS[@]}" <<'PY'
+import json, pathlib, sys, tempfile
+for directory in sys.argv[2:]:
+    path = pathlib.Path(directory) / 'reachability-metadata.json'
+    if not json.loads(path.read_text(encoding="utf-8")):
+        raise SystemExit(f"Empty Native Image metadata: {path}")
+with tempfile.TemporaryDirectory(dir=sys.argv[1]) as work:
+    directory = pathlib.Path(work)
+    try:
+        (directory / 'link').symlink_to(directory, target_is_directory=True)
+    except OSError as error:
+        raise SystemExit(f"Native plugin check requires directory symlinks. Set NATIVE_WORK_DIR to a local filesystem: {error}")
+PY
+echo "Native preflight OK: $JAVAFX_PLATFORM, $JAVA_HOME, $NATIVE_WORK_DIR"
+if [[ "${1:-}" == --preflight ]]; then exit 0; fi
+
 cd "$PROJECT_DIR"
 mvn --batch-mode --no-transfer-progress \
     "$BUILD_DIRECTORY" -Dmaven.test.skip=true -Djacoco.skip=true \
@@ -148,7 +192,7 @@ python3 "$PROJECT_DIR/packaging/verify-package.py" trace \
     --output-dir "$CHECK_DIR" --platform "$JAVAFX_PLATFORM"
 python3 "$PROJECT_DIR/packaging/native-metadata.py" "$JAVAFX_PLATFORM" \
     "$INPUT_DIR" "$CHECK_DIR/backend/reachability-metadata.json"
-NATIVE_IMAGE_CONFIG_DIRS="$NATIVE_IMAGE_CONFIG_DIRS,$CHECK_DIR/backend,$CHECK_DIR/trace-default,$CHECK_DIR/trace-sw"
+NATIVE_IMAGE_CONFIG_DIRS="$NATIVE_IMAGE_CONFIG_DIRS,$CHECK_DIR/backend,$CHECK_DIR/trace-default,$CHECK_DIR/trace-sw,$CHECK_DIR/trace-startup-default,$CHECK_DIR/trace-startup-sw"
 # MSYS shell paths must be native Windows paths inside Java option values.
 if command -v cygpath >/dev/null 2>&1; then
     INPUT_DIR="$(cygpath -m "$INPUT_DIR")"
@@ -157,6 +201,9 @@ fi
 
 rm -rf "$OUTPUT_DIR"
 mkdir -p "$OUTPUT_DIR"
+# Resolve and link the companion before committing time to the desktop compiler.
+python3 "$PROJECT_DIR/packaging/build-native-plugin-runner.py" \
+    --java-home "$JAVA_HOME" --input "$INPUT_DIR" --output "$OUTPUT_DIR/plugin-runner"
 # Enumerate JARs so the Native Image driver discovers their embedded metadata.
 MODULE_PATH="$(python3 -c 'import os,pathlib,sys; print(os.pathsep.join(map(str,sorted(pathlib.Path(sys.argv[1]).glob("*.jar")))))' "$INPUT_DIR")"
 "$NATIVE_IMAGE" -J-Xmx4g --parallelism=2 \
@@ -165,17 +212,13 @@ MODULE_PATH="$(python3 -c 'import os,pathlib,sys; print(os.pathsep.join(map(str,
     --module RichMarkDownEditor/de.richmarkdown.Launcher \
     --add-exports=com.gluonhq.richtextarea/com.gluonhq.richtextarea.viewmodel=RichMarkDownEditor \
     --enable-url-protocols=http,https \
+    -H:IncludeLocales=de,de-DE,de-AT,de-CH,de-LI,de-LU,de-IT,en,en-US,en-GB,fr,fr-FR,fr-CA,es,es-ES,es-MX,pt-BR,ja,ja-JP,zh-CN,it,it-IT,ko,ko-KR,nl,nl-NL \
     -march=compatibility \
     --exact-reachability-metadata \
     --enable-native-access=javafx.graphics \
     -H:ConfigurationFileDirectories="$NATIVE_IMAGE_CONFIG_DIRS" \
     --no-fallback \
     -o "$OUTPUT_DIR/$OUTPUT_NAME"
-
-if [[ "$JAVAFX_PLATFORM" == linux || "$JAVAFX_PLATFORM" == win ]]; then
-    python3 "$PROJECT_DIR/packaging/build-native-plugin-runner.py" \
-        --java-home "$JAVA_HOME" --input "$INPUT_DIR" --output "$OUTPUT_DIR/plugin-runner"
-fi
 
 cp "$PROJECT_DIR/LICENSE" "$OUTPUT_DIR/Mardexas-GPL-3.0.txt"
 cp "$PROJECT_DIR/rich-text-area/LICENSE" "$OUTPUT_DIR/RichTextArea-GPL-3.0.txt"
@@ -201,3 +244,4 @@ fi
 rm -rf "$FINAL_OUTPUT_DIR"
 mkdir -p "$FINAL_OUTPUT_DIR"
 cp -R "$OUTPUT_DIR/." "$FINAL_OUTPUT_DIR/"
+echo "Native build verified: $FINAL_OUTPUT_DIR (reports: $CHECK_DIR)"

@@ -454,6 +454,35 @@
 .rme-editor-root { -rme-panel: #f8f9fb; -rme-ink: #202020; -rme-hover: #e3ebf7; }
 .rme-dark { -rme-panel: #303238; -rme-ink: #eeeeee; -rme-hover: #444b58; }
 .rme-high-contrast { -rme-panel: black; -rme-ink: white; -rme-hover: #333333; }
+
+/* The virtual flow also paints empty and recycled cells below the last paragraph. */
+.rme-dark, .rme-high-contrast { -rme-paper: black; -rme-writing: white; }
+.rme-dark .rme-zoom-viewport, .rme-high-contrast .rme-zoom-viewport,
+.rme-dark .rich-text-area .paragraph-list-view, .rme-high-contrast .rich-text-area .paragraph-list-view {
+    -fx-background: -rme-paper;
+    -fx-background-color: -rme-paper;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+}
+.rme-dark .rich-text-area .list-cell, .rme-high-contrast .rich-text-area .list-cell {
+    -fx-background: transparent;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+.rme-dark .rich-text-area .text-flow > Text, .rme-high-contrast .rich-text-area .text-flow > Text,
+.rme-dark .rich-text-area .bulleted-list-shape-1, .rme-high-contrast .rich-text-area .bulleted-list-shape-1,
+.rme-dark .rich-text-area .bulleted-list-shape-3, .rme-high-contrast .rich-text-area .bulleted-list-shape-3 {
+    -fx-fill: -rme-writing;
+}
+.rme-dark .rich-text-area .graphic-box > Shape, .rme-high-contrast .rich-text-area .graphic-box > Shape {
+    -fx-stroke: -rme-writing;
+}
+.rme-dark .rich-text-area .numbered-list-label, .rme-high-contrast .rich-text-area .numbered-list-label {
+    -fx-text-fill: -rme-writing;
+}
+.rme-dark .rme-view-mode-combo, .rme-high-contrast .rme-view-mode-combo {
+    -fx-background-color: -rme-panel;
+}
 .rme-dark .rme-menu-bar, .rme-dark .rme-toolbar, .rme-dark .rme-status-bar,
 .rme-dark .rme-structure-view, .rme-dark .rme-line-number-gutter,
 .rme-high-contrast .rme-menu-bar, .rme-high-contrast .rme-toolbar, .rme-high-contrast .rme-status-bar,
@@ -546,8 +575,8 @@
 
 /* Plugin sidebar */
 .rme-plugin-divider {
-    -fx-background-color: -fx-box-border, -fx-background;
-    -fx-background-insets: 0, 0 1 0 1;
+    -fx-background-color: -fx-background, #747b85;
+    -fx-background-insets: 0, 0 3 0 3;
 }
 .rme-plugin-divider:hover, .rme-plugin-divider:focused {
     -fx-background-color: -fx-accent;

@@ -2,6 +2,7 @@ package de.richmarkdown;
 
 import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.io.WorkspaceSession;
+import de.richmarkdown.plugins.runtime.SandboxLaunchers;
 import de.richmarkdown.settings.ApplicationSettings;
 import de.richmarkdown.ui.UiMode;
 import de.richmarkdown.ui.WorkspaceWindow;
@@ -11,8 +12,10 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 import javafx.animation.PauseTransition;
 import javafx.application.Application;
@@ -52,11 +55,20 @@ public final class PackageVerification extends Application {
             System.setProperty("rme.config.dir", output.resolve("profile").toString());
             System.setProperty("java.util.prefs.userRoot", output.resolve("preferences").toString());
             I18n.setSettingsStore(ApplicationSettings.inMemory());
+            // Exercise the named module's sandbox resource in the actual desktop image.
+            if ("runtime".equals(System.getProperty("org.graalvm.nativeimage.imagecode"))) {
+                SandboxLaunchers.fromInstallation(output.resolve("profile/plugins/runtime"));
+            }
             // Load every supported resource bundle while the native-image agent
             // is active; use English for the comparable screenshots.
             for (String language : I18n.supportedLanguages()) {
                 I18n.setCurrentLanguage(language);
                 I18n.text("menu.file");
+                // Exercise the status bar's numeric formatting even on English build hosts.
+                // de-DE must fall back to the German bundle on JDK 25.
+                Locale formatLocale = "de".equals(language) ? Locale.GERMANY : I18n.locale();
+                new MessageFormat(I18n.text("status.position"), formatLocale)
+                        .format(new Object[] {1234, 5678});
             }
             I18n.setCurrentLanguage("en");
             workspace = new WorkspaceWindow(new WorkspaceSession(output.resolve("workspace.properties")));

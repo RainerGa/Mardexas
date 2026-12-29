@@ -69,7 +69,10 @@ public class RichMarkDownEditorApp extends Application {
         window.restoreSession();
         window.show();
         de.richmarkdown.features.plugins.PluginManager.restoreAtStartup(window.activeDocument());
-        de.richmarkdown.ui.dialogs.CreditsDialog.showOnFirstStart(window);
+        var welcome = de.richmarkdown.ui.dialogs.CreditsDialog.showOnFirstStart(window);
+        if (Boolean.getBoolean("mardexas.verify.startup")) {
+            StartupVerification.check(window, welcome);
+        }
         if (Boolean.getBoolean("mardexas.trace.exit-after-start")) {
             PauseTransition traceDuration = new PauseTransition(Duration.seconds(3));
             traceDuration.setOnFinished(event -> Platform.exit());

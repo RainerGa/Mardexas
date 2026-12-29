@@ -163,10 +163,10 @@ class NativePluginRunnerTest(unittest.TestCase):
     def test_native_metadata_retains_sdk_records_and_guard_without_registering_plugin_bytecode(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with zipfile.ZipFile(root / 'plugin-sdk-1.4.0.jar', 'w') as archive:
+            with zipfile.ZipFile(root / 'plugin-sdk-1.5.0.jar', 'w') as archive:
                 archive.writestr('de/richmarkdown/plugins/PluginRenderers$Result.class', b'')
                 archive.writestr('module-info.class', b'')
-            with zipfile.ZipFile(root / 'plugin-runtime-1.4.0.jar', 'w') as archive:
+            with zipfile.ZipFile(root / 'plugin-runtime-1.5.0.jar', 'w') as archive:
                 archive.writestr('de/richmarkdown/plugins/runtime/PluginRunner.class', b'')
             data = metadata.plugin_metadata(root)
             self.assertEqual(['de.richmarkdown.plugins.PluginRenderers$Result', 'java.lang.Record'],

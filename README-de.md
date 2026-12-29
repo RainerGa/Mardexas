@@ -39,13 +39,13 @@ Mardexas ist eine native Desktop-Anwendung auf Basis von **JavaFX 25**.
 
 ---
 
-## Plugin-Unterstützung in Mardexas 1.4.0
+## Plugin-Unterstützung in Mardexas 1.5.0
 
 Mit der Plugin-API v2 können Entwickler den Editor um eigene Befehle und Dokumentwerkzeuge wie Diagnosen erweitern. Unter Extras → Plugins verwalten lassen sich signierte Pakete aus einer Datei oder von GitHub installieren.
 
-Version 1.4.0 verbessert die Bearbeitung großer Dokumente und baut ihre Seitenansicht schrittweise auf.
+Version 1.5.0 verbessert die Tabellennavigation und erhält senkrechte Striche in Markdown-Tabellenzellen.
 
-[Plugin-Leitfaden](docs/PLUGINS.md) · [Release-Hinweise](releases/1.4.0.md)
+[Plugin-Leitfaden](docs/PLUGINS.md) · [Release-Hinweise](releases/1.5.0.md)
 
 ## Download & Installation
 

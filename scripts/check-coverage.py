@@ -3,14 +3,23 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
+import subprocess
 import xml.etree.ElementTree as ET
 
 
 def class_hashes(directory):
+    # The JPMS descriptor has no executable code. javac can order its constant
+    # pool differently on each platform even for the same module contract.
+    descriptor = directory / "module-info.class"
     classes = {file.relative_to(directory): sha256(file.read_bytes()).digest()
-               for file in directory.rglob("*.class")}
+               for file in directory.rglob("*.class") if file != descriptor}
     if not classes:
         raise SystemExit(f"No compiled classes in {directory}")
+    if descriptor.is_file():
+        declaration = subprocess.check_output(["javap", "-p", str(descriptor)])
+        if declaration.startswith(b'Compiled from "'):
+            declaration = declaration.partition(b"\n")[2]
+        classes[Path(descriptor.name)] = sha256(declaration).digest()
     return classes
 
 

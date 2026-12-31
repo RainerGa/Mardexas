@@ -140,7 +140,7 @@ jobs:
         with:
           name: runtime-windows-2025
           path: plugin-runtime/target/platforms/windows-2025
-      - name: Laufzeitabdeckung mit identischen Klassendateien zusammenführen
+      - name: Laufzeitabdeckung mit identischem Bytecode und Modulvertrag zusammenführen
         run: |
           python3 scripts/check-coverage.py --runtime-inputs plugin-runtime/target/platforms
           cp -r plugin-runtime/target/platforms/ubuntu-24.04/classes plugin-runtime/target/classes

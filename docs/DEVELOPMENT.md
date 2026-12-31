@@ -252,8 +252,10 @@ Ergebnis desselben Ablaufs die bestehende Prüfung erweitern.
 Für die Plugin-Laufzeit sichert die CI die Ausführungsdaten und Klassendateien
 beider Plattformen. Sie prüft anhand der Surefire-Berichte, ob die erwarteten
 Sandbox-Tests erfolgreich ausgeführt wurden. Der gemeinsame Bericht entsteht
-nur bei identischen
-Dateinamen und SHA-256-Prüfsummen sämtlicher Klassendateien. JaCoCo vereinigt
+nur bei identischen Dateinamen und SHA-256-Prüfsummen aller ausführbaren
+Klassendateien. Für `module-info.class` vergleicht die CI die mit `javap`
+ausgelesene Moduldeklaration. Die Reihenfolge der Einträge im Konstantenpool
+dieser Datei kann je nach Plattform variieren. JaCoCo vereinigt
 die tatsächlich ausgeführten Anweisungen. Der Bericht im Artefakt
 `runtime-coverage` wird anschließend auf mehr als 90 Prozent Zeilenabdeckung
 geprüft.

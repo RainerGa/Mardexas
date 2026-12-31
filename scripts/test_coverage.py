@@ -2,6 +2,7 @@
 
 import importlib.util
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -23,6 +24,24 @@ class CoverageTest(unittest.TestCase):
         report.find("counter").set("covered", "91")
         self.assertEqual([], coverage.check("editor", report, {"LINE"}))
         self.assertEqual(["tables BRANCH"], coverage.check("tables", report, {"LINE", "BRANCH"}))
+
+    def test_module_descriptor_compares_declaration_instead_of_constant_pool(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "module-info.java"
+            source.write_text("module sample { requires java.net.http; }")
+            for name, options in (("one", []), ("two", ["-g:none"])):
+                output = root / name
+                subprocess.run(["javac", *options, "-d", str(output), str(source)], check=True)
+                (output / "Example.class").write_bytes(b"identical")
+            first = coverage.class_hashes(root / "one")
+            second = coverage.class_hashes(root / "two")
+            self.assertNotEqual((root / "one/module-info.class").read_bytes(),
+                                (root / "two/module-info.class").read_bytes())
+            self.assertEqual(first, second)
+            source.write_text("module sample { requires java.compiler; }")
+            subprocess.run(["javac", "-d", str(root / "two"), str(source)], check=True)
+            self.assertNotEqual(first, coverage.class_hashes(root / "two"))
 
     def test_requires_matching_class_trees_and_both_execution_files(self):
         with tempfile.TemporaryDirectory() as temp:

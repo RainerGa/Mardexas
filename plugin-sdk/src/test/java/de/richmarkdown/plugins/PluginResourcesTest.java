@@ -28,6 +28,39 @@ class PluginResourcesTest {
         assertThrows(IllegalArgumentException.class, () -> new PluginResources.Resource("r0", 0, "text/html", 1, null));
         assertThrows(IllegalArgumentException.class, () -> new PluginResources.Resource("r0", 0, "image/png", 1, "\ud800"));
     }
+    @Test void referenceLengthAndResourceOrderAreCheckedBeforeExport() {
+        var source = request("doc", 1).source();
+        String reference = "ü".repeat(4096);
+        var resource = new PluginResources.Resource("r0", 0, "image/png", 1, reference);
+        var export = new PluginResources.Export(source, "e", List.of(resource));
+        assertEquals(reference, export.resources().getFirst().reference());
+        assertThrows(IllegalArgumentException.class,
+                () -> new PluginResources.Resource("r0", 0, "image/png", 1, reference + "a"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PluginResources.Export(source, "e", List.of(resource, resource)));
+        var missing = new PluginResources.Resource("r1", 1, "image/png", 1, null);
+        assertThrows(IllegalArgumentException.class,
+                () -> new PluginResources.Export(source, "e", List.of(resource, missing)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PluginResources.Resource("r0", -1, "image/png", 1, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PluginResources.Resource("r0", 0, "image/png", 0, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PluginResources.Resource(null, 0, "image/png", 1, null));
+    }
+
+    @Test void chunkLimitsApplyToBothTheRequestedRangeAndTheActualPayload() {
+        int limit = PluginResources.MAX_TOTAL_BYTES;
+        var read = new PluginResources.Read("doc", 3, "e", "r0", 0, 0);
+        assertThrows(IllegalArgumentException.class, () -> new PluginResources.Read("doc", 3, "e", "r0", limit + 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new PluginResources.Read("doc", 3, "e", "r0", 0, -1));
+        assertThrows(IllegalArgumentException.class, () -> new PluginResources.Chunk(read, 0, "image/png", ""));
+        assertThrows(IllegalArgumentException.class, () -> new PluginResources.Chunk(read, limit + 1, "image/png", ""));
+        String oversized = "A".repeat(((PluginResources.MAX_CHUNK_BYTES + 2) / 3) * 4 + 1);
+        assertThrows(IllegalArgumentException.class, () -> new PluginResources.Chunk(read, 1, "image/png", oversized));
+        assertEquals("", new PluginResources.Chunk(read, limit, "image/png", "").data());
+    }
+
     @Test void byteRangesAndCanonicalChunksDoNotUseDocumentCharacterPositions() {
         var read = new PluginResources.Read("doc", 3, "e", "r0", 1, 4);
         assertEquals("/wA=", new PluginResources.Chunk(read, 3, "image/png", "/wA=").data());

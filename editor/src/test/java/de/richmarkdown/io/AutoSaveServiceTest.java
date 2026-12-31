@@ -31,6 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.nio.file.Files;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -154,5 +155,26 @@ class AutoSaveServiceTest {
     void startAndStopDoNotThrow() {
         assertDoesNotThrow(() -> FxTestUtil.runAndWait(autoSave::start));
         assertDoesNotThrow(() -> FxTestUtil.runAndWait(autoSave::stop));
+    }
+
+    @Test
+    void unreadableRecoveryFileIsRetained() throws Exception {
+        Files.createDirectories(recoveryFile.getParent());
+        Files.write(recoveryFile, new byte[]{(byte) 0xff});
+        assertFalse(FxTestUtil.callAndWait(autoSave::recover));
+        assertTrue(autoSave.hasRecoveryFile());
+    }
+
+    @Test
+    void modifiedBlankOrReadOnlyDocumentDoesNotReplaceRecoveryFile() throws Exception {
+        Files.createDirectories(recoveryFile.getParent());
+        Files.writeString(recoveryFile, "existing");
+        setModifiedContent("   ");
+        invokeSaveIfModified();
+        assertEquals("existing", Files.readString(recoveryFile));
+        setModifiedContent("new");
+        FxTestUtil.runAndWait(() -> editor.getControl().setEditable(false));
+        invokeSaveIfModified();
+        assertEquals("existing", Files.readString(recoveryFile));
     }
 }

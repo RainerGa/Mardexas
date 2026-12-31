@@ -78,8 +78,14 @@ class EditorPluginSettingsTest {
             try {
                 var firstHandle = FxTestUtil.callAndWait(() -> plugins.enable("example.settings")).toCompletableFuture().get(5, TimeUnit.SECONDS);
                 FxTestUtil.runAndWait(() -> {
+                    assertTrue(plugins.hasSettings("example.settings"));
+                    assertFalse(plugins.hasSettings("example.missing"));
+                    plugins.showSettings("example.missing", stage);
                     Menu menu = (Menu)plugins.getMenu().getItems().getFirst();
                     assertTrue(menu.isVisible()); assertEquals(1, menu.getItems().size()); menu.getItems().getFirst().fire();
+                    plugins.showSettings("example.settings", stage);
+                    assertEquals(1, Window.getWindows().stream().filter(Window::isShowing)
+                            .filter(window -> window.getScene().lookup("#plugin-setting-count") != null).count());
                 });
                 // Reading runs on the registry executor; wait for the actual loaded control.
                 de.richmarkdown.GuiTestSupport.awaitCondition(() -> Window.getWindows().stream().anyMatch(window -> {
@@ -93,7 +99,13 @@ class EditorPluginSettingsTest {
                 var denied = FxTestUtil.callAndWait(() -> new EditorPlugins(editor, registry, Set.of()));
                 try {
                     var handle = FxTestUtil.callAndWait(() -> denied.enable("example.settings")).toCompletableFuture().get(5, TimeUnit.SECONDS);
-                    FxTestUtil.runAndWait(() -> assertFalse(denied.getMenu().getItems().getFirst().isVisible()));
+                    FxTestUtil.runAndWait(() -> {
+                        assertFalse(denied.getMenu().getItems().getFirst().isVisible());
+                        assertFalse(denied.hasSettings("example.settings"));
+                        denied.showSettings("example.settings", stage);
+                        assertFalse(Window.getWindows().stream().filter(Window::isShowing)
+                                .anyMatch(window -> window.getScene().lookup("#plugin-setting-count") != null));
+                    });
                     assertThrows(Exception.class, () -> handle.readSettings().toCompletableFuture().get(2, TimeUnit.SECONDS));
                 } finally { FxTestUtil.runAndWait(denied::close); }
             } finally { FxTestUtil.runAndWait(() -> { plugins.close(); stage.hide(); }); }

@@ -174,7 +174,7 @@ public final class PackageVerification extends Application {
         return report;
     }
 
-    private static void writePpm(Image image, Path destination) throws IOException {
+    static void writePpm(Image image, Path destination) throws IOException {
         try (OutputStream stream = Files.newOutputStream(destination)) {
             int width = (int) image.getWidth();
             int height = (int) image.getHeight();

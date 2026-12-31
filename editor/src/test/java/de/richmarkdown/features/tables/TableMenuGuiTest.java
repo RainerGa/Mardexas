@@ -29,7 +29,7 @@ class TableMenuGuiTest {
     private MenuBar bar;
 
     @BeforeAll static void toolkit() throws Exception { FxTestUtil.startToolkit(); }
-    @AfterEach void close() { if (stage != null) FxTestUtil.runAndWait(stage::close); }
+    @AfterEach void close() { FxTestUtil.hideAllWindows(); }
 
     private void open(String markdown) throws Exception {
         FxTestUtil.runAndWait(() -> {
@@ -72,6 +72,37 @@ class TableMenuGuiTest {
             editor.goToPosition(model.getTextBuffer().getInternalPosition(exported));
         });
         GuiTestSupport.pulses();
+    }
+
+    @Test void typingSpaceAtEndOfTableCellKeepsTableAtTheSameScreenPosition() throws Exception {
+        open("Absatz vor der Tabelle.\n\n".repeat(45)
+                + "| Name | Zahl |\n| --- | --- |\n| AlphaBeta | Zielwert |\n\n"
+                + "Nach der Tabelle.\n\n".repeat(45));
+        String original = FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText());
+        int start = original.indexOf("AlphaBeta\u200bZielwert");
+        assertTrue(start >= 0);
+        int position = start + "AlphaBeta".length();
+        go(position);
+        assertTrue(FxTestUtil.callAndWait(() -> editor.getControl().isFocused()));
+        assertEquals(position, caret());
+        assertTrue(scroll() > 0 && scroll() < 1, "The table must be inside a scrollable document");
+        double before = tableAnchorScreenY();
+        GuiTestSupport.key(KeyCode.SPACE);
+        assertEquals(position + 1, caret());
+        assertEquals(original.replace("AlphaBeta\u200bZielwert", "AlphaBeta \u200bZielwert"),
+                FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText()));
+        assertEquals(before, tableAnchorScreenY(), 0.5, "Typing a space must not move the table vertically");
+    }
+
+    private double tableAnchorScreenY() {
+        return FxTestUtil.callAndWait(() -> {
+            Node table = editor.getControl().lookup(".table");
+            assertNotNull(table, "The table must be rendered");
+            double y = table.localToScreen(table.getBoundsInLocal()).getMinY();
+            var viewport = editor.getControl().localToScreen(editor.getControl().getBoundsInLocal());
+            assertTrue(y >= viewport.getMinY() && y < viewport.getMaxY(), "The table must be visible");
+            return y;
+        });
     }
 
     @Test void transposingThroughVisibleMenuKeepsCaretAndViewportAndIsUndoable() throws Exception {
@@ -119,6 +150,35 @@ class TableMenuGuiTest {
         GuiTestSupport.pulses();
         assertEquals(original, markdown());
         assertEquals(previous, caret());
+    }
+
+    @Test void visibleRowDialogCanBeCancelledAndConfirmedWithANonDefaultRow() throws Exception {
+        open("| Name | Zahl |\n| --- | --- |\n| Alpha | 2 |");
+        go(0);
+        String original = markdown();
+        duplicateRow(false);
+        assertEquals(original, markdown());
+        duplicateRow(true);
+        assertEquals(original + "\n| Alpha | 2 |", markdown());
+    }
+
+    private void duplicateRow(boolean confirm) {
+        FxTestUtil.runAndWait(() -> {
+            var item = menu.getItems().stream().filter(entry -> "table.duplicateRow".equals(entry.getId()))
+                    .findFirst().orElseThrow();
+            javafx.application.Platform.runLater(item::fire);
+        });
+        FxTestUtil.runAndWait(() -> {
+            var dialog = Window.getWindows().stream().filter(window -> window != stage && window.isShowing())
+                    .map(window -> window.getScene().getRoot()).filter(javafx.scene.control.DialogPane.class::isInstance)
+                    .map(javafx.scene.control.DialogPane.class::cast).findFirst().orElseThrow();
+            var field = (javafx.scene.control.TextField) dialog.lookup(".text-field");
+            assertEquals("1", field.getText());
+            field.setText("2");
+            var action = confirm ? javafx.scene.control.ButtonType.OK : javafx.scene.control.ButtonType.CANCEL;
+            ((javafx.scene.control.Button) dialog.lookupButton(action)).fire();
+        });
+        FxTestUtil.flushFxEvents();
     }
 
     @Test void menuDisablesTableOperationsOutsideTablesAndMutationsInReadonlyMode() throws Exception {

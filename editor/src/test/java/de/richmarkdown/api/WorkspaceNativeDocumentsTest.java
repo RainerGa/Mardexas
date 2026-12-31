@@ -134,6 +134,69 @@ class WorkspaceNativeDocumentsTest {
         });
     }
 
+    private record Transform(String operation, String arguments, String rows) {
+        @Override public String toString() { return operation; }
+    }
+
+    private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> tableContexts() {
+        var neighbors = java.util.List.of("- 😀 Eins\n- Zwei", "7. Sieben\n8. Acht", "- [ ] Offen\n- [x] Fertig",
+                "1. Oben\n  - Unten\n2. Danach");
+        var operations = java.util.List.of(
+                new Transform("SORT", "\"column\":1,\"numeric\":true", "Name|Amount|A|1|B|3"),
+                new Transform("TRANSPOSE", "", "Name|B|A|Amount|3|1"),
+                new Transform("DUPLICATE_ROW", "\"row\":1", "Name|Amount|B|3|B|3|A|1"),
+                new Transform("DUPLICATE_COLUMN", "\"column\":1", "Name|Amount|Amount|B|3|3|A|1|1"),
+                new Transform("MOVE_ROW", "\"row\":1,\"to\":2", "Name|Amount|A|1|B|3"),
+                new Transform("MOVE_COLUMN", "\"column\":1,\"to\":0", "Amount|Name|3|B|1|A"),
+                new Transform("SPLIT", "\"row\":2", "Name|Amount|B|3\n\nName|Amount|A|1"),
+                new Transform("JOIN_NEXT", "\"omitSecondHeader\":true", "Name|Amount|B|3|A|1|C|7"),
+                new Transform("SET_CELL", "\"row\":1,\"column\":0,\"text\":\"😀 X\"", "Name|Amount|😀 X|3|A|1"),
+                new Transform("CLEAR_CELL", "\"row\":1,\"column\":0", "Name|Amount||3|A|1"),
+                new Transform("ALIGN_CELL", "\"row\":1,\"column\":0,\"alignment\":\"CENTER\"", "Name|Amount|B|3|A|1"),
+                new Transform("INSERT_ROW", "\"row\":1", "Name|Amount|||B|3|A|1"),
+                new Transform("REMOVE_ROW", "\"row\":1", "Name|Amount|A|1"),
+                new Transform("INSERT_COLUMN", "\"column\":1", "Name||Amount|B||3|A||1"),
+                new Transform("REMOVE_COLUMN", "\"column\":1", "Name|B|A"),
+                new Transform("PASTE", "\"row\":1,\"column\":0,\"cells\":[[\"X\",\"0\"],[\"Y\",\"4\"]]", "Name|Amount|X|0|Y|4"),
+                new Transform("CALCULATE", "\"column\":1,\"calculation\":\"SUM\",\"destinationRow\":2,\"destinationColumn\":1",
+                        "Name|Amount|B|3|A|4"));
+        assertEquals(WorkspaceNative.TableAction.values().length, operations.size());
+        return neighbors.stream().flatMap(before -> neighbors.stream().flatMap(after -> operations.stream()
+                .map(operation -> org.junit.jupiter.params.provider.Arguments.of(before, after, operation))));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{index} {0} → {2} → {1}")
+    @org.junit.jupiter.params.provider.MethodSource("tableContexts")
+    void tableActionsRespectExactScopeAndPreserveNeighboringLists(String before, String after, Transform action) {
+        var parser = new MarkdownParser();
+        var writer = new de.richmarkdown.markdown.MarkdownWriter();
+        String grid = "| Name | Amount |\n| --- | --- |\n| B | 3 |\n| A | 1 |";
+        boolean joining = action.operation().equals("JOIN_NEXT");
+        if (joining) grid += "\n\n| Name | Amount |\n| --- | --- |\n| C | 7 |";
+        String markdown = before + "\n\n" + grid + "\n\n" + after;
+        var source = parser.parseInto(markdown);
+        int start = source.getText().indexOf("Name");
+        int limit = source.getText().lastIndexOf("\n\n");
+        var payload = JsonParser.parseString("{\"operation\":\"" + action.operation() + "\""
+                + (action.arguments().isEmpty() ? "" : "," + action.arguments()) + "}").getAsJsonObject();
+        payload.addProperty("position", start + 1);
+        var kind = WorkspaceNative.Kind.TABLE_TRANSFORM;
+        assertThrows(IllegalArgumentException.class, () -> edit(source, kind, payload, start + 1, limit));
+        assertThrows(IllegalArgumentException.class, () -> edit(source, kind, payload, start, limit - 1));
+        var result = edit(source, kind, payload, start, limit);
+        assertEquals(source.getText().substring(0, start) + action.rows().replace('|', '\u200b')
+                + source.getText().substring(limit), result.getText());
+        var table = TableDocuments.at(result, start).orElseThrow().data();
+        if (action.operation().equals("ALIGN_CELL")) {
+            assertEquals(javafx.scene.text.TextAlignment.CENTER, table.rows().get(1).getFirst().alignment());
+        }
+        String saved = writer.write(result);
+        assertTrue(saved.startsWith(before + "\n\n"));
+        assertTrue(saved.endsWith("\n\n" + after));
+        assertEquals(saved, writer.write(parser.parseInto(saved)));
+        assertEquals(markdown, writer.write(source));
+    }
+
     @Test void chapterMoveIncludesChildrenAndRejectsCrossingScope() throws Exception {
         FxTestUtil.runAndWait(() -> {
             var source = new MarkdownParser().parseInto("# First\n\n## Child\n\nBody\n\n# Second\n\nOther");

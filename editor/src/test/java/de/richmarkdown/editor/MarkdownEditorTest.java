@@ -43,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * TDD Phase 1: Word-ähnliches Editieren (PROJEKTPLAN 7.1, 4.5).
@@ -1345,5 +1346,54 @@ class MarkdownEditorTest {
         flush();
 
         assertEquals(before, FxTestUtil.callAndWait(editor::getMarkdown));
+    }
+
+    @Test
+    void actionHandlerEndsEmptyHeadingAndStartsBodyAfterNonemptyHeading() {
+        editor.applyHeading(2);
+        flush();
+        FxTestUtil.runAndWait(() -> rta.getOnAction().handle(new ActionEvent()));
+        type("Title");
+        assertEquals(MarkdownStyles.DEFAULT_FONT_SIZE, textDecorationAt(0).getFontSize());
+        editor.applyHeading(1);
+        flush();
+        FxTestUtil.runAndWait(() -> rta.getOnAction().handle(new ActionEvent()));
+        type("body");
+        assertEquals("Title\nbody", document().getText());
+        assertEquals(MarkdownStyles.DEFAULT_FONT_SIZE, textDecorationAt(6).getFontSize());
+    }
+
+    @Test
+    void actionHandlerExitsEmptyQuoteAndDedentsEmptyNestedList() {
+        editor.applyQuote();
+        flush();
+        FxTestUtil.runAndWait(() -> rta.getOnAction().handle(new ActionEvent()));
+        type("text");
+        assertEquals(0, paragraphDecorationAt(0).getIndentationLevel());
+        enter();
+        FxTestUtil.runAndWait(() -> rta.getActionFactory().decorate(ParagraphDecoration.builder().presets()
+                .graphicType(ParagraphDecoration.GraphicType.BULLETED_LIST).indentationLevel(2).build())
+                .execute(new ActionEvent()));
+        flush();
+        FxTestUtil.runAndWait(() -> rta.getOnAction().handle(new ActionEvent()));
+        type("item");
+        assertEquals("text\nitem", document().getText());
+        assertEquals(1, paragraphDecorationAt(5).getIndentationLevel());
+    }
+
+    @Test
+    void invalidHeadingAndSynchronousSaveWithHooksLeaveDocumentUntouched(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+        type("draft");
+        var target = directory.resolve("draft.md").toFile();
+        FxTestUtil.runAndWait(() -> {
+            assertThrows(IllegalArgumentException.class, () -> editor.applyHeading(7));
+            editor.addActionHook(request -> java.util.concurrent.CompletableFuture.completedFuture(request.text()));
+            assertThrows(java.io.IOException.class, () -> editor.save(target));
+            assertTrue(editor.getCurrentFile().isEmpty());
+            assertTrue(editor.getDiskFingerprint().isEmpty());
+            assertFalse(target.exists());
+        });
+        assertEquals("draft", document().getText());
     }
 }

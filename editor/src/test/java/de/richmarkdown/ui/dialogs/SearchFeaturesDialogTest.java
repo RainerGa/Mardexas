@@ -85,4 +85,64 @@ class SearchFeaturesDialogTest {
         } finally { FxTestUtil.runAndWait(dialog::close); }
     }
 
+
+    @Test void confirmedReplacementUpdatesOnlySelectedFilesAndClearsResults() throws Exception {
+        Path first = Files.writeString(directory.resolve("a.md"), "needle one");
+        Path second = Files.writeString(directory.resolve("b.md"), "needle two");
+        var opened = new java.util.concurrent.atomic.AtomicReference<Path>();
+        var dialog = FxTestUtil.callAndWait(() -> {
+            var d = new FolderSearchDialog(null, opened::set);
+            d.show();
+            d.directory.setText(directory.toString());
+            d.query.setText("needle");
+            d.replacement.setText("new");
+            d.search();
+            d.search();
+            return d;
+        });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+            while (FxTestUtil.callAndWait(() -> dialog.preview.getText().isEmpty()) && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+            }
+            FxTestUtil.runAndWait(() -> {
+                assertEquals(2, dialog.files.getItems().size());
+                dialog.files.fireEvent(new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
+                        1, 1, 1, 1, javafx.scene.input.MouseButton.PRIMARY, 2,
+                        false, false, false, false, false, false, false, false, false, true, null));
+                assertEquals(first, opened.get());
+                var apply = (Button) dialog.getScene().lookup("#folder-search-apply");
+                var buttons = dialog.getScene().getRoot().lookupAll(".button").stream()
+                        .filter(Button.class::isInstance).map(Button.class::cast).toList();
+                buttons.stream().filter(b -> List.of("Keine auswählen", "Select none").contains(b.getText()))
+                        .findFirst().orElseThrow().fire();
+                apply.fire();
+                assertTrue(dialog.status.getText().contains("ausgewählt") || dialog.status.getText().contains("selected"));
+                buttons.stream().filter(b -> List.of("Alle auswählen", "Select all").contains(b.getText()))
+                        .findFirst().orElseThrow().fire();
+                dialog.files.applyCss();
+                dialog.files.layout();
+                var check = dialog.files.lookupAll(".check-box").stream().filter(CheckBox.class::isInstance)
+                        .map(CheckBox.class::cast).filter(b -> b.getText().contains("b.md")).findFirst().orElseThrow();
+                check.fire();
+                javafx.application.Platform.runLater(() -> {
+                    for (var window : List.copyOf(javafx.stage.Window.getWindows())) {
+                        if (window.getScene().getRoot() instanceof DialogPane pane) {
+                            ((Button) pane.lookupButton(ButtonType.OK)).fire();
+                        }
+                    }
+                });
+                apply.fire();
+            });
+            while (FxTestUtil.callAndWait(() -> !dialog.files.getItems().isEmpty()) && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+            }
+            assertEquals("new one", Files.readString(first));
+            assertEquals("needle two", Files.readString(second));
+            assertTrue(FxTestUtil.callAndWait(() -> dialog.preview.getText().isEmpty()));
+            assertTrue(FxTestUtil.callAndWait(() -> dialog.status.getText()).contains(".bak"));
+        } finally {
+            FxTestUtil.runAndWait(dialog::close);
+        }
+    }
 }

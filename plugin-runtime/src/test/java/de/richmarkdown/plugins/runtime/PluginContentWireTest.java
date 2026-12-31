@@ -7,6 +7,21 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PluginContentWireTest {
+    @Test void linkSpansRequireAtLeastOneAndAtMostOneThousandEntries() {
+        var links = new com.google.gson.JsonObject();
+        links.addProperty("documentId", "doc");
+        links.addProperty("revision", 2);
+        var spans = new com.google.gson.JsonArray();
+        links.add("spans", spans);
+        assertThrows(java.io.IOException.class, () -> PluginWire.links(links));
+        for (int i = 0; i < 1000; i++) {
+            spans.add(PluginWire.JSON.toJsonTree(new DocumentLinks.Span(i, i + 1, "")));
+        }
+        assertEquals(1000, assertDoesNotThrow(() -> PluginWire.links(links)).spans().size());
+        spans.add(com.google.gson.JsonNull.INSTANCE);
+        assertThrows(java.io.IOException.class, () -> PluginWire.links(links));
+    }
+
     @Test void roundTripsLinksImagesAndBlocksIncludingRemoval() throws Exception {
         var links = new DocumentLinks("doc", 2, List.of(new DocumentLinks.Span(0, 1, "https://example.org")));
         assertEquals(links, PluginWire.links(PluginWire.JSON.toJsonTree(links)));

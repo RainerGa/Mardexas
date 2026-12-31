@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile SDK, runtime, text model, editor and demos with installed VS Code ECJ and workspace preferences.
+"""Compile SDK, runtime, emoji, text model, editor and demos with installed VS Code ECJ and workspace preferences.
 
 Prepare: mvn -f editor/pom.xml dependency:build-classpath -Dmdep.outputFile=target/diagnostics-classpath.txt
 Pass --settings to choose the actual VS Code Java workspace preferences explicitly.
@@ -19,7 +19,8 @@ cp = (root/'editor/target/diagnostics-classpath.txt').read_text().strip().split(
 mp = [p for p in cp if not (Path(p).name.startswith('javafx-') and not Path(p).stem.endswith(('-linux','-win','-mac','-mac-aarch64')))]
 results = {}
 compiled_main = []
-for module, release in (('plugin-sdk', '25'), ('plugin-runtime', '25'), ('rich-text-area/rta', '21'),
+local_modules = ('emoji-noto-', 'plugin-sdk-', 'plugin-runtime-', 'rich-text-area-')
+for module, release in (('emoji-noto', '21'), ('plugin-sdk', '25'), ('plugin-runtime', '25'), ('rich-text-area/rta', '21'),
                         ('editor', '25'), ('integration-demos', '25')):
     out = root/module/'target/ecj'; out.mkdir(parents=True, exist_ok=True)
     # Preserve workspace diagnostics, applying this module's actual Java release.
@@ -32,7 +33,8 @@ for module, release in (('plugin-sdk', '25'), ('plugin-runtime', '25'), ('rich-t
     module_settings = out/'compiler.prefs'
     module_settings.write_text(settings_text)
     for kind in ('main', 'test'):
-        sources = sorted((root/module/f'src/{kind}/java').rglob('*.java'))
+        source_root = 'test/java' if module == 'emoji-noto' and kind == 'test' else f'src/{kind}/java'
+        sources = sorted((root/module/source_root).rglob('*.java'))
         if module == 'rich-text-area/rta' and kind == 'test':
             # Match the fork-tests profile: historical tests target other upstream APIs.
             pom = ET.parse(root/module/'pom.xml')
@@ -50,10 +52,10 @@ for module, release in (('plugin-sdk', '25'), ('plugin-runtime', '25'), ('rich-t
         command = [str(java), '-jar', str(plugins[-1]), '--release', release, '-encoding', 'UTF-8',
                    '-properties', str(module_settings), '-d', str(out/kind)]
         if kind == 'main':
-            paths = compiled_main + [p for p in mp if not Path(p).name.startswith(('plugin-sdk-', 'plugin-runtime-', 'rich-text-area-')) and not (module == 'integration-demos' and Path(p).name.startswith('RichMarkDownEditor-'))]
+            paths = compiled_main + [p for p in mp if not Path(p).name.startswith(local_modules) and not (module == 'integration-demos' and Path(p).name.startswith('RichMarkDownEditor-'))]
             command += ['--module-path', os.pathsep.join(paths)]
         else:
-            command += ['-classpath', os.pathsep.join([str(out/'main')] + compiled_main + [p for p in cp if not Path(p).name.startswith(('plugin-sdk-', 'plugin-runtime-', 'rich-text-area-')) and not (module == 'integration-demos' and Path(p).name.startswith('RichMarkDownEditor-'))])]
+            command += ['-classpath', os.pathsep.join([str(out/'main')] + compiled_main + [p for p in cp if not Path(p).name.startswith(local_modules) and not (module == 'integration-demos' and Path(p).name.startswith('RichMarkDownEditor-'))])]
         command += ['@'+str(sourcefile)]
         with (out/f'{kind}.log').open('w') as log:
             results[f'{module}/{kind}'] = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode

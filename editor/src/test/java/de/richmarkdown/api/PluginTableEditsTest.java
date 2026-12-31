@@ -16,6 +16,33 @@ class PluginTableEditsTest {
     private static DocumentTableEdit edit(int position, DocumentTableEdit.Operation operation, DocumentTable table) {
         return new DocumentTableEdit("doc", 1, position, operation, table);
     }
+    @org.junit.jupiter.params.ParameterizedTest(name = "{index} {0} → Plugin-Tabelle → {1}")
+    @org.junit.jupiter.params.provider.MethodSource("adjacentBlocks")
+    void pluginInsertReplaceRemoveRoundTripsKeepBothBlocks(String before, String after) {
+        var parser = new de.richmarkdown.markdown.MarkdownParser();
+        var writer = new de.richmarkdown.markdown.MarkdownWriter();
+        var source = parser.parseInto(before + "\n\n" + after);
+        int start = source.getText().indexOf("\n\n") + 2;
+        var inserted = PluginTableEdits.apply(source, edit(start, DocumentTableEdit.Operation.INSERT, TABLE));
+        assertEquals(TABLE, PluginTableEdits.read(inserted, new DocumentPosition("doc", 1, start), false).table());
+        String saved = writer.write(inserted);
+        assertEquals(before + "\n\n| a😀 | b |\n| :---: | ---: |\n| c |  |\n\n" + after, saved);
+        var reopened = parser.parseInto(saved);
+        var replacement = new DocumentTable(List.of(List.of(
+                new DocumentTable.Cell("A|B", DocumentTable.Alignment.LEFT))));
+        var replaced = PluginTableEdits.apply(reopened, edit(start + 3, DocumentTableEdit.Operation.REPLACE, replacement));
+        assertEquals(before + "\n\n| A\\|B |\n| --- |\n\n" + after, writer.write(replaced));
+        var removed = PluginTableEdits.apply(replaced, edit(start, DocumentTableEdit.Operation.REMOVE, null));
+        assertEquals(writer.write(source), writer.write(removed));
+        assertNull(PluginTableEdits.read(removed, new DocumentPosition("doc", 1, start), false).table());
+    }
+
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> adjacentBlocks() {
+        var blocks = List.of("- Liste", "5. Nummer", "- [x] Aufgabe", "**😀 Text**");
+        return blocks.stream().flatMap(before -> blocks.stream()
+                .map(after -> org.junit.jupiter.params.provider.Arguments.of(before, after)));
+    }
+
     @Test void insertsWholeParagraphsAndReadsUtf16CellBoundsAlignmentAndLiteralText() {
         var source = new Document("beforeafter");
         var result = PluginTableEdits.apply(source, edit(6, DocumentTableEdit.Operation.INSERT, TABLE));
@@ -89,6 +116,35 @@ class PluginTableEditsTest {
         assertThrows(Exception.class, () -> PluginTableEdits.apply(new Document(""), edit(0, DocumentTableEdit.Operation.INSERT,
                 new DocumentTable(List.of(List.of(splitEmoji))))));
     }
+    @Test void limitsHostFormattingAndLinksBeforeReturningRichCellsToPlugins() {
+        var position = new DocumentPosition("doc", 1, 0);
+        assertNull(PluginTableEdits.readRich(new Document("plain"), position, false).table());
+        var valid = PluginTableEdits.readRich(styledCell(DocumentTable.MAX_SPANS / 2, "https://example.org/"),
+                position, true);
+        assertTrue(valid.readOnly());
+        var cell = valid.table().rows().getFirst().getFirst();
+        assertEquals(DocumentTable.MAX_SPANS / 2, cell.links().size());
+        assertEquals(DocumentTable.MAX_SPANS / 2, cell.formatting().size());
+        for (Document source : List.of(styledCell(DocumentTable.MAX_SPANS + 1, null),
+                styledCell(DocumentTable.MAX_SPANS / 2 + 1, "https://example.org/"),
+                styledCell(20, "https://example.org/" + "a".repeat(1800)))) {
+            assertNotNull(PluginTableEdits.read(source, position, false).table());
+            var failure = assertThrows(IllegalArgumentException.class,
+                    () -> PluginTableEdits.readRich(source, position, false));
+            assertEquals("Table metadata exceeds limit", failure.getMessage());
+        }
+    }
+
+    private static Document styledCell(int length, String url) {
+        var paragraph = ParagraphDecoration.builder().presets().tableDecoration(new TableDecoration(1, 1)).build();
+        var runs = new java.util.ArrayList<DecorationModel>();
+        for (int i = 0; i < length; i++) {
+            var style = TextDecoration.builder().presets().url(url == null ? null : url + i).build();
+            runs.add(new DecorationModel(i, 1, style, paragraph));
+        }
+        return new Document("x".repeat(length), runs, 0);
+    }
+
     @Test void structurePaginationIncludesListsHeadingsTablesAndExplicitEmptyFinalParagraph() {
         var inserted = PluginTableEdits.apply(new Document("title\nbody\n"), edit(6, DocumentTableEdit.Operation.INSERT, TABLE));
         var heading = new DocumentParagraphFormatting("doc", 1, List.of(new DocumentParagraphFormatting.Span(0, 6,

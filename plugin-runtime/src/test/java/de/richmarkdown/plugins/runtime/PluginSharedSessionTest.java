@@ -46,6 +46,430 @@ class PluginSharedSessionTest {
         JsonFrames.write(output, PluginWire.response(id, contributions()));
     }
 
+    private PluginRegistry callbackRegistry(Set<String> grants, ScriptBody body) throws Exception {
+        return callbackRegistry(grants, Map.of(), body);
+    }
+
+    private PluginRegistry callbackRegistry(Set<String> grants, Map<String, Set<PluginServicePolicy.Endpoint>> endpoints,
+            ScriptBody body) throws Exception {
+        var fixture = new TestPackages(Set.of());
+        var policy = new PluginPolicy(fixture.policy.publishers(), Set.of("test.plugin"), Set.of(), grants);
+        var store = new PluginStore(temporary.resolve("callbacks"));
+        var metadata = """
+                {"id":"test.plugin","version":"2","apiVersion":2,"minimumApiRevision":11,
+                 "publisher":"test","entryPoint":"example.Tools","permissions":%s}
+                """.formatted(PluginWire.JSON.toJson(grants));
+        store.install(fixture.archive(metadata.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "test.plugin", policy);
+        return new PluginRegistry(store, policy.withExternalServices(endpoints), _ -> new Script((input, output) -> {
+            long id = PluginWire.id(JsonFrames.read(input).getAsJsonObject());
+            JsonFrames.write(output, PluginWire.response(id, new PluginContributions(List.of())));
+            body.run(input, output);
+        }), _ -> { }, Duration.ofSeconds(4));
+    }
+
+    private static PluginRegistry.Handle startCallbacks(PluginRegistry registry, Set<String> grants) throws Exception {
+        return registry.start("test.plugin", Set.of("doc"), context("doc", new AtomicInteger()), () -> { }, grants)
+                .toCompletableFuture().get(4, TimeUnit.SECONDS);
+    }
+
+    private static com.google.gson.JsonObject service(InputStream input, OutputStream output, long id,
+            String method, Object argument) throws IOException {
+        JsonFrames.write(output, PluginWire.request(id, method, argument));
+        return JsonFrames.read(input).getAsJsonObject();
+    }
+
+    @Test void v2LifecycleDeliversDeltasBeforeCloseAndIgnoresUnregisteredDocuments() throws Exception {
+        var grants = Set.of("document.events.v2");
+        var observed = new CopyOnWriteArrayList<DocumentEventV2>();
+        try (var registry = callbackRegistry(grants, (input, output) -> {
+            for (var frame = JsonFrames.read(input); frame != null; frame = JsonFrames.read(input)) {
+                var request = frame.getAsJsonObject();
+                observed.add(PluginV2Wire.read(request.get("argument"), DocumentEventV2.class));
+                JsonFrames.write(output, PluginWire.response(PluginWire.id(request), true));
+            }
+        })) {
+            var handle = startCallbacks(registry, grants);
+            var opened = new DocumentEventV2("doc", 1, DocumentEventV2.Kind.OPENED, List.of(), 0, 0, 0);
+            var changed = new DocumentEventV2("doc", 2, DocumentEventV2.Kind.CHANGED,
+                    List.of(new DocumentEventV2.TextDelta(1, 0, 1)), 2, 2, 2, 1);
+            var closed = new DocumentEventV2("doc", 2, DocumentEventV2.Kind.CLOSED, List.of(), 2, 2, 2);
+            var foreign = new DocumentEventV2("other", 2, DocumentEventV2.Kind.CLOSED, List.of(), 0, 0, 0);
+            handle.offerDocumentEventV2(foreign);
+            handle.offerDocumentEventV2(opened);
+            handle.offerDocumentEventV2(changed);
+            handle.closeDocumentEventV2(closed).toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertEquals(List.of(opened, changed, closed), observed);
+            var denied = assertThrows(ExecutionException.class,
+                    () -> handle.closeDocumentEventV2(foreign).toCompletableFuture().get(4, TimeUnit.SECONDS));
+            assertInstanceOf(SecurityException.class, denied.getCause());
+            handle.close();
+            handle.closeDocumentEventV2(closed).toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertEquals(List.of(opened, changed, closed), observed);
+        }
+    }
+
+    @Test void terminalEventWaitsForPausedRunnerAndPreservesPendingDeltas() throws Exception {
+        var grants = Set.of("document.events.v2");
+        var observed = new CopyOnWriteArrayList<DocumentEventV2>();
+        try (var registry = callbackRegistry(grants, (input, output) -> {
+            for (var frame = JsonFrames.read(input); frame != null; frame = JsonFrames.read(input)) {
+                var request = frame.getAsJsonObject();
+                observed.add(PluginV2Wire.read(request.get("argument"), DocumentEventV2.class));
+                JsonFrames.write(output, PluginWire.response(PluginWire.id(request), true));
+            }
+        })) {
+            var handle = startCallbacks(registry, grants);
+            var opened = new DocumentEventV2("doc", 1, DocumentEventV2.Kind.OPENED, List.of(), 0, 0, 0);
+            var closed = new DocumentEventV2("doc", 1, DocumentEventV2.Kind.CLOSED, List.of(), 0, 0, 0);
+            handle.pause();
+            var terminal = handle.closeDocumentEventV2(closed).toCompletableFuture();
+            assertFalse(terminal.isDone());
+            handle.resume();
+            terminal.get(4, TimeUnit.SECONDS);
+            assertEquals(List.of(closed), observed);
+            handle.pause();
+            handle.offerDocumentEventV2(opened);
+            var next = handle.closeDocumentEventV2(closed).toCompletableFuture();
+            assertThrows(TimeoutException.class, () -> next.get(250, TimeUnit.MILLISECONDS));
+            handle.resume();
+            next.get(4, TimeUnit.SECONDS);
+            assertEquals(List.of(closed, opened, closed), observed);
+        }
+    }
+
+    @Test void v2CallbacksRespectDocumentScopePauseAndViewGeneration() throws Exception {
+        var grants = Set.of("ui.panels", "editor.widgets", "editor.keyhooks", "editor.interactions",
+                "document.lifecycle.hooks", "document.fields");
+        var observed = new CopyOnWriteArrayList<String>();
+        try (var registry = callbackRegistry(grants, (input, output) -> {
+            for (var frame = JsonFrames.read(input); frame != null; frame = JsonFrames.read(input)) {
+                var request = frame.getAsJsonObject();
+                String method = request.get("method").getAsString();
+                observed.add(method);
+                Object value = switch (method) {
+                    case "editor.hook" -> EditorHooks.Result.declined();
+                    case "field.refresh" -> "updated";
+                    default -> true;
+                };
+                JsonFrames.write(output, PluginWire.response(PluginWire.id(request), value));
+            }
+        })) {
+            var handle = startCallbacks(registry, grants);
+            var widget = new WidgetActionEvent("doc", 1, "check", true);
+            var click = new UiEvent("doc", "view", "button", "click", Map.of());
+            var foreign = new DocumentModelV2.Field(0, "PLUGIN_FIELD", "reference", "", "", "value",
+                    "other.plugin", "reference", "{}");
+            assertInstanceOf(SecurityException.class, assertThrows(ExecutionException.class,
+                    () -> handle.refreshField("doc", foreign).toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            assertInstanceOf(SecurityException.class, assertThrows(ExecutionException.class,
+                    () -> handle.showView("other").toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            assertInstanceOf(SecurityException.class, assertThrows(ExecutionException.class,
+                    () -> handle.widgetAction(new WidgetActionEvent("other", 1, "check", true))
+                            .toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            assertInstanceOf(SecurityException.class, assertThrows(ExecutionException.class,
+                    () -> handle.uiEvent(new UiEvent("other", "view", "button", "click", Map.of()))
+                            .toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            handle.pause();
+            assertInstanceOf(RejectedExecutionException.class, assertThrows(ExecutionException.class,
+                    () -> handle.widgetAction(widget).toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            assertInstanceOf(RejectedExecutionException.class, assertThrows(ExecutionException.class,
+                    () -> handle.uiEvent(click).toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            handle.resume();
+            handle.uiEvent(click, handle.generation() + 1).toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertTrue(observed.isEmpty());
+            handle.showView("doc").toCompletableFuture().get(4, TimeUnit.SECONDS);
+            handle.widgetAction(widget).toCompletableFuture().get(4, TimeUnit.SECONDS);
+            handle.uiEvent(click).toCompletableFuture().get(4, TimeUnit.SECONDS);
+            for (String kind : List.of("ENTER", "LINK", "WILL_SAVE")) {
+                var request = new EditorHooks.Request("doc", 1, "host", kind, 0, "abc");
+                assertEquals(EditorHooks.Result.declined(),
+                        handle.editorHook(request).toCompletableFuture().get(4, TimeUnit.SECONDS));
+            }
+            var field = new DocumentModelV2.Field(0, "PLUGIN_FIELD", "reference", "", "", "value",
+                    "test.plugin", "reference", "{}");
+            assertEquals("updated", handle.refreshField("doc", field).toCompletableFuture().get(4, TimeUnit.SECONDS));
+            assertEquals(List.of("ui.show", "widget.action", "ui.event", "editor.hook", "editor.hook",
+                    "editor.hook", "field.refresh"), observed);
+        }
+    }
+
+    @Test void invalidCallbackResultsAndRejectedActionsLeaveTheRunnerAvailable() throws Exception {
+        var grants = Set.of("editor.widgets", "ui.panels", "editor.keyhooks", "document.fields");
+        try (var registry = callbackRegistry(grants, (input, output) -> {
+            for (var frame = JsonFrames.read(input); frame != null; frame = JsonFrames.read(input)) {
+                var request = frame.getAsJsonObject();
+                long id = PluginWire.id(request);
+                var response = switch (request.get("method").getAsString()) {
+                    case "widget.action", "ui.event" -> PluginWire.failure(id);
+                    case "editor.hook" -> PluginWire.response(id, "invalid");
+                    case "field.refresh" -> PluginWire.response(id, "x".repeat(16385));
+                    default -> PluginWire.response(id, true);
+                };
+                JsonFrames.write(output, response);
+            }
+        })) {
+            var handle = startCallbacks(registry, grants);
+            var widget = new WidgetActionEvent("doc", 1, "check", true);
+            var click = new UiEvent("doc", "view", "button", "click", Map.of());
+            var hook = new EditorHooks.Request("doc", 1, "host", "ENTER", 0, "abc");
+            var field = new DocumentModelV2.Field(0, "PLUGIN_FIELD", "reference", "", "", "value",
+                    "test.plugin", "reference", "{}");
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> handle.widgetAction(widget).toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> handle.uiEvent(click).toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class,
+                    () -> handle.editorHook(hook).toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            assertInstanceOf(IllegalArgumentException.class, assertThrows(ExecutionException.class,
+                    () -> handle.refreshField("doc", field).toCompletableFuture().get(4, TimeUnit.SECONDS)).getCause());
+            handle.showView("doc").toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertFalse(handle.isStopped());
+        }
+    }
+
+    @Test void signedUiRevisionAppliesToNestedControlsAndDialogsStayWithinDocumentScope() throws Exception {
+        var grants = Set.of("ui.panels", "ui.dialogs");
+        var label = UiNode.leaf("text", UiNode.Kind.LABEL, "Title", "");
+        var icon = new UiNode("icon", UiNode.Kind.ICON_BUTTON, "Save", "", true, true, false,
+                0, 100, List.of("save"), List.of(), List.of(), List.of());
+        var root = new UiNode("root", UiNode.Kind.VBOX, "", "", true, true, false,
+                0, 100, List.of(), List.of(), List.of(), List.of(icon));
+        var modern = new UiView("doc", "view", "Panel", UiView.Dock.RIGHT, false, root, List.of(), List.of());
+        var scroll = new UiNode("scroll", UiNode.Kind.SCROLL, "", "", true, true, false,
+                50, 100, List.of("limit"), List.of(), List.of(), List.of(label));
+        var limited = new UiView("doc", "view", "Panel", UiView.Dock.RIGHT, false, scroll, List.of(), List.of());
+        var allowed = new UiView("doc", "view", "Panel", UiView.Dock.RIGHT, false, label, List.of(), List.of());
+        var dialog = new DialogSpec("doc", "dialog", "Title", label, "OK", "Cancel", 1000);
+        var foreign = new DialogSpec("other", "dialog", "Title", label, "OK", "Cancel", 1000);
+        var result = new DialogResult(true, Map.of("name", "Result"));
+        var published = new CopyOnWriteArrayList<UiView>();
+        var dialogs = new CopyOnWriteArrayList<DialogSpec>();
+        var replies = new CopyOnWriteArrayList<com.google.gson.JsonObject>();
+        class Host implements PluginContext, PluginUi {
+            @Override public CompletionStage<DocumentSnapshot> readDocument(String id) {
+                return CompletableFuture.failedFuture(new SecurityException());
+            }
+            @Override public CompletionStage<Long> applyEdit(DocumentEdit edit) {
+                return CompletableFuture.failedFuture(new SecurityException());
+            }
+            @Override public CompletionStage<Void> publishUiView(UiView view) {
+                published.add(view);
+                return CompletableFuture.completedFuture(null);
+            }
+            @Override public CompletionStage<DialogResult> showDialog(DialogSpec spec) {
+                dialogs.add(spec);
+                return CompletableFuture.completedFuture(result);
+            }
+        }
+        try (var registry = callbackRegistry(grants, (input, output) -> {
+            var request = JsonFrames.read(input).getAsJsonObject();
+            replies.add(service(input, output, 1, "ui.panels", modern));
+            replies.add(service(input, output, 2, "ui.panels", allowed));
+            replies.add(service(input, output, 3, "ui.dialogs", foreign));
+            replies.add(service(input, output, 4, "ui.dialogs", dialog));
+            replies.add(service(input, output, 5, "ui.panels", limited));
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(request), true));
+        })) {
+            var handle = registry.start("test.plugin", Set.of("doc"), new Host(), () -> { }, grants)
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS);
+            handle.showView("doc").toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertEquals(List.of(allowed), published);
+            assertEquals(List.of(dialog), dialogs);
+            assertEquals(List.of(PluginWire.failure(1), PluginWire.response(2, true),
+                    PluginWire.failure(3), PluginWire.response(4, result), PluginWire.failure(5)), replies);
+        }
+    }
+
+    @Test void networkConfigurationUsesDocumentScopeAndRejectsAnObsoleteGeneration() throws Exception {
+        var grants = Set.of("ui.panels", "net.http.async");
+        var replies = new CopyOnWriteArrayList<com.google.gson.JsonObject>();
+        var endpoint = new PluginServicePolicy.Endpoint("https://example.org", "/api");
+        try (var registry = callbackRegistry(grants, Map.of("test.plugin", Set.of(endpoint)), (input, output) -> {
+            var first = JsonFrames.read(input).getAsJsonObject();
+            replies.add(service(input, output, 1, "net.http.configuration", "other"));
+            replies.add(service(input, output, 2, "net.http.configuration.details", "other"));
+            replies.add(service(input, output, 3, "net.http.configuration.details", "doc"));
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(first), true));
+            var second = JsonFrames.read(input).getAsJsonObject();
+            replies.add(service(input, output, 4, "net.http.configuration", "doc"));
+            replies.add(service(input, output, 5, "net.http.configuration.details", "doc"));
+            replies.add(service(input, output, 6, "net.http.configuration.details", "doc"));
+            var cancellation = new PluginExternalServices.HttpCancellation("doc", "missing");
+            replies.add(service(input, output, 7, "net.http.cancel", cancellation));
+            replies.add(service(input, output, 8, "net.http.cancel",
+                    new PluginExternalServices.HttpCancellation("other", "missing")));
+            var request = new PluginExternalServices.AsyncHttpRequest("doc", "stale", "e30=");
+            replies.add(service(input, output, 9, "net.http.async.configured",
+                    new PluginExternalServices.ConfiguredHttpRequest(request, "obsolete")));
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(second), true));
+        })) {
+            var handle = startCallbacks(registry, grants);
+            handle.showView("doc").toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertEquals(List.of(PluginWire.failure(1), PluginWire.failure(2),
+                    PluginWire.response(3, new PluginExternalServices.HttpConfiguration("", ""))), replies);
+            registry.configureHttpEndpoint("test.plugin", "https://example.org/api", "secret");
+            handle.showView("doc").toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertEquals(PluginWire.response(4, ""), replies.get(3));
+            var configuration = PluginV2Wire.read(replies.get(4).get("result"), PluginExternalServices.HttpConfiguration.class);
+            assertEquals("", configuration.parameter());
+            assertFalse(configuration.generation().isBlank());
+            assertEquals(PluginWire.response(6, configuration), replies.get(5));
+            assertEquals(PluginWire.response(7, true), replies.get(6));
+            assertEquals(PluginWire.failure(8), replies.get(7));
+            assertEquals(PluginWire.failure(9), replies.get(8));
+        }
+    }
+
+    @Test void recyclingRejectsChangedFileFormatsAndRenderers() throws Exception {
+        var format = new PluginFileFormats.Format("literal", "Literal", "txt", Set.of(PluginFileFormats.Direction.EXPORT));
+        var provider = new PluginRenderers.Provider("preview", "Preview", PluginRenderers.Kind.PREVIEW, 0);
+        for (boolean changeFormat : List.of(true, false)) {
+            var grants = Set.of("file.export", "preview.render.v2", "document.read");
+            var launches = new AtomicInteger();
+            try (var registry = callbackRegistry(grants, (input, output) -> {
+                boolean restarted = launches.incrementAndGet() > 1;
+                var formats = JsonFrames.read(input).getAsJsonObject();
+                var catalog = new PluginFileFormats.Catalog(restarted && changeFormat ? List.of() : List.of(format));
+                JsonFrames.write(output, PluginWire.response(PluginWire.id(formats), catalog));
+                if (restarted && changeFormat) return;
+                var renderers = JsonFrames.read(input).getAsJsonObject();
+                var providers = new PluginRenderers.Catalog(restarted ? List.of() : List.of(provider));
+                JsonFrames.write(output, PluginWire.response(PluginWire.id(renderers), providers));
+                JsonFrames.read(input);
+            })) {
+                var handle = startCallbacks(registry, grants);
+                assertEquals(List.of(format), handle.fileFormats().formats());
+                assertEquals(List.of(provider), handle.renderers().providers());
+                var error = assertThrows(ExecutionException.class,
+                        () -> handle.restart().toCompletableFuture().get(4, TimeUnit.SECONDS));
+                assertInstanceOf(IOException.class, error.getCause());
+                assertEquals((changeFormat ? "File formats" : "Renderers") + " changed during recycling",
+                        error.getCause().getMessage());
+                assertEquals(2, launches.get());
+                var stopped = assertThrows(CompletionException.class, () -> handle.restart().toCompletableFuture().join());
+                assertInstanceOf(RejectedExecutionException.class, stopped.getCause());
+            }
+        }
+    }
+
+    @Test void workspaceAndPreviewCallbacksRequireTheRegisteredDocument() throws Exception {
+        var grants = Set.of("workspace.files.read", "workspace.tabs", "workspace.automation",
+                "preview.render.v2", "document.read");
+        var list = new PluginWorkspace.Request("doc", PluginWorkspace.Operation.LIST_MARKDOWN, "project", "", "", 0);
+        var read = new PluginWorkspace.Request("doc", PluginWorkspace.Operation.READ_FILE, "project", "a.md", "", 0);
+        var foreign = new PluginWorkspace.Request("other", PluginWorkspace.Operation.OPEN_FILE, "project", "a.md", "", 0);
+        var automation = new WorkspaceAutomation.Request("doc", WorkspaceAutomation.Operation.LIST,
+                null, 0, 0, List.of(), List.of(), "");
+        var other = new WorkspaceAutomation.Request("other", WorkspaceAutomation.Operation.LIST,
+                null, 0, 0, List.of(), List.of(), "");
+        var label = UiNode.leaf("text", UiNode.Kind.LABEL, "Title", "");
+        var preview = new PluginRenderersV2.Preview("doc", 1, "view", "Preview", label);
+        var denied = new PluginRenderersV2.Preview("other", 1, "view", "Preview", label);
+        var files = new PluginWorkspace.Result(List.of(), "", "", 0, true);
+        var tabs = new WorkspaceAutomation.Result(List.of(), null, null, "");
+        var calls = new CopyOnWriteArrayList<Object>();
+        var replies = new CopyOnWriteArrayList<com.google.gson.JsonObject>();
+        class Host implements PluginContext, PluginWorkspace, PluginUi {
+            @Override public CompletionStage<DocumentSnapshot> readDocument(String id) {
+                return CompletableFuture.failedFuture(new SecurityException());
+            }
+            @Override public CompletionStage<Long> applyEdit(DocumentEdit edit) {
+                return CompletableFuture.failedFuture(new SecurityException());
+            }
+            @Override public CompletionStage<PluginWorkspace.Result> workspace(PluginWorkspace.Request request) {
+                calls.add(request);
+                return CompletableFuture.completedFuture(files);
+            }
+            @Override public CompletionStage<WorkspaceAutomation.Result> automateWorkspace(WorkspaceAutomation.Request request) {
+                calls.add(request);
+                return CompletableFuture.completedFuture(tabs);
+            }
+            @Override public CompletionStage<Void> showInteractivePreview(PluginRenderersV2.Preview request) {
+                calls.add(request);
+                return CompletableFuture.completedFuture(null);
+            }
+        }
+        try (var registry = callbackRegistry(grants, (input, output) -> {
+            var catalog = JsonFrames.read(input).getAsJsonObject();
+            var provider = new PluginRenderers.Provider("preview", "Preview", PluginRenderers.Kind.PREVIEW, 0);
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(catalog), new PluginRenderers.Catalog(List.of(provider))));
+            var event = JsonFrames.read(input).getAsJsonObject();
+            replies.add(service(input, output, 1, "workspace.request", list));
+            replies.add(service(input, output, 2, "workspace.request", read));
+            replies.add(service(input, output, 3, "workspace.request", foreign));
+            replies.add(service(input, output, 4, "workspace.automation", automation));
+            replies.add(service(input, output, 5, "workspace.automation", other));
+            replies.add(service(input, output, 6, "preview.interactive", preview));
+            replies.add(service(input, output, 7, "preview.interactive", denied));
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(event), true));
+            var render = JsonFrames.read(input).getAsJsonObject();
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(render), Map.of("handled", true)));
+        })) {
+            var handle = registry.start("test.plugin", Set.of("doc"), new Host(), () -> { }, grants)
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS);
+            var invalid = new UiEvent("other", "view", "button", "click", Map.of());
+            var revoked = assertThrows(CompletionException.class, () -> handle.previewEvent(invalid).toCompletableFuture().join());
+            assertInstanceOf(SecurityException.class, revoked.getCause());
+            handle.previewEvent(new UiEvent("doc", "view", "button", "click", Map.of()))
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertEquals(List.of(list, read, automation, preview), calls);
+            assertEquals(List.of(PluginWire.response(1, files), PluginWire.response(2, files), PluginWire.failure(3),
+                    PluginWire.response(4, tabs), PluginWire.failure(5), PluginWire.response(6, true), PluginWire.failure(7)), replies);
+            var request = new PluginRenderersV2.Request("doc", 1, "preview", PluginRenderers.Kind.PREVIEW, "text");
+            var error = assertThrows(ExecutionException.class,
+                    () -> handle.renderV2(request).toCompletableFuture().get(4, TimeUnit.SECONDS));
+            assertInstanceOf(IOException.class, error.getCause());
+        }
+    }
+
+    @Test void caretReadsRequireAnActiveActionAndTheHostMustReturnTheRequestedScope() throws Exception {
+        var grants = Set.of("ui.panels", "document.read", "document.caret.read");
+        var replies = new CopyOnWriteArrayList<com.google.gson.JsonObject>();
+        var caretReads = new AtomicInteger();
+        var rangeReads = new AtomicInteger();
+        var caret = new DocumentCaret("doc", 1, 2);
+        var slice = new DocumentSlice("doc", 1, 3, 0, "ab", false);
+        var host = new PluginContext() {
+            @Override public CompletionStage<DocumentSnapshot> readDocument(String id) {
+                return CompletableFuture.completedFuture(new DocumentSnapshot(id, 1, "abc", false));
+            }
+            @Override public CompletionStage<Long> applyEdit(DocumentEdit edit) {
+                return CompletableFuture.failedFuture(new SecurityException());
+            }
+            @Override public CompletionStage<DocumentCaret> readDocumentCaret(String id) {
+                return CompletableFuture.completedFuture(caretReads.incrementAndGet() == 1
+                        ? new DocumentCaret("other", 1, 2) : caret);
+            }
+            @Override public CompletionStage<DocumentSlice> readDocumentRange(String id, int start, int end) {
+                return CompletableFuture.completedFuture(rangeReads.incrementAndGet() == 1
+                        ? new DocumentSlice("doc", 1, 3, 0, "a", false) : slice);
+            }
+        };
+        try (var registry = callbackRegistry(grants, (input, output) -> {
+            var panel = JsonFrames.read(input).getAsJsonObject();
+            replies.add(service(input, output, 1, "document.readCaret", "doc"));
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(panel), true));
+            var click = JsonFrames.read(input).getAsJsonObject();
+            replies.add(service(input, output, 2, "document.readCaret", "other"));
+            replies.add(service(input, output, 3, "document.readCaret", "doc"));
+            replies.add(service(input, output, 4, "document.readCaret", "doc"));
+            var range = Map.of("documentId", "doc", "start", 0, "end", 2);
+            replies.add(service(input, output, 5, "document.readRange", range));
+            replies.add(service(input, output, 6, "document.readRange", range));
+            JsonFrames.write(output, PluginWire.response(PluginWire.id(click), true));
+        })) {
+            var handle = registry.start("test.plugin", Set.of("doc"), host, () -> { }, grants)
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS);
+            handle.showView("doc").toCompletableFuture().get(4, TimeUnit.SECONDS);
+            handle.uiEvent(new UiEvent("doc", "view", "button", "click", Map.of()))
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS);
+            assertEquals(2, caretReads.get());
+            assertEquals(2, rangeReads.get());
+            assertEquals(List.of(PluginWire.failure(1), PluginWire.failure(2), PluginWire.failure(3),
+                    PluginWire.response(4, caret), PluginWire.failure(5), PluginWire.response(6, slice)), replies);
+        }
+    }
+
     @Test void pendingHttpKeepsTheOriginalRunnerUntilDelivery() throws Exception {
         var fixture = new TestPackages(Set.of());
         var grants = Set.of("commands", "net.http.async");

@@ -35,6 +35,7 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Exercises the control's key handlers with tables created by the Markdown parser. */
 class TableKeyboardMarkdownTest {
@@ -67,6 +68,13 @@ class TableKeyboardMarkdownTest {
         assertEquals(expected, Files.readString(file));
         FxTestUtil.callAndWait(() -> editor.openAsync(file.toFile())).get(FxTestUtil.TIMEOUT_SECONDS, TimeUnit.SECONDS);
         assertEquals(expected, FxTestUtil.callAndWait(editor::getMarkdownSource));
+        var reopened = FxTestUtil.callAndWait(editor::getDocumentSnapshot);
+        var table = TableDocuments.at(reopened, reopened.getText().indexOf("Name")).orElseThrow().data();
+        assertEquals(3, table.rows().size());
+        var appended = table.rows().getLast();
+        assertEquals("B", appended.getFirst().text());
+        assertEquals("", appended.getLast().text());
+        assertEquals(javafx.scene.text.TextAlignment.RIGHT, appended.getLast().alignment());
     }
 
     @Test void deleteAtCellBoundaryLeavesEmptyCellAndFollowingParagraphIntact() {
@@ -77,6 +85,66 @@ class TableKeyboardMarkdownTest {
         assertEquals(source, FxTestUtil.callAndWait(editor::getMarkdownSource));
         type("2");
         assertEquals(source.replace("| 1 |  |", "| 1 | 2 |"), FxTestUtil.callAndWait(editor::getMarkdownSource));
+    }
+
+    @Test void firstCellShiftTabAndSingleColumnFinalTabPreserveTableAndUndoContext() {
+        String source = "| Name |\n| ---: |";
+        open(source, "Name");
+        press(KeyCode.TAB, true);
+        assertEquals(source, FxTestUtil.callAndWait(editor::getMarkdownSource));
+        assertEquals(0, FxTestUtil.callAndWait(editor::getInternalCaretPosition));
+        press(KeyCode.TAB, false);
+        assertEquals(source + "\n|  |", FxTestUtil.callAndWait(editor::getMarkdownSource));
+        type("X");
+        assertEquals(source + "\n| X |", FxTestUtil.callAndWait(editor::getMarkdownSource));
+        FxTestUtil.runAndWait(() -> {
+            var model = ((RichTextAreaSkin) editor.getControl().getSkin()).getViewModel();
+            assertTrue(model.undoImmediately());
+            assertTrue(model.undoImmediately());
+        });
+        assertEquals(source, FxTestUtil.callAndWait(editor::getMarkdownSource));
+    }
+
+    @Test void enterMovesWithinTheSameColumnAndShiftEnterReturnsWithoutAddingRows() {
+        String source = "| A | B |\n| --- | --- |\n| 😀 | Wert |\n\nNachher";
+        open(source, "B");
+        press(KeyCode.ENTER, false);
+        assertEquals(FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText().indexOf("Wert") + 4),
+                FxTestUtil.callAndWait(() -> editor.getControl().getCaretPosition()));
+        press(KeyCode.ENTER, true);
+        assertEquals(3, FxTestUtil.callAndWait(() -> editor.getControl().getCaretPosition()));
+        assertEquals(source, FxTestUtil.callAndWait(editor::getMarkdownSource));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{index} {0} → Tabelle → {1}")
+    @org.junit.jupiter.params.provider.MethodSource("adjacentLists")
+    void keyboardEditingBetweenListsSurvivesUndoAndFileReopening(String before, String after,
+                                                               @TempDir Path directory) throws Exception {
+        String source = before + "\n\n| **Spalte** | Wert |\n| --- | ---: |\n| 😀 A | 12 |\n\n" + after;
+        open(source, "😀 A");
+        press(KeyCode.TAB, false);
+        assertEquals("12", selectedText());
+        type("9");
+        String expected = source.replace("| 😀 A | 12 |", "| 😀 A | 9 |");
+        assertEquals(expected, FxTestUtil.callAndWait(editor::getMarkdownSource));
+        FxTestUtil.runAndWait(() -> editor.getControl().getActionFactory().undo().execute(new javafx.event.ActionEvent()));
+        FxTestUtil.flushFxEvents();
+        assertEquals(source, FxTestUtil.callAndWait(editor::getMarkdownSource));
+        FxTestUtil.runAndWait(() -> editor.getControl().getActionFactory().redo().execute(new javafx.event.ActionEvent()));
+        FxTestUtil.flushFxEvents();
+        assertEquals(expected, FxTestUtil.callAndWait(editor::getMarkdownSource));
+        Path file = directory.resolve("Listen und Tabelle.md");
+        FxTestUtil.callAndWait(() -> editor.saveAsync(file.toFile())).get(FxTestUtil.TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertEquals(expected, Files.readString(file));
+        FxTestUtil.callAndWait(() -> editor.openAsync(file.toFile())).get(FxTestUtil.TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertEquals(expected, FxTestUtil.callAndWait(editor::getMarkdownSource));
+    }
+
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> adjacentLists() {
+        var lists = java.util.List.of("- Eins\n- Zwei", "7. Sieben\n8. Acht", "- Oben\n  - Unten",
+                "- [ ] Offen\n- [x] Fertig");
+        return lists.stream().flatMap(before -> lists.stream()
+                .map(after -> org.junit.jupiter.params.provider.Arguments.of(before, after)));
     }
 
     private void open(String markdown, String cell) {

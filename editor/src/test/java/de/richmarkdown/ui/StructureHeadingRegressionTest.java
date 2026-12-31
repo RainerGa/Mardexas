@@ -129,6 +129,33 @@ class StructureHeadingRegressionTest {
         });
     }
 
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> tableBetweenLists() {
+        var lists = List.of("- Liste", "1. Eins\n  - Zwei", "- [ ] Offen", "7. Sieben");
+        return lists.stream().flatMap(before -> lists.stream()
+                .map(after -> org.junit.jupiter.params.provider.Arguments.of(before, after)));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("tableBetweenLists")
+    void headingsAndNavigationStayAlignedAcrossTables(String before, String after) throws Exception {
+        open("# Anfang\n\n" + before + "\n\n| # Keine Überschrift | 😀 |\n| --- | --- |\n"
+                + "| **Wert** | x\\|y |\n\n" + after + "\n\n## Ende\n\nText");
+        FxTestUtil.runAndWait(() -> {
+            var model = ((RichTextAreaSkin) editor.getControl().getSkin()).getViewModel();
+            var headings = editor.getHeadings();
+            assertEquals(List.of("Anfang", "Ende"), headings.stream().map(heading -> heading.text()).toList());
+            String text = editor.getDocumentSnapshot().getText();
+            int cell = model.getTextBuffer().getInternalPosition(text.indexOf("Wert"));
+            int next = model.getTextBuffer().getInternalPosition(text.indexOf("Ende"));
+            assertEquals(next, headings.getLast().position());
+            editor.goToPosition(cell);
+            assertEquals(0, structure.getListView().getSelectionModel().getSelectedIndex());
+            structure.getListView().getSelectionModel().select(1);
+            assertEquals(next, editor.getInternalCaretPosition());
+            assertFalse(editor.isModified());
+        });
+    }
+
     @Test void atxHeadingsAfterEmojiDoNotTurnBodyTextIntoHeadings() throws Exception {
         open("😀 Intro\n\n# 😀 First\n\n[Link](https://example.org)\n\n## Second\n\nText");
         FxTestUtil.runAndWait(() -> assertEquals(List.of("😀 First", "Second"),

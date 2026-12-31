@@ -8,6 +8,27 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PluginRendererWireTest {
+    @Test void renderingBudgetsApplyToTheCatalogEachBlockAndTheEntireResponse() {
+        var catalog = new com.google.gson.JsonObject();
+        catalog.add("providers", PluginWire.JSON.toJsonTree(java.util.Collections.nCopies(17, null)));
+        assertThrows(java.io.IOException.class, () -> PluginWire.renderers(catalog));
+        var response = new com.google.gson.JsonObject();
+        response.addProperty("handled", true);
+        response.add("blocks", PluginWire.JSON.toJsonTree(java.util.Collections.nCopies(257, null)));
+        assertThrows(java.io.IOException.class, () -> PluginWire.renderResult(response));
+        var run = new PluginRenderers.Run("x", false, false, false, false);
+        var block = new PluginRenderers.Block(0, java.util.Collections.nCopies(128, run));
+        var blocks = new com.google.gson.JsonArray();
+        response.add("blocks", blocks);
+        for (int i = 0; i < 8; i++) blocks.add(PluginWire.JSON.toJsonTree(block));
+        assertDoesNotThrow(() -> PluginWire.renderResult(response));
+        blocks.add(PluginWire.JSON.toJsonTree(new PluginRenderers.Block(0, List.of(run))));
+        assertThrows(java.io.IOException.class, () -> PluginWire.renderResult(response));
+        blocks.remove(8);
+        blocks.get(0).getAsJsonObject().getAsJsonArray("runs").add(PluginWire.JSON.toJsonTree(run));
+        assertThrows(java.io.IOException.class, () -> PluginWire.renderResult(response));
+    }
+
     @Test void strictRenderingFramesRoundTripWithoutTypeCoercionOrUnknownFields() throws Exception {
         var result = new PluginRenderers.Result(true, List.of(new PluginRenderers.Block(1,
                 List.of(new PluginRenderers.Run("Grüße 😀 ![literal](file:///x)", true, false, false, true)))));

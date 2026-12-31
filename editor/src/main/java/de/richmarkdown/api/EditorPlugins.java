@@ -73,10 +73,23 @@ public final class EditorPlugins implements AutoCloseable {
     private java.util.Map<String,byte[]> exportAssets = java.util.Map.of();
     private EditorInputRules input;
     private final EditorPluginDiagnosticGutter diagnosticGutter;
+    private final FileSelection fileSelection;
+
+    @FunctionalInterface
+    interface FileSelection {
+        java.io.File choose(javafx.stage.FileChooser chooser, javafx.stage.Window owner, boolean importing);
+    }
 
     /** Bare editor opt-in. The host can place the supplied menu, toolbar and context menu. */
     public EditorPlugins(MarkdownEditor editor, PluginRegistry registry, Set<String> hostPermissions) {
+        this(editor, registry, hostPermissions, (chooser, owner, importing) ->
+                importing ? chooser.showOpenDialog(owner) : chooser.showSaveDialog(owner));
+    }
+
+    EditorPlugins(MarkdownEditor editor, PluginRegistry registry, Set<String> hostPermissions,
+            FileSelection fileSelection) {
         EditorPane.checkThread();
+        this.fileSelection = Objects.requireNonNull(fileSelection);
         this.editor = Objects.requireNonNull(editor);
         this.registry = Objects.requireNonNull(registry);
         this.permissions = Set.copyOf(hostPermissions);
@@ -549,7 +562,7 @@ public final class EditorPlugins implements AutoCloseable {
                                 format.title(), "*." + format.extension()));
                         var owner = editor.getControl().getScene() == null ? null : editor.getControl().getScene().getWindow();
                         boolean importing = direction == de.richmarkdown.plugins.PluginFileFormats.Direction.IMPORT;
-                        var selected = importing ? chooser.showOpenDialog(owner) : chooser.showSaveDialog(owner);
+                        var selected = fileSelection.choose(chooser, owner, importing);
                         if (selected == null) return;
                         item.setDisable(true);
                         CompletionStage<?> operation = importing ? actions.importFile(format.id(), selected.toPath())

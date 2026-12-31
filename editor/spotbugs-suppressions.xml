@@ -21,6 +21,8 @@
   <!-- The trusted host supplies a shared registry to coordinate plugin sessions across editors. -->
   <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Field name="registry" /><Bug pattern="EI_EXPOSE_REP2" /></Match>
   <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getMenu" /><Bug pattern="EI_EXPOSE_REP" /></Match>
+  <!-- The stable unmodifiable JavaFX view supports listener registration and removal across calls. -->
+  <Match><Class name="de.richmarkdown.ui.WorkspaceWindow" /><Method name="pluginDocuments" /><Bug pattern="EI_EXPOSE_REP" /></Match>
   <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getContextMenu" /><Bug pattern="EI_EXPOSE_REP" /></Match>
   <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getToolBar" /><Bug pattern="EI_EXPOSE_REP" /></Match>
   <Match><Class name="de.richmarkdown.api.EditorPlugins" /><Method name="getSidePanel" /><Bug pattern="EI_EXPOSE_REP" /></Match>

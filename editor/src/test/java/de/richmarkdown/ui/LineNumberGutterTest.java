@@ -130,6 +130,25 @@ class LineNumberGutterTest {
     @DisplayName("jede Nummer steht auf der Höhe ihrer Editor-Zeile")
     void numbersAlignWithEditorRows() {
         editor.setMarkdown("# Überschrift\n\nAbsatz mit Text\n\n- Liste\n- Liste2\n\nLetzter Absatz");
+        assertNumbersAlignWithEditorRows();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {75, 100, 125, 150})
+    void tableBetweenListsUsesOneParagraphNumberAtEachZoom(int zoom) {
+        String markdown = "- Vorher\n\n| A | B |\n| --- | --- |\n| 😀 | 2 |\n| 3 | 4 |\n\n1. Danach";
+        FxTestUtil.runAndWait(() -> {
+            editor.setMarkdown(markdown);
+            zoomController.setZoom(zoom);
+        });
+        assertNumbersAlignWithEditorRows();
+        var model = FxTestUtil.callAndWait(() -> ((com.gluonhq.richtextarea.RichTextAreaSkin) rta.getSkin()).getViewModel());
+        int paragraphs = FxTestUtil.callAndWait(() -> model.getParagraphList().size());
+        assertEquals(paragraphs, numbers().size());
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, paragraphs).mapToObj(String::valueOf).toList(), numbers());
+    }
+
+    private void assertNumbersAlignWithEditorRows() {
         flushFully();
         showGutter();
         flushFully();

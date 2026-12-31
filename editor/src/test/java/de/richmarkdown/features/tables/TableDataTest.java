@@ -26,4 +26,27 @@ class TableDataTest {
         assertEquals(javafx.scene.text.TextAlignment.RIGHT, pasted.rows().get(1).getFirst().alignment());
         assertEquals("2", table.rows().get(1).getFirst().text());
     }
+
+    @Test void rejectsEmptyRowsInvalidSortKeysAndSplitsBeyondTheLastRow() {
+        var table = sample();
+        assertThrows(IllegalArgumentException.class, () -> new TableData(List.of(List.of())));
+        assertThrows(IllegalArgumentException.class, () -> table.sort(List.of(), false, false));
+        assertThrows(IllegalArgumentException.class, () -> table.sort(List.of(0, 1, 0), false, false));
+        assertThrows(IndexOutOfBoundsException.class, () -> table.sort(List.of(0, 2), false, false));
+        assertThrows(IllegalArgumentException.class, () -> table.split(table.rows().size()));
+        assertThrows(IndexOutOfBoundsException.class, () -> table.region(1, 0, 1, 2));
+        assertThrows(IndexOutOfBoundsException.class, () -> table.paste(0, 1, table));
+        assertEquals(sample(), table);
+    }
+
+    @Test void capsNumericInputBeforeConversionAndDoesNotExpandTablesBeyondTheLimit() {
+        var number = "1".repeat(1000);
+        var valid = TableData.plain(List.of(List.of("n"), List.of(number)));
+        assertEquals(new BigDecimal(number), valid.calculate(0, TableData.Calculation.SUM));
+        var invalid = valid.replaceCell(1, 0, number + "1");
+        assertThrows(IllegalArgumentException.class, () -> invalid.calculate(0, TableData.Calculation.SUM));
+        assertThrows(IllegalArgumentException.class, () -> invalid.sort(0, true, false));
+        var full = new TableData(Collections.nCopies(TableData.MAX_CELLS, List.of(new TableData.Cell(""))));
+        assertThrows(IllegalArgumentException.class, () -> full.duplicateRow(0));
+    }
 }

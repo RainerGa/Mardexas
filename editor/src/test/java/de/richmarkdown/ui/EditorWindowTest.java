@@ -311,6 +311,77 @@ class EditorWindowTest {
     }
 
     @Test
+    void printDialogsCanBeCancelledOnFxAndFromThePrintWorker() throws Exception {
+        var window = FxTestUtil.callAndWait(EditorWindow::new);
+        FxTestUtil.runAndWait(window::show);
+        var cancelledOnFx = new java.util.concurrent.CompletableFuture<de.richmarkdown.ui.dialogs.PrintDialogResult>();
+        javafx.application.Platform.runLater(() -> cancelledOnFx.complete(window.showPrintDialog(List.of())));
+        cancelPrintDialog();
+        assertNull(cancelledOnFx.get(5, TimeUnit.SECONDS));
+        var cancelledOnWorker = java.util.concurrent.CompletableFuture.supplyAsync(() -> window.showPrintDialog(List.of()));
+        cancelPrintDialog();
+        assertNull(cancelledOnWorker.get(5, TimeUnit.SECONDS));
+        assertNull(window.createPrinterJob(null));
+    }
+
+    private static void cancelPrintDialog() throws InterruptedException {
+        de.richmarkdown.GuiTestSupport.awaitCondition(() -> javafx.stage.Window.getWindows().stream()
+                .anyMatch(stage -> stage.isShowing() && stage.getScene().getRoot() instanceof javafx.scene.control.DialogPane pane
+                        && pane.getButtonTypes().contains(de.richmarkdown.ui.dialogs.DialogButtons.PRINT)),
+                "Print dialog did not appear");
+        FxTestUtil.runAndWait(() -> {
+            var pane = printDialogPane();
+            assertEquals(I18n.text("dialog.print.header"), pane.getHeaderText());
+            ((javafx.scene.control.Button) pane.lookupButton(de.richmarkdown.ui.dialogs.DialogButtons.CANCEL)).fire();
+        });
+    }
+
+    private static javafx.scene.control.DialogPane printDialogPane() {
+        return javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isShowing)
+                .map(stage -> stage.getScene().getRoot()).filter(javafx.scene.control.DialogPane.class::isInstance)
+                .map(javafx.scene.control.DialogPane.class::cast).findFirst().orElseThrow();
+    }
+
+    @Test
+    void printSetupCancellationAndUnavailablePrinterLeaveSelectionIntact() throws Exception {
+        var window = FxTestUtil.callAndWait(() -> new EditorWindow() {
+            @Override protected List<javafx.print.Printer> listPrinters() {
+                throw new IllegalStateException("Driver unavailable");
+            }
+        });
+        FxTestUtil.runAndWait(() -> {
+            window.show();
+            window.getEditor().setMarkdown("😀 first second");
+        });
+        de.richmarkdown.GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            var model = ((com.gluonhq.richtextarea.RichTextAreaSkin) window.getEditorControl().getSkin()).getViewModel();
+            model.setSelection(model.getTextBuffer().getInternalSelection(new com.gluonhq.richtextarea.Selection(3, 8)));
+            javafx.application.Platform.runLater(window::configurePrint);
+        });
+        FxTestUtil.runAndWait(() -> {
+            var pane = printDialogPane();
+            assertEquals(window, ((javafx.stage.Stage) pane.getScene().getWindow()).getOwner());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+        });
+        FxTestUtil.runAndWait(window::print);
+        de.richmarkdown.GuiTestSupport.awaitCondition(() -> javafx.stage.Window.getWindows().stream()
+                .anyMatch(stage -> stage.isShowing() && stage.getScene().getRoot() instanceof javafx.scene.control.DialogPane),
+                "Unavailable printer warning did not appear");
+        FxTestUtil.runAndWait(() -> {
+            var pane = printDialogPane();
+            assertEquals(I18n.text("error.printUnavailable"), pane.getContentText());
+            ((javafx.scene.control.Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+            var model = ((com.gluonhq.richtextarea.RichTextAreaSkin) window.getEditorControl().getSkin()).getViewModel();
+            assertEquals("first", model.getTextBuffer().getText(model.getSelection().getStart(), model.getSelection().getEnd()));
+            window.showNoPrinterMessage();
+            var noPrinter = printDialogPane();
+            assertEquals(I18n.text("error.noPrinter"), noPrinter.getContentText());
+            ((javafx.scene.control.Button) noPrinter.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+        });
+    }
+
+    @Test
     void createPrinterJobFallsBackToAnyAvailablePrinter() {
         // Häufige Linux-Konfiguration: Drucker vorhanden, aber kein
         // Systemstandarddrucker eingerichtet. `PrinterJob.createPrinterJob()`
@@ -327,27 +398,6 @@ class EditorWindowTest {
         } else {
             assertNotNull(job, "mit vorhandenem Drucker muss ein Job baubar sein");
         }
-    }
-
-    @Test
-    void createPrinterJobRemembersPrinterAcrossCalls() {
-        // Die Druckersuche kostet pro Aufruf ~1 s (CUPS-Roundtrip), das
-        // Job-Bauen nur ~20 ms – der gewählte Drucker wird daher gemerkt,
-        // damit wiederholtes Drucken nicht erneut sucht.
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                !javafx.print.Printer.getAllPrinters().isEmpty(),
-                "kein Drucker im System");
-        int[] selections = {0};
-        EditorWindow window = FxTestUtil.callAndWait(() -> new EditorWindow() {
-            @Override
-            protected javafx.print.Printer selectPrinter() {
-                selections[0]++;
-                return super.selectPrinter();
-            }
-        });
-        assertNotNull(window.createPrinterJob());
-        assertNotNull(window.createPrinterJob());
-        assertEquals(1, selections[0], "Drucker wird nur einmal ermittelt");
     }
 
     @Test

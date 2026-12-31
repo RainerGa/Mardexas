@@ -34,6 +34,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -418,6 +419,43 @@ class MarkdownTableImageTest {
     }
 
     @Test
+    void raggedRowsPreserveEmptyCellsAlignmentAndInlineContentOnReopening() {
+        String source = "**Vorher**\n\n| Name | Wert | Link |\n| :---: | ---: | --- |\n"
+                + "| 😀 | `x\\|y` | [A\\|B](https://example.org) |\n| Leer |\n\n*Nachher*";
+        String expected = source.replace("| Leer |", "| Leer |  |  |");
+        Document document = parser.parseInto(source);
+        assertEquals(expected, writer.write(document));
+        Document reopened = parser.parseInto(writer.write(document));
+        assertEquals(document.getText(), reopened.getText());
+        assertEquals(expected, writer.write(reopened));
+        var blocks = parser.parse(expected).getBlocks();
+        var table = blocks.stream().filter(TableBlock.class::isInstance)
+                .map(TableBlock.class::cast).findFirst().orElseThrow();
+        assertEquals(3, table.getRows());
+        assertEquals(3, table.getColumns());
+        assertEquals(javafx.scene.text.TextAlignment.CENTER, table.getColumnAlignment(0));
+        assertEquals(javafx.scene.text.TextAlignment.RIGHT, table.getColumnAlignment(1));
+        assertEquals("😀", table.getCellText(1, 0));
+        assertEquals("x|y", table.getCellText(1, 1));
+        assertTrue(table.getCell(1, 1).getFirst().isCode());
+        assertEquals("A|B", table.getCellText(1, 2));
+        assertEquals("https://example.org", table.getCell(1, 2).getFirst().getUrl());
+        assertEquals("", table.getCellText(2, 1));
+        assertEquals("", table.getCellText(2, 2));
+    }
+
+    @Test
+    void tableBlockRequiresOneCellPerPositionAndOneAlignmentPerColumn() {
+        var cells = List.of(List.of(Inline.text("A")), List.of(Inline.text("B")));
+        assertThrows(IllegalArgumentException.class, () -> new TableBlock(2, 2, cells));
+        assertThrows(IllegalArgumentException.class, () -> new TableBlock(1, 1, null));
+        assertThrows(IllegalArgumentException.class, () -> new TableBlock(1, 2, cells, List.of()));
+        var table = new TableBlock(1, 2, cells);
+        assertEquals(cells, table.getCells());
+        assertThrows(UnsupportedOperationException.class, () -> table.getCells().clear());
+    }
+
+    @Test
     void roundTrip_image() {
         assertRoundTrip("![](https://example.com/img.png)");
     }
@@ -457,5 +495,30 @@ class MarkdownTableImageTest {
         Document document = parser.parseInto(markdown);
         String written = writer.write(document);
         assertEquals(markdown, written, "round trip failed");
+    }
+
+    @Test void comparisonResolvesImagesWithoutChangingTheEditorSnapshot() throws IOException {
+        var path = Files.writeString(tempDir.resolve("local.svg"), "<svg/>");
+        var original = parser.parseInto("![a](local.svg)\n\n![b](missing.png)\n\n![c](//example.org/icon.png)");
+        var normalized = parser.normalizeComparisonImages(original, tempDir);
+        assertEquals(List.of(path.toUri().toString(), "https://example.org/icon.png"),
+                normalized.getDecorations().stream().map(DecorationModel::getDecoration)
+                        .filter(ImageDecoration.class::isInstance).map(ImageDecoration.class::cast)
+                        .map(ImageDecoration::getUrl).toList());
+        assertTrue(normalized.getText().contains(tempDir.resolve("missing.png").toUri().toString()));
+        assertEquals(3, original.getDecorations().stream()
+                .filter(run -> run.getDecoration() instanceof ImageDecoration).count());
+        assertEquals(normalized.getText(), parser.normalizeComparisonImages(normalized, tempDir).getText());
+        var missing = parser.parseInto("![a](missing.png)", tempDir);
+        assertTrue(parser.normalizeComparisonImages(missing, tempDir).getText()
+                .contains(tempDir.resolve("missing.png").toUri().toString()));
+    }
+
+    @Test void malformedImageDimensionsAreIgnoredWithoutDiscardingTheImage() {
+        var image = (ImageBlock) parser.parse("<img src=\"icon.png\" width=\"auto\" height=\"99999999999px\">")
+                .getBlocks().getFirst();
+        assertEquals(-1, image.getWidth());
+        assertEquals(-1, image.getHeight());
+        assertEquals("icon.png", image.getUrl());
     }
 }

@@ -179,6 +179,37 @@ class WindowCommandRegistryTest {
         assertFalse(FxTestUtil.callAndWait(() -> window.getCommandRegistry().get(id).isSelected()), id);
     }
 
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> tableFormats() {
+        var lists = List.of("- Liste", "7. Sieben", "- [ ] Offen", "1. Oben\n  - Unten");
+        return lists.stream().flatMap(list -> java.util.stream.Stream.of("menu.bold", "menu.italic",
+                "menu.strikethrough", "menu.inlineCode").map(format ->
+                org.junit.jupiter.params.provider.Arguments.of(list, format)));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("tableFormats")
+    void formattingOnlyOneCellAfterAnEmojiRespectsTheTableAndLists(String list, String format) throws Exception {
+        String source = list + "\n\n| A | B |\n| --- | ---: |\n| 😀 | Ziel |\n\n" + list;
+        FxTestUtil.runAndWait(() -> window.getEditor().setMarkdown(source));
+        GuiTestSupport.pulses();
+        int offset = text().indexOf("Ziel");
+        int start = FxTestUtil.callAndWait(() -> model().getTextBuffer().getInternalPosition(offset));
+        select(start, start + 4);
+        int history = FxTestUtil.callAndWait(() -> model().getUndoStackSize());
+        execute(format);
+        String changed = markdown();
+        assertNotEquals(source, changed);
+        assertTrue(changed.startsWith(list + "\n\n| A | B |\n| --- | ---: |\n| 😀 | "));
+        assertTrue(changed.endsWith(" |\n\n" + list));
+        assertEquals(source, changed.replaceFirst("[^\\s|]*Ziel[^\\s|]*", "Ziel"));
+        assertTrue(FxTestUtil.callAndWait(() -> window.getCommandRegistry().get(format).isSelected()));
+        assertEquals(history + 1, FxTestUtil.callAndWait(() -> model().getUndoStackSize()));
+        execute("menu.undo");
+        assertEquals(source, markdown());
+        execute("menu.redo");
+        assertEquals(changed, markdown());
+    }
+
     @Test void selectedFormattingUsesNativeCoordinatesAroundSupplementaryUnicode() throws Exception {
         FxTestUtil.runAndWait(() -> window.getEditor().setMarkdown("**😀alpha** beta"));
         GuiTestSupport.pulses();

@@ -84,4 +84,33 @@ class DocumentEditsTest {
         assertEquals(image, cleared.getDecorations().getFirst().getDecoration());
         assertThrows(IllegalArgumentException.class, () -> DocumentEdits.clear(source, 0, 10, false, true));
     }
+
+    @Test void positionsFollowExpandedTextAndReorderedLines() {
+        var source = new Document("aßbz");
+        var range = new DocumentEdits.Range(1, 3);
+        var upper = DocumentEdits.Transform.UPPER;
+        assertEquals(0, DocumentEdits.convertedPosition(source, range, upper, 0));
+        assertEquals(3, DocumentEdits.convertedPosition(source, range, upper, 2));
+        assertEquals(5, DocumentEdits.convertedPosition(source, range, upper, 4));
+        var lines = styled("z\nalpha\nz\n");
+        var all = new DocumentEdits.Range(0, 10);
+        var sort = DocumentEdits.Transform.SORT_LINES;
+        var unique = DocumentEdits.Transform.UNIQUE_LINES;
+        var sorted = DocumentEdits.transform(lines, 0, 10, sort);
+        var reduced = DocumentEdits.transform(lines, 0, 10, unique);
+        assertEquals(2, DocumentEdits.linePosition(lines, sorted, all, sort, 4));
+        assertEquals(1, DocumentEdits.linePosition(lines, reduced, all, unique, 9));
+        assertEquals(8, DocumentEdits.linePosition(lines, reduced, all, unique, 10));
+    }
+
+    @Test void emptyRangeIsUnchangedAndInvalidBoundsAreRejected() {
+        var source = styled("a\nb");
+        assertSame(source, DocumentEdits.transform(source, 1, 1, DocumentEdits.Transform.UPPER));
+        assertThrows(IllegalArgumentException.class, () -> new DocumentEdits.Range(-1, 1));
+        assertThrows(IllegalArgumentException.class, () -> new DocumentEdits.Range(2, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> DocumentEdits.slice(source, 0, 4));
+        assertThrows(IndexOutOfBoundsException.class, () -> DocumentEdits.slice(source, -1, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> DocumentEdits.slice(source, 2, 1));
+        assertEquals("b\na", DocumentEdits.moveRange(source, 0, 2, 3).getText());
+    }
 }

@@ -41,6 +41,7 @@ import java.util.function.Supplier;
 public final class PluginManager implements AutoCloseable {
     private static final Object KEY = new Object();
     private final EditorWindow window;
+    private final Environment environment;
     private final de.richmarkdown.ui.WorkspaceWindow workspace;
     private final java.util.Map<EditorWindow, EditorPlugins> documents = new java.util.LinkedHashMap<>();
     private final java.util.Set<String> enabledIds = new java.util.LinkedHashSet<>();
@@ -111,10 +112,49 @@ public final class PluginManager implements AutoCloseable {
     }
 
     private static PluginManager manager(EditorWindow window) {
+        return manager(window, new Environment());
+    }
+
+    /** Desktop resources are scoped to a single manager and its profile. */
+    static class Environment {
+        Path profile() {
+            return ApplicationSettings.defaultConfigDirectory(System.getProperty("os.name"),
+                    System.getProperty("user.home"), System.getenv("XDG_CONFIG_HOME"), System.getenv("APPDATA"))
+                    .resolve("mardexas/plugins");
+        }
+
+        SandboxLauncher launcher(Path runtime) throws IOException {
+            return SandboxLaunchers.fromInstallation(runtime);
+        }
+
+        DesktopPluginTrust trust(Path profile) throws IOException {
+            return new DesktopPluginTrust(profile);
+        }
+
+        java.io.File chooseFile(FileChooser chooser, javafx.stage.Window owner) {
+            return chooser.showOpenDialog(owner);
+        }
+
+        java.io.File chooseDirectory(javafx.stage.DirectoryChooser chooser, javafx.stage.Window owner) {
+            return chooser.showDialog(owner);
+        }
+
+        List<GitHubCatalog.Entry> list(GitHubCatalog catalog)
+                throws IOException, GeneralSecurityException, InterruptedException {
+            return catalog.list();
+        }
+
+        byte[] download(GitHubCatalog catalog, GitHubCatalog.Entry entry)
+                throws IOException, GeneralSecurityException, InterruptedException {
+            return catalog.download(entry);
+        }
+    }
+
+    static PluginManager manager(EditorWindow window, Environment environment) {
         var owner = window.getDialogOwner();
         PluginManager manager = (PluginManager) owner.getProperties().get(KEY);
         if (manager == null) {
-            manager = new PluginManager(window);
+            manager = new PluginManager(window, environment);
             owner.getProperties().put(KEY, manager);
         }
         return manager;
@@ -168,8 +208,9 @@ public final class PluginManager implements AutoCloseable {
         configuration.showAndWait();
     }
 
-    private PluginManager(EditorWindow window) {
+    private PluginManager(EditorWindow window, Environment environment) {
         this.window = window;
+        this.environment = environment;
         workspace = window.getWorkspace();
         dialog.initOwner(window.getDialogOwner());
         AccessibilityOptions.applyDialogFont(dialog);
@@ -250,12 +291,10 @@ public final class PluginManager implements AutoCloseable {
         worker.execute(() -> {
             try {
                 if (registry == null) {
-                    Path directory = ApplicationSettings.defaultConfigDirectory(System.getProperty("os.name"),
-                            System.getProperty("user.home"), System.getenv("XDG_CONFIG_HOME"), System.getenv("APPDATA"))
-                            .resolve("mardexas/plugins");
-                    var createdTrust = new DesktopPluginTrust(directory);
+                    Path directory = environment.profile();
+                    var createdTrust = environment.trust(directory);
                     var createdStore = new PluginStore(directory.resolve("packages"));
-                    var launcher = SandboxLaunchers.fromInstallation(directory.resolve("runtime"));
+                    var launcher = environment.launcher(directory.resolve("runtime"));
                     var created = new PluginRegistry(createdStore, createdTrust, launcher, event -> System.getLogger("de.richmarkdown.plugins.audit")
                             .log(System.Logger.Level.INFO, "{0} {1}", event.kind(), event.pluginId()), Duration.ofSeconds(10));
                     synchronized (this) {
@@ -380,10 +419,10 @@ public final class PluginManager implements AutoCloseable {
     private void catalog() {
         if (busy || snapshot == null || !snapshot.allowsGitHub()) return;
         setBusy(true);
-        var source = new de.richmarkdown.plugins.runtime.GitHubCatalog(registry);
+        var source = new GitHubCatalog(registry);
         worker.execute(() -> {
             try {
-                var entries = source.list();
+                var entries = environment.list(source);
                 Platform.runLater(() -> selectPackage(source, entries));
             } catch (Exception failure) {
                 finishInstallation(new IOException(I18n.text("plugins.github.error"), failure));
@@ -391,13 +430,12 @@ public final class PluginManager implements AutoCloseable {
         });
     }
 
-    private void selectPackage(de.richmarkdown.plugins.runtime.GitHubCatalog source,
-            java.util.List<de.richmarkdown.plugins.runtime.GitHubCatalog.Entry> entries) {
+    private void selectPackage(GitHubCatalog source, List<GitHubCatalog.Entry> entries) {
         if (closed || !dialog.isShowing() || entries.isEmpty()) {
             setBusy(false);
             return;
         }
-        var choices = new java.util.LinkedHashMap<String, de.richmarkdown.plugins.runtime.GitHubCatalog.Entry>();
+        var choices = new java.util.LinkedHashMap<String, GitHubCatalog.Entry>();
         for (var entry : entries) {
             var installed = verifiedManifests.get(entry.id());
             String previous = installed == null ? "–" : installed.version();
@@ -434,7 +472,7 @@ public final class PluginManager implements AutoCloseable {
         }
         worker.execute(() -> {
             try {
-                var bytes = source.download(entry);
+                var bytes = environment.download(source, entry);
                 snapshot = registry.refreshDesktopTrust();
                 if (!snapshot.allowsGitHub()) throw new SecurityException("GitHub disabled");
                 if (snapshot.managed()) installOnline(bytes, entry.id());
@@ -443,7 +481,7 @@ public final class PluginManager implements AutoCloseable {
         });
     }
 
-    private static boolean newer(String version, String installed) {
+    static boolean newer(String version, String installed) {
         if (!installed.matches("[0-9]+[.][0-9]+[.][0-9]+")) return false;
         var latest = version.split("[.]");
         var previous = installed.split("[.]");
@@ -465,7 +503,7 @@ public final class PluginManager implements AutoCloseable {
         var chooser = new FileChooser();
         chooser.setTitle(I18n.text("plugins.install"));
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Mardexas Plugin", "*.mpx"));
-        var selected = chooser.showOpenDialog(window.getDialogOwner());
+        var selected = environment.chooseFile(chooser, window.getDialogOwner());
         if (selected == null) return;
         current = snapshot;
         if (current == null || !current.allowsInstallation()) {
@@ -506,7 +544,7 @@ public final class PluginManager implements AutoCloseable {
         var chooser = new FileChooser();
         chooser.setTitle(I18n.text("plugins.trust.keyFile"));
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Ed25519 X.509 (*.der)", "*.der"));
-        var file = chooser.showOpenDialog(window.getDialogOwner());
+        var file = environment.chooseFile(chooser, window.getDialogOwner());
         if (file == null) { setBusy(false); return; }
         worker.execute(() -> {
             try {
@@ -529,7 +567,17 @@ public final class PluginManager implements AutoCloseable {
         worker.execute(() -> {
             try {
                 registry.installApproved(archive, manifest.id(), inspection.publisherKey(), selection.get(), online)
-                        .thenAccept(installed -> PluginActivationPreferences.forget(installed.id()))
+                        .thenAccept(installed -> {
+                            PluginActivationPreferences.forget(installed.id());
+                            // The approval changed the registry's trust snapshot. Publish the same grant
+                            // before refreshing the list so the newly installed plugin is usable immediately.
+                            try {
+                                snapshot = registry.refreshDesktopTrust();
+                            } catch (IOException | GeneralSecurityException | RuntimeException failure) {
+                                snapshot = null;
+                                throw new java.util.concurrent.CompletionException(failure);
+                            }
+                        })
                         .whenComplete((value, failure) -> finishInstallation(failure));
             } catch (RuntimeException failure) { finishInstallation(failure); }
         });
@@ -555,7 +603,7 @@ public final class PluginManager implements AutoCloseable {
         details.editorOptions(settings, () -> plugins.showSettings(id, details.ownerWindow()), () -> {
                 var chooser = new javafx.stage.DirectoryChooser();
                 chooser.setTitle(I18n.text("plugins.workspaceRoot"));
-                var root = chooser.showDialog(details.ownerWindow());
+                var root = environment.chooseDirectory(chooser, details.ownerWindow());
                 if (root != null && details.isShowing() && plugins.isEnabled(id)) {
                     plugins.setWorkspaceRoots(id, java.util.Map.of("workspace", root.toPath()));
                     details.close();

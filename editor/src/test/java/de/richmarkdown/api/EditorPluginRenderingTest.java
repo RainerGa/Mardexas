@@ -31,9 +31,106 @@ class EditorPluginRenderingTest {
     private static final Gson JSON = new GsonBuilder().serializeNulls().create();
     private static final Set<String> GRANTS = Set.of("markdown.render", "preview.render", "print.render",
             "document.read", "document.edit", "document.format", "document.paragraphs");
+    private static final Set<String> V2_GRANTS = Set.of("markdown.render.v2", "preview.render.v2",
+            "document.read", "document.edit", "document.format", "document.paragraphs");
     private static final String TITLE = "Rendered 😀 <script>literal</script> ![x](file:///private)";
     @BeforeAll static void toolkit() throws Exception { FxTestUtil.startToolkit(); }
     private static <T> T await(CompletionStage<T> operation) throws Exception { return operation.toCompletableFuture().get(7, TimeUnit.SECONDS); }
+
+    @Test void explicitV2ProviderPreservesTheOriginalOnDeclineAndAppliesOnlyTheSelectedResult() throws Exception {
+        try (var host = new Host(V2_GRANTS)) {
+            var original = FxTestUtil.callAndWait(host.editor::getDocumentSnapshot);
+            assertThrows(ExecutionException.class, () -> await(host.rendering.renderV2(
+                    "example.render", "a-preview", PluginRenderers.Kind.PREVIEW)));
+            FxTestUtil.runAndWait(() -> assertThrows(IllegalArgumentException.class, () ->
+                    host.rendering.renderV2("missing", "a-preview", PluginRenderers.Kind.PREVIEW)));
+            var fallback = await(FxTestUtil.callAndWait(() -> host.rendering.renderV2(
+                    "example.render", "decline-preview", PluginRenderers.Kind.PREVIEW)));
+            assertEquals("", fallback.pluginId());
+            assertSame(original, fallback.document());
+            assertFalse(await(FxTestUtil.callAndWait(() -> host.rendering.applyMarkdownV2(
+                    "example.render", "decline-markdown"))));
+            assertSame(original, FxTestUtil.callAndWait(host.editor::getDocumentSnapshot));
+            var selected = await(FxTestUtil.callAndWait(() -> host.rendering.renderV2(
+                    "example.render", "b-preview", PluginRenderers.Kind.PREVIEW)));
+            assertEquals("b-preview", selected.providerId());
+            assertEquals("example.render", selected.pluginId());
+            assertEquals(TITLE, selected.document().getText());
+            assertSame(original, FxTestUtil.callAndWait(host.editor::getDocumentSnapshot));
+            assertTrue(await(FxTestUtil.callAndWait(() -> host.rendering.applyMarkdownV2(
+                    "example.render", "a-markdown"))));
+            assertEquals(TITLE, FxTestUtil.callAndWait(() -> host.editor.getDocumentSnapshot().getText()));
+            assertEquals(List.of("decline-preview", "decline-markdown", "b-preview", "a-markdown"), host.transport.calls);
+        }
+    }
+
+    @Test void v2ProviderMenusOpenReadOnlyPreviewsAndReportFailedWrites() throws Exception {
+        try (var host = new Host(V2_GRANTS)) {
+            var errors = new ArrayList<Throwable>();
+            var items = FxTestUtil.callAndWait(() -> {
+                host.plugins.setErrorHandler(errors::add);
+                var menu = (javafx.scene.control.Menu) host.plugins.getMenu().getItems().getFirst();
+                return menu.getItems().stream().collect(java.util.stream.Collectors.toMap(
+                        javafx.scene.control.MenuItem::getText, item -> item));
+            });
+            var preview = items.get(de.richmarkdown.i18n.I18n.text("plugins.render.preview") + " — B");
+            var markdown = items.get(de.richmarkdown.i18n.I18n.text("plugins.render.markdown") + " — A");
+            FxTestUtil.runAndWait(() -> {
+                preview.fire();
+                assertTrue(preview.isDisable());
+            });
+            GuiTestSupport.awaitCondition(() -> !preview.isDisable(), "V2 preview opened");
+            GuiTestSupport.pulses();
+            FxTestUtil.runAndWait(() -> {
+                var dialog = javafx.stage.Window.getWindows().stream()
+                        .filter(window -> window instanceof Stage stage && stage.getOwner() == host.window
+                                && window.isShowing() && window.getScene().getRoot() instanceof javafx.scene.control.DialogPane)
+                        .findFirst().orElseThrow();
+                var control = (com.gluonhq.richtextarea.RichTextArea) dialog.getScene().lookup(".rich-text-area");
+                assertNotNull(control);
+                assertFalse(control.isEditable());
+                assertEquals(TITLE, control.getDocument().getText());
+                host.editor.getControl().setEditable(false);
+                markdown.fire();
+            });
+            GuiTestSupport.awaitCondition(() -> !markdown.isDisable(), "V2 write rejected");
+            FxTestUtil.runAndWait(() -> {
+                assertEquals(1, errors.size());
+                assertEquals("Hello world", host.editor.getDocumentSnapshot().getText());
+                host.plugins.close();
+                assertEquals(List.of(host.window), javafx.stage.Window.getWindows());
+            });
+        }
+    }
+
+    @Test void v2ResultForAnEditedDocumentIsDiscarded() throws Exception {
+        try (var host = new Host(V2_GRANTS)) {
+            host.transport.hold();
+            var pending = FxTestUtil.callAndWait(() -> host.rendering.applyMarkdownV2("example.render", "a-markdown"));
+            assertTrue(host.transport.entered.await(3, TimeUnit.SECONDS));
+            FxTestUtil.runAndWait(() -> host.editor.replaceDocument(new Document("newer")));
+            host.transport.release.countDown();
+            assertThrows(ExecutionException.class, () -> await(pending));
+            assertEquals("newer", FxTestUtil.callAndWait(() -> host.editor.getDocumentSnapshot().getText()));
+        }
+    }
+
+    @Test void v2LifecycleDeliversOpenAndChangeBeforeTheTerminalEventOnDisable() throws Exception {
+        var grants = new HashSet<>(V2_GRANTS);
+        grants.add("document.events.v2");
+        try (var host = new Host(grants)) {
+            GuiTestSupport.awaitCondition(() -> host.transport.events.contains(DocumentEventV2.Kind.OPENED),
+                    "Initial document event");
+            FxTestUtil.runAndWait(() -> host.editor.replaceDocument(new Document("changed")));
+            GuiTestSupport.awaitCondition(() -> host.transport.events.contains(DocumentEventV2.Kind.CHANGED),
+                    "Document replacement");
+            FxTestUtil.runAndWait(() -> host.plugins.disable("example.render"));
+            await(host.handle.termination());
+            assertEquals(DocumentEventV2.Kind.OPENED, host.transport.events.getFirst());
+            assertEquals(DocumentEventV2.Kind.CLOSED, host.transport.events.getLast());
+            assertEquals(1, Collections.frequency(host.transport.events, DocumentEventV2.Kind.CLOSED));
+        }
+    }
 
     @Test void priorityAndStableTiesProduceSafeImmutableCopiesWithoutChangingSavedState() throws Exception {
         try (var host = new Host()) {
@@ -139,6 +236,46 @@ class EditorPluginRenderingTest {
         }
     }
 
+    @Test void renderingMenusTrackBusyStateAndSurfaceReadOnlyFailure() throws Exception {
+        try (var host = new Host()) {
+            var errors = new ArrayList<Throwable>();
+            var items = FxTestUtil.callAndWait(() -> {
+                host.plugins.setErrorHandler(errors::add);
+                var menu = (javafx.scene.control.Menu) host.plugins.getMenu().getItems().getFirst();
+                return menu.getItems().stream().collect(java.util.stream.Collectors.toMap(
+                        javafx.scene.control.MenuItem::getText, item -> item));
+            });
+            var preview = items.get(de.richmarkdown.i18n.I18n.text("plugins.render.preview"));
+            var markdown = items.get(de.richmarkdown.i18n.I18n.text("plugins.render.markdown"));
+            FxTestUtil.runAndWait(() -> {
+                preview.fire();
+                assertTrue(preview.isDisable());
+            });
+            GuiTestSupport.awaitCondition(() -> !preview.isDisable(), "Preview opened");
+            FxTestUtil.runAndWait(() -> {
+                var dialog = javafx.stage.Window.getWindows().stream().filter(w -> w != host.window)
+                        .findFirst().orElseThrow();
+                assertFalse(((com.gluonhq.richtextarea.RichTextArea) dialog.getScene()
+                        .lookup(".rich-text-area")).isEditable());
+                markdown.fire();
+                assertTrue(markdown.isDisable());
+            });
+            GuiTestSupport.awaitCondition(() -> !markdown.isDisable(), "Markdown applied");
+            FxTestUtil.runAndWait(() -> {
+                assertTrue(errors.isEmpty());
+                assertEquals(TITLE + "\n\nSecond", host.editor.getDocumentSnapshot().getText());
+                assertEquals(List.of(host.window), javafx.stage.Window.getWindows());
+                host.editor.getControl().setEditable(false);
+                markdown.fire();
+            });
+            GuiTestSupport.awaitCondition(() -> !markdown.isDisable(), "Read-only document rejected");
+            FxTestUtil.runAndWait(() -> {
+                assertEquals(1, errors.size());
+                assertEquals(TITLE + "\n\nSecond", host.editor.getDocumentSnapshot().getText());
+            });
+        }
+    }
+
     @Test void previewsAreReadOnlyAndInvalidatedByDocumentChangesAndClose() throws Exception {
         try (var host = new Host()) {
             await(FxTestUtil.callAndWait(host.rendering::showPreview));
@@ -217,9 +354,11 @@ class EditorPluginRenderingTest {
         private final EditorPluginRendering rendering;
         Host() throws Exception { this(GRANTS); }
         Host(Set<String> consent) throws Exception {
+            boolean v2 = consent.contains("markdown.render.v2");
+            var grants = v2 ? consent : GRANTS;
             var key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
-            var policy = new PluginPolicy(Map.of("publisher", key.getPublic()), Set.of("example.render"), Set.of(), GRANTS);
-            var manifest = new PluginManifest("example.render", "1", 1, "publisher", PluginPerformanceFixture.class.getName(), GRANTS);
+            var policy = new PluginPolicy(Map.of("publisher", key.getPublic()), Set.of("example.render"), Set.of(), grants);
+            var manifest = new PluginManifest("example.render", "1", v2 ? 2 : 1, "publisher", PluginPerformanceFixture.class.getName(), grants);
             byte[] jar;
             try (var bytes = new ByteArrayOutputStream(); var output = new java.util.jar.JarOutputStream(bytes)) {
                 String name = PluginPerformanceFixture.class.getName().replace('.', '/') + ".class";
@@ -231,7 +370,7 @@ class EditorPluginRenderingTest {
             var metadata = JSON.toJsonTree(manifest).getAsJsonObject(); metadata.addProperty("minimumApiRevision", 3);
             Files.write(archive, PluginPackager.sign(JSON.toJson(metadata).getBytes(StandardCharsets.UTF_8), jar, key.getPrivate()));
             var store = new PluginStore(temporary.resolve("store")); store.install(archive, policy);
-            transport = new Transport();
+            transport = new Transport(v2);
             registry = new PluginRegistry(store, policy, verified -> transport, event -> { }, Duration.ofSeconds(4));
             window = FxTestUtil.callAndWait(TestWindow::new);
             editor = FxTestUtil.callAndWait(window::getEditor);
@@ -260,13 +399,14 @@ class EditorPluginRenderingTest {
         private final PipedOutputStream runnerOutput = new PipedOutputStream();
         private final List<String> calls = new CopyOnWriteArrayList<>();
         private final List<String> sources = new CopyOnWriteArrayList<>();
+        private final List<DocumentEventV2.Kind> events = new CopyOnWriteArrayList<>();
         private volatile boolean declineAll;
         private volatile boolean empty;
         private volatile CountDownLatch entered = new CountDownLatch(0);
         private volatile CountDownLatch release = new CountDownLatch(0);
         private final Thread runner;
         void hold() { entered = new CountDownLatch(1); release = new CountDownLatch(1); }
-        Transport() throws IOException {
+        Transport(boolean v2) throws IOException {
             hostInput.connect(runnerOutput); runnerInput.connect(hostOutput);
             runner = new Thread(() -> {
                 try {
@@ -274,13 +414,30 @@ class EditorPluginRenderingTest {
                         var request = frame.getAsJsonObject(); long id = request.get("id").getAsLong();
                         Object result = switch (request.get("method").getAsString()) {
                             case "activate" -> new PluginContributions(List.of());
-                            case "renderers" -> new PluginRenderers.Catalog(Arrays.stream(PluginRenderers.Kind.values()).flatMap(kind -> {
+                            case "renderers" -> new PluginRenderers.Catalog(Arrays.stream(PluginRenderers.Kind.values())
+                                    .filter(kind -> !v2 || kind != PluginRenderers.Kind.PRINT).flatMap(kind -> {
                                 String suffix = kind.name().toLowerCase(Locale.ROOT);
                                 return java.util.stream.Stream.of(
                                         new PluginRenderers.Provider("decline-" + suffix, "Decline", kind, 100),
                                         new PluginRenderers.Provider("b-" + suffix, "B", kind, 0),
                                         new PluginRenderers.Provider("a-" + suffix, "A", kind, 0));
                             }).toList());
+                            case "document.event.v2" -> {
+                                events.add(JSON.fromJson(request.get("argument"), DocumentEventV2.class).kind());
+                                yield true;
+                            }
+                            case "render.v2" -> {
+                                var argument = JSON.fromJson(request.get("argument"), PluginRenderersV2.Request.class);
+                                calls.add(argument.providerId());
+                                sources.add(argument.source());
+                                entered.countDown();
+                                if (!release.await(5, TimeUnit.SECONDS)) throw new IOException("Test gate timed out");
+                                if (argument.providerId().startsWith("decline-")) yield new PluginRenderersV2.Result(false, List.of());
+                                var run = new PluginRenderersV2.Run(TITLE, true, false, false, false, false, "");
+                                var block = new PluginRenderersV2.Block(PluginRenderersV2.Kind.PARAGRAPH,
+                                        0, 1, false, "", "", List.of(run), List.of());
+                                yield new PluginRenderersV2.Result(true, List.of(block));
+                            }
                             case "render" -> {
                                 var argument = request.getAsJsonObject("argument");
                                 String provider = argument.get("providerId").getAsString(); calls.add(provider);

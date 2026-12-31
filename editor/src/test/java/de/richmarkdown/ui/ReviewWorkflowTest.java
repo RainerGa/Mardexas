@@ -57,6 +57,39 @@ class ReviewWorkflowTest {
     private void flush() { FxTestUtil.flushFxEvents(); FxTestUtil.flushFxEvents(); FxTestUtil.flushFxEvents(); }
     private TextDecoration style(Document document) { return (TextDecoration) document.getDecorations().getFirst().getDecoration(); }
 
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> tableRevisions() {
+        var blocks = List.of("- Liste", "1. Oben\n  - Unten", "- [ ] Aufgabe", "> Zitat");
+        var changes = List.of("| 😀 | 2 |", "| 😀 | **1** |", "| 😀 |  |", "| 😀 | 1 |\n| Neu | 2 |");
+        return blocks.stream().flatMap(block -> changes.stream()
+                .map(row -> org.junit.jupiter.params.provider.Arguments.of(block, row)));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("tableRevisions")
+    void acceptingAndRejectingTableEditsRestoresTheGridAndAdjacentBlocks(String block, String revisedRow) {
+        String prefix = block + "\n\n| A | B |\n| --- | ---: |\n";
+        String suffix = "\n\n" + block;
+        String original = prefix + "| 😀 | 1 |" + suffix;
+        String revised = prefix + revisedRow + suffix;
+        var view = comparison(original, revised);
+        FxTestUtil.runAndWait(() -> {
+            assertFalse(view.getChanges().isEmpty());
+            assertEquals(revised, view.getResultMarkdown(null));
+            view.rejectAll();
+            assertEquals(original, view.getResultMarkdown(null));
+            view.undo();
+            assertEquals(revised, view.getResultMarkdown(null));
+            view.redo();
+            assertEquals(original, view.getResultMarkdown(null));
+            // Bulk actions only affect pending changes. Restore those before accepting.
+            view.undo();
+            assertTrue(view.getChanges().stream().allMatch(change -> change.status() == ChangeStatus.PENDING));
+            view.acceptAll();
+            assertTrue(view.getChanges().stream().allMatch(change -> change.status() == ChangeStatus.ACCEPTED));
+            assertEquals(revised, view.getResultMarkdown(null));
+        });
+    }
+
     @Test void preparedComparisonOwnsAnImmutableChangeList() {
         List<Change> supplied = new ArrayList<>(TrackChangesEngine.diff("before", "after"));
         List<Change> expected = List.copyOf(supplied);

@@ -39,6 +39,9 @@ public final class WorkspaceWindow extends Stage {
             new javafx.beans.property.ReadOnlyObjectWrapper<>();
     private final javafx.collections.ObservableList<EditorWindow> pluginDocuments =
             javafx.collections.FXCollections.observableArrayList();
+    // The read-only view forwards changes through a weak listener. Keep it alive for the workspace.
+    private final javafx.collections.ObservableList<EditorWindow> pluginDocumentView =
+            javafx.collections.FXCollections.unmodifiableObservableList(pluginDocuments);
     private Tab sideTab;
     private javafx.scene.Node sideContent;
     private final Map<Tab, EditorWindow> documents = new HashMap<>();
@@ -143,7 +146,7 @@ public final class WorkspaceWindow extends Stage {
             }
         }
         EditorWindow target = newDocument();
-        target.getEditor().openProjectSnapshot(file, source, fingerprint);
+        target.openProjectSnapshot(file, source, fingerprint);
         target.getEditor().revealProjectPosition(position, source.getText());
     }
 
@@ -165,7 +168,7 @@ public final class WorkspaceWindow extends Stage {
 
     /** Live, read-only membership for desktop plugin registrations. */
     public javafx.collections.ObservableList<EditorWindow> pluginDocuments() {
-        return javafx.collections.FXCollections.unmodifiableObservableList(pluginDocuments);
+        return pluginDocumentView;
     }
 
     public EditorWindow activeDocument() { return documents.get(tabs.getSelectionModel().getSelectedItem()); }

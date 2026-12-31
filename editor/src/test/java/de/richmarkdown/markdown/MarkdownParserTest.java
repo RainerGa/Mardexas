@@ -585,4 +585,79 @@ class MarkdownParserTest {
         String written = writer.write(document);
         assertEquals(markdown, written, "round trip failed");
     }
+
+    @Test void tableSeparatorsRequireExplicitPipesForSingleColumnsAndRejectGarbage() {
+        assertTrue(MarkdownParser.isTableSeparatorLine(" | :---: | "));
+        assertTrue(MarkdownParser.isTableSeparatorLine(" :--- | ---: "));
+        assertFalse(MarkdownParser.isTableSeparatorLine("---"));
+        assertFalse(MarkdownParser.isTableSeparatorLine("| : |"));
+        assertFalse(MarkdownParser.isTableSeparatorLine("| --- | word |"));
+        assertFalse(MarkdownParser.isTableSeparatorLine("| --- | --- | extra"));
+    }
+
+    @Test void listContinuationKeepsFormattingAndOverflowingStartNumbersFallBackToOne() {
+        var blocks = parser.parse("999999999999. First\n  **continued**\n2) Next\n\nOutside").getBlocks();
+        var first = (ListItemBlock) blocks.getFirst();
+        assertEquals(1, first.getStartNumber());
+        assertEquals("First", first.getInlines().getFirst().getText());
+        assertEquals("continued", first.getInlines().getLast().getText());
+        assertTrue(first.getInlines().getLast().isBold());
+        assertEquals(2, ((ListItemBlock) blocks.get(1)).getStartNumber());
+        assertEquals("Outside", ((ParagraphBlock) blocks.getLast()).getInlines().getFirst().getText());
+    }
+
+    @Test
+    void comparisonNormalizesImageAddressesAndPreservesUnstyledText(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+        var paragraph = ParagraphDecoration.builder().presets().build();
+        var local = java.nio.file.Files.createFile(directory.resolve("image.png"));
+        for (String url : List.of("image.png", "//example.org/p.png", "https://example.org/p.png",
+                "jar:file:/archive.jar!/p.png", "data:image/png;base64,AA==")) {
+            var image = new com.gluonhq.richtextarea.model.ImageDecoration(url, 20, 10, "page.md");
+            var input = new Document("a\ufeffb", List.of(new DecorationModel(1, 1, image, paragraph)), 0);
+            var result = parser.normalizeComparisonImages(input, directory);
+            assertEquals("a\ufeffb", result.getText());
+            assertEquals(3, result.getDecorations().size());
+            var normalized = (com.gluonhq.richtextarea.model.ImageDecoration) result.getDecorations().get(1).getDecoration();
+            assertEquals(url.equals("image.png") ? local.toUri().toString() : url.startsWith("//") ? "https:" + url : url,
+                    normalized.getUrl());
+            assertEquals("page.md", normalized.getLink());
+        }
+        for (String url : List.of("missing.png", "https:/no-host.png", "data:text/plain,a", "data:image/png",
+                "ftp://example.org/p.png", "https://bad host/p.png")) {
+            var image = new com.gluonhq.richtextarea.model.ImageDecoration(url, 20, 10, null);
+            var input = new Document("\ufeff", List.of(new DecorationModel(0, 1, image, paragraph)), 0);
+            var result = parser.normalizeComparisonImages(input, directory);
+            var style = (TextDecoration) result.getDecorations().getFirst().getDecoration();
+            var placeholder = ImagePlaceholder.fromMarker(style.getBackground()).orElseThrow();
+            assertEquals(placeholder.displayText(), result.getText());
+            assertEquals(url.equals("missing.png") ? directory.resolve(url).toUri().toString() : url, placeholder.url());
+        }
+    }
+
+    @Test
+    void comparisonResolvesExistingPlaceholderWithParagraphTerminator(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+        var placeholder = new ImagePlaceholder("missing.png", null, 20, 10);
+        var style = TextDecoration.builder().presets().background(placeholder.marker()).build();
+        var text = placeholder.displayText() + "\n";
+        var input = new Document(text, List.of(new DecorationModel(0, text.length(), style,
+                ParagraphDecoration.builder().presets().build())), 0);
+        var output = parser.normalizeComparisonImages(input, directory);
+        var normalized = (TextDecoration) output.getDecorations().getFirst().getDecoration();
+        var resolved = ImagePlaceholder.fromMarker(normalized.getBackground()).orElseThrow();
+        assertEquals(directory.resolve("missing.png").toUri().toString(), resolved.url());
+        assertEquals(resolved.displayText() + "\n", output.getText());
+    }
+
+    @Test
+    void bareLinksStopBeforePunctuationAndInvalidAutolinksRemainLiteral() {
+        for (String suffix : List.of("<", ">", ")", "]", ",", ";", "!", "?", ":", ".")) {
+            var block = singleParagraph(parser.parse("https://example.org/path" + suffix));
+            assertEquals("https://example.org/path", block.getInlines().getFirst().getUrl());
+            assertEquals(suffix, block.getInlines().getLast().getText());
+        }
+        var invalid = singleParagraph(parser.parse("<https://example.org/a b>"));
+        assertEquals("<https://example.org/a b>", String.join("", invalid.getInlines().stream().map(Inline::getText).toList()));
+    }
 }

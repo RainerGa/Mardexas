@@ -42,4 +42,39 @@ class TableDocumentsTest {
         Document source = new Document("img\ntext", List.of(new DecorationModel(0, 3, image, pd), new DecorationModel(3, 5, TextDecoration.builder().presets().build(), pd)), 0);
         Document changed = TableDocuments.insert(source, 4, TableData.plain(List.of(List.of("Header"), List.of("value")))); assertSame(image, changed.getDecorations().getFirst().getDecoration()); assertTrue(changed.getText().endsWith("text"));
     }
+
+    @Test void rejectsInvalidPositionsDamagedShapeAndReservedCellSeparators() {
+        var source = parser.parseInto("| A | B |\n| --- | --- |\n| 1 | 2 |");
+        var table = TableDocuments.at(source, 0).orElseThrow().data();
+        for (int position : List.of(-1, source.getText().length() + 1)) {
+            assertThrows(IllegalArgumentException.class, () -> TableDocuments.at(source, position));
+            assertThrows(IllegalArgumentException.class, () -> TableDocuments.insertion(source, position, table));
+        }
+        var broken = new Document("A\u200bB", source.getDecorations(), 0);
+        assertThrows(IllegalArgumentException.class, () -> TableDocuments.at(broken, 0));
+        assertThrows(IllegalArgumentException.class, () -> TableDocuments.tables(List.of()));
+        for (String invalid : List.of("a\rb", "a\u200bb")) {
+            var data = TableData.plain(List.of(List.of(invalid)));
+            assertThrows(IllegalArgumentException.class, () -> TableDocuments.tables(List.of(data)));
+        }
+    }
+
+    @Test void insertionAtParagraphBoundaryPreservesBothSidesAndTheFinalEmptyCell() {
+        var source = parser.parseInto("**Vorher**\n\n*Nachher*");
+        int position = source.getText().indexOf('\n');
+        var table = TableData.plain(List.of(List.of("A"), List.of("")));
+        var result = TableDocuments.insert(source, position, table);
+        assertEquals("Vorher\nA\u200b" + source.getText().substring(position), result.getText());
+        assertEquals(position + 1, result.getCaretPosition());
+        assertEquals(List.of("A", ""), TableDocuments.at(result, position + 1).orElseThrow().data().rows()
+                .stream().map(row -> row.getFirst().text()).toList());
+        var saved = writer.write(result);
+        var reopened = parser.parseInto(saved);
+        assertEquals("Vorher\n\nA\u200b\n\nNachher", reopened.getText());
+        assertEquals(List.of("A", ""), TableDocuments.at(reopened, reopened.getText().indexOf("A"))
+                .orElseThrow().data().rows().stream().map(row -> row.getFirst().text()).toList());
+        assertTrue(saved.contains("**Vorher**"));
+        assertTrue(saved.contains("*Nachher*"));
+        assertEquals(saved, writer.write(reopened));
+    }
 }

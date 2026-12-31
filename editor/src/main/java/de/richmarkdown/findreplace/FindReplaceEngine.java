@@ -5,11 +5,10 @@ import com.gluonhq.richtextarea.RichTextAreaSkin;
 import com.gluonhq.richtextarea.Selection;
 import com.gluonhq.richtextarea.model.DecorationModel;
 import com.gluonhq.richtextarea.model.Document;
-import com.gluonhq.richtextarea.model.ParagraphDecoration;
 import com.gluonhq.richtextarea.model.TextBuffer;
 import com.gluonhq.richtextarea.model.TextDecoration;
+import com.gluonhq.richtextarea.viewmodel.ActionCmdFactory;
 import com.gluonhq.richtextarea.viewmodel.RichTextAreaViewModel;
-import javafx.event.ActionEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -583,124 +582,42 @@ public class FindReplaceEngine {
         return selected.equalsIgnoreCase(searchText);
     }
 
-    /**
-     * Liefert die {@link TextDecoration}, die die Textposition {@code position}
-     * bedeckt, oder {@code null}, wenn keine spezifische Textformatierung
-     * vorliegt (dann gilt der Body-Standard).
-     */
-    private TextDecoration captureTextDecoration(int position) {
-        Document document = viewModel.getDocument();
-        if (document == null || document.getDecorations() == null) {
-            return null;
-        }
-        for (DecorationModel model : document.getDecorations()) {
-            if (model == null) {
-                continue;
-            }
-            int fragStart = model.getStart();
-            int fragEnd = fragStart + model.getLength();
-            if (position >= fragStart && position < fragEnd && model.getDecoration() instanceof TextDecoration td) {
-                return td;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Prueft, ob die Position in einem Absatz mit {@link TableDecoration}
-     * liegt.
-     */
-    private boolean isParagraphWithTable(int position) {
-        Document document = viewModel.getDocument();
-        if (document == null || document.getDecorations() == null) {
+    private boolean canReplace(Match match, String matched, String replacement) {
+        Selection range = toEditorSelection(match.getStart(), match.getEnd());
+        if (toTextPosition(range.getStart()) != match.getStart()
+                || toTextPosition(range.getEnd()) != match.getEnd()) {
             return false;
         }
-        for (DecorationModel model : document.getDecorations()) {
-            if (model == null) {
-                continue;
-            }
-            int fragStart = model.getStart();
-            int fragEnd = fragStart + model.getLength();
-            if (position >= fragStart && position < fragEnd) {
-                ParagraphDecoration pd = model.getParagraphDecoration();
-                return pd != null && pd.hasTableDecoration();
-            }
+        if (matched.contains("\n") || matched.contains("\r")) {
+            return false;
         }
-        return false;
+        if (!viewModel.getTextBuffer().getParagraphDecorationAtCaret(range.getStart()).hasTableDecoration()) {
+            return true;
+        }
+        return matched.indexOf(TextBuffer.ZERO_WIDTH_TABLE_SEPARATOR) < 0
+                && replacement.indexOf(TextBuffer.ZERO_WIDTH_TABLE_SEPARATOR) < 0
+                && !replacement.contains("\n") && !replacement.contains("\r");
     }
 
-    /**
-     * Zaehlt Zellseparatoren (U+200B) in einem Text.
-     */
-    private static int countTableSeparators(String text) {
-        int count = 0;
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) == com.gluonhq.richtextarea.model.TextBuffer.ZERO_WIDTH_TABLE_SEPARATOR) {
-                count++;
-            }
-        }
-        return count;
+    /** Übernimmt die Formatierung des ersten Zeichens in einem einzigen Undo-Schritt. */
+    private Document replacementDocument(int start, String replacement) {
+        TextBuffer buffer = viewModel.getTextBuffer();
+        int position = buffer.getInternalPosition(start);
+        var style = buffer.getDecorationAtCaret(position + 1);
+        TextDecoration text = style instanceof TextDecoration decoration
+                ? decoration : TextDecoration.builder().presets().build();
+        var run = new DecorationModel(0, replacement.length(), text,
+                buffer.getParagraphDecorationAtCaret(position));
+        return new Document(replacement, List.of(run), start + replacement.length());
     }
 
-    /**
-     * Wendet eine Textdekoration auf einen Bereich an, ohne die umgebende
-     * Formatierung zu beruehren (analog zur Toolbar-Formatierung F/K/U/S).
-     */
-    private void applyDecoration(int start, int end, TextDecoration decoration) {
-        if (decoration == null || end <= start) {
-            return;
-        }
-        control.getActionFactory()
-                .selectAndDecorate(new Selection(start, end), decoration)
-                .execute(new ActionEvent());
-    }
-
-    /**
-     * Ersetzt einen einzelnen Treffer formatbewahrend:
-     * 1. Original-Dekoration des Treffers merken,
-     * 2. Text ersetzen (loeschen + einfügen),
-     * 3. Dekoration auf den Ersatzbereich zurueckspielen.
-     *
-     * @return true wenn ersetzt, false wenn abgelehnt
-     *         (Absatzgrenze oder Tabellen-Grenze verletzt).
-     */
     private boolean replaceMatchSafely(Match match, String replacement) {
         int start = match.getStart();
         int end = match.getEnd();
-        String fullText = getText();
-
-        // Guard: Treffer darf keine Absatzgrenze enthalten (sonst wuerde
-        // der Ersatz Absätze zusammenlegen oder zerteilen).
-        if (fullText.substring(start, end).contains("\n")) {
+        if (!control.isEditable() || !canReplace(match, getText().substring(start, end), replacement)) {
             return false;
         }
-
-        // Guard: Tabellen-Absatz darf nicht gekreuzt/gespalten werden.
-        // Ersetzen innerhalb einer Zelle ist erlaubt (kein Separator,
-        // kein '\n', gleiche Separator-Anzahl vor/nach dem Ersatz).
-        if (isParagraphWithTable(start)) {
-            int separatorsInMatch = countTableSeparators(fullText.substring(start, end));
-            int separatorsInReplacement = countTableSeparators(replacement);
-            if (separatorsInMatch > 0 || separatorsInReplacement > 0) {
-                return false;
-            }
-            if (replacement.contains("\n")) {
-                return false;
-            }
-        }
-
-        // Dekoration des Treffers sichern, bevor der Text geloescht wird.
-        TextDecoration trefferDeko = captureTextDecoration(start);
-
-        // Ersatz durchfuehren (Auswahl loeschen, Ersatz einfügen).
-        // Text- und Editor-Positionen sind fuer einfachen Text identisch
-        // (wie der bisherige Code ohne Konvertierung gezeigt hat).
-        control.getActionFactory()
-                .selectAndInsertText(new Selection(start, end), replacement)
-                .execute(new ActionEvent());
-
-        // Dekoration auf den Ersatzbereich zurückspielen.
-        applyDecoration(start, start + replacement.length(), trefferDeko);
+        viewModel.replaceRange(start, end, replacementDocument(start, replacement), Selection.UNDEFINED);
         return true;
     }
 
@@ -722,9 +639,14 @@ public class FindReplaceEngine {
     }
     private List<DecorationModel> formatDecorations(FindOptions options) {
         if (options == null || !options.isStrikethroughOnly() && options.getFormatFilter() == FormatFilter.ANY) return List.of();
+        return currentDecorations();
+    }
+
+    private List<DecorationModel> currentDecorations() {
         TextBuffer buffer = viewModel.getTextBuffer();
         return buffer.getDecorationModelList(0, buffer.getTextLength());
     }
+
     private boolean matchesFormat(Match match, FindOptions options, List<DecorationModel> decorations) {
         if (match == null || match.length() <= 0) return false;
         if (options == null || !options.isStrikethroughOnly() && options.getFormatFilter() == FormatFilter.ANY) return true;
@@ -789,7 +711,7 @@ public class FindReplaceEngine {
             previousEnd = match.getEnd();
         }
         if (!control.isEditable()) throw new IllegalStateException("Dokument ist schreibgeschützt");
-        new com.gluonhq.richtextarea.viewmodel.ActionCmdFactory().save().apply(viewModel);
+        new ActionCmdFactory().save().apply(viewModel);
         Document original = viewModel.getDocument();
         var parts = new ArrayList<Document>();
         int cursor = 0, replaced = 0, skipped = 0;
@@ -801,17 +723,12 @@ public class FindReplaceEngine {
         for (ReplacementPreview preview : ordered) {
             Match match = preview.match();
             String replacement = preview.replacement();
-            if (preview.text().contains("\n") || isParagraphWithTable(match.getStart())
-                    && (countTableSeparators(preview.text()) > 0 || countTableSeparators(replacement) > 0
-                    || replacement.contains("\n"))) { skipped++; continue; }
+            if (!canReplace(match, preview.text(), replacement)) {
+                skipped++;
+                continue;
+            }
             parts.add(de.richmarkdown.features.editing.DocumentEdits.slice(original, cursor, match.getStart()));
-            var decoration = captureTextDecoration(match.getStart());
-            ParagraphDecoration paragraph = original.getDecorations().stream()
-                    .filter(d -> d.getStart() <= match.getStart() && d.getStart() + d.getLength() > match.getStart())
-                    .map(DecorationModel::getParagraphDecoration).findFirst()
-                    .orElse(ParagraphDecoration.builder().presets().build());
-            parts.add(new Document(replacement, List.of(new DecorationModel(0, replacement.length(),
-                    decoration == null ? TextDecoration.builder().presets().build() : decoration, paragraph)), 0));
+            parts.add(replacementDocument(match.getStart(), replacement));
             cursor = match.getEnd();
             applied.add(preview);
             replaced++;
@@ -850,6 +767,8 @@ public class FindReplaceEngine {
     }
 
     public int replaceAll(String searchText, String replaceText, FindOptions options) {
+        lastReplacedCount = 0;
+        lastSkippedCount = 0;
         FindOptions effective = options == null ? new FindOptions() : options;
         Pattern pattern = compilePattern(searchText, effective);
         if (pattern == null) {

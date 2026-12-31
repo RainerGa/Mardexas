@@ -5,7 +5,11 @@ import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.settings.ApplicationSettings;
 import java.nio.file.Path;
 import javafx.scene.control.*;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.VBox;
+import javafx.stage.Window;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
@@ -76,6 +80,95 @@ class CommandCenterTest {
             assertNull(beta.getAccelerator());
         });
     }
+    @Test void shortcutOpensPaletteAndSelectedCommandCanBeCustomizedAndRun() {
+        FxTestUtil.runAndWait(() -> {
+            window.show();
+            // The window and the standalone menu fixture both bind the palette shortcut.
+            window.getCommandRegistry().close();
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            alpha.setOnAction(event -> calls.incrementAndGet());
+            boolean mac = System.getProperty("os.name").startsWith("Mac");
+            window.getEditorRoot().fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.P,
+                    true, !mac, false, mac));
+            var pane = palette();
+            var paletteWindow = pane.getScene().getWindow();
+            try {
+                var controls = ((VBox) pane.getContent()).getChildren();
+                var filter = (TextField) controls.get(0);
+                var list = (ListView<?>) controls.get(1);
+                var shortcut = (TextField) controls.get(2);
+                var assign = (Button) controls.get(3);
+                var reset = (Button) controls.get(4);
+                var favorite = (CheckBox) controls.get(5);
+                var run = (Button) controls.get(6);
+                filter.setText("unknown");
+                assertTrue(list.getItems().isEmpty());
+                run.fire();
+                assertEquals(0, calls.get());
+                filter.setText("ALPHA");
+                assertEquals(java.util.List.of(command("Alpha")), list.getItems());
+                list.getSelectionModel().selectFirst();
+                assertTrue(reset.isDisabled());
+                assertFalse(favorite.isSelected());
+                favorite.fire();
+                assertTrue(center.isPinned(command("Alpha")));
+                shortcut.setText("Shortcut+Alt+K");
+                assign.fire();
+                assertEquals(KeyCombination.keyCombination("Shortcut+Alt+K"), alpha.getAccelerator());
+                list.getSelectionModel().clearSelection();
+                assertEquals("", shortcut.getText());
+                list.getSelectionModel().selectFirst();
+                assertEquals(alpha.getAccelerator().getName(), shortcut.getText());
+                assertTrue(favorite.isSelected());
+                alpha.setDisable(true);
+                run.fire();
+                assertEquals(0, calls.get());
+                alpha.setDisable(false);
+                run.fire();
+                assertEquals(1, calls.get());
+                assertFalse(paletteWindow.isShowing());
+            } finally {
+                if (paletteWindow.isShowing()) ((Button) pane.lookupButton(ButtonType.CLOSE)).fire();
+            }
+        });
+    }
+
+    private DialogPane palette() {
+        return Window.getWindows().stream().map(stage -> stage.getScene().getRoot())
+                .filter(DialogPane.class::isInstance).map(DialogPane.class::cast)
+                .filter(candidate -> candidate.getContent() instanceof VBox box
+                        && box.lookup(".list-view") != null && box.lookup(".check-box") != null)
+                .findFirst().orElseThrow();
+    }
+
+    @Test void pluginShortcutRequiresAStandardLetterOrDigitBinding() {
+        FxTestUtil.runAndWait(() -> {
+            window.show();
+            MenuItem plugin = new MenuItem("Export");
+            plugin.setId("plugin.test.export");
+            var commands = new CommandCenter(window, new MenuBar(new Menu("Plugin", null, plugin)));
+            var export = commands.matching("Export").getFirst();
+            assertThrows(IllegalArgumentException.class, () -> commands.assignShortcut(export, "Shortcut+Alt+K"));
+            assertThrows(IllegalArgumentException.class, () -> commands.assignShortcut(export, "Shortcut+F7"));
+            assertEquals("", I18n.preference("shortcut.plugin.test.export", ""));
+            commands.assignShortcut(export, "Shortcut+Shift+K");
+            assertEquals(KeyCombination.keyCombination("Shortcut+Shift+K").getName(),
+                    I18n.preference("shortcut.plugin.test.export", ""));
+            commands.show();
+            var pane = palette();
+            try {
+                var controls = ((VBox) pane.getContent()).getChildren();
+                ((ListView<?>) controls.get(1)).getSelectionModel().selectFirst();
+                var reset = (Button) controls.get(4);
+                assertFalse(reset.isDisabled());
+                reset.fire();
+                assertEquals("@default", I18n.preference("shortcut.plugin.test.export", ""));
+            } finally {
+                ((Button) pane.lookupButton(ButtonType.CLOSE)).fire();
+            }
+        });
+    }
+
     @Test void profileSnapshotIsImmutableAndReadsCurrentValues() {
         I18n.setPreference("test", "value");
         var snapshot = I18n.preferences();

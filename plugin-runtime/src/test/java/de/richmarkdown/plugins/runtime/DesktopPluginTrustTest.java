@@ -325,4 +325,90 @@ class DesktopPluginTrustTest {
             @Override public CompletionStage<Long> applyEdit(DocumentEdit edit) { return CompletableFuture.failedFuture(new SecurityException()); }
         };
     }
+
+    private static List<GitHubCatalog.Entry> signedCatalog(TestPackages fixture, String json) throws Exception {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        var signer = java.security.Signature.getInstance("Ed25519");
+        signer.initSign(fixture.key.getPrivate());
+        signer.update(bytes);
+        return GitHubCatalog.parse(bytes, signer.sign(), fixture.key.getPublic());
+    }
+
+    @Test void catalogAuthenticatesBeforeParsingAndRejectsDuplicateOrInvalidEntries() throws Exception {
+        var fixture = new TestPackages();
+        String item = """
+                {"id":"mardexas.tasks","version":"1.0.0","name":"Tasks","description":"Example",
+                 "permissions":"document.read","revision":1,"sha256":"%s"}
+                """.formatted("1".repeat(64));
+        String json = """
+                {"tag":"v1.0.0","plugins":[%s]}
+                """.formatted(item);
+        var entries = signedCatalog(fixture, json);
+        assertEquals(1, entries.size());
+        var entry = entries.getFirst();
+        assertEquals("mardexas.tasks", entry.id());
+        assertEquals("v1.0.0", entry.tag());
+        assertTrue(entry.compatible());
+        assertThrows(UnsupportedOperationException.class, entries::clear);
+        assertThrows(SecurityException.class, () -> GitHubCatalog.parse("invalid".getBytes(StandardCharsets.UTF_8),
+                new byte[64]));
+        for (String invalid : List.of(json.replace("v1.0.0", "latest"), json.replace("mardexas.tasks", "other.tasks"),
+                json.replace("\"1.0.0\"", "\"1.0\""), json.replace("1".repeat(64), "bad"),
+                json.replace(item, item + "," + item))) {
+            assertThrows(IOException.class, () -> signedCatalog(fixture, invalid));
+        }
+    }
+
+    @Test void downloadRequiresMatchingDigestPublisherIdentityAndVersion() throws Exception {
+        var fixture = new TestPackages();
+        var manifest = PluginWire.JSON.toJsonTree(fixture.manifest).getAsJsonObject();
+        manifest.addProperty("publisher", "mardexas");
+        manifest.addProperty("id", "mardexas.tasks");
+        byte[] bytes = fixture.archive(manifest.toString().getBytes(StandardCharsets.UTF_8));
+        String hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        var entry = new GitHubCatalog.Entry("v1.0.0", "mardexas.tasks", "1.0.0", "Tasks", "", "", 1, hash);
+        GitHubCatalog.verifyPackage(entry, bytes, fixture.key.getPublic());
+        assertThrows(SecurityException.class, () -> GitHubCatalog.verifyPackage(entry, new byte[0], fixture.key.getPublic()));
+        for (var mismatch : List.of(
+                new GitHubCatalog.Entry("v1.0.0", "mardexas.other", "1.0.0", "Tasks", "", "", 1, hash),
+                new GitHubCatalog.Entry("v1.0.0", "mardexas.tasks", "2.0.0", "Tasks", "", "", 1, hash))) {
+            assertThrows(SecurityException.class, () -> GitHubCatalog.verifyPackage(mismatch, bytes, fixture.key.getPublic()));
+        }
+        manifest.addProperty("publisher", "other");
+        byte[] other = fixture.archive(manifest.toString().getBytes(StandardCharsets.UTF_8));
+        String otherHash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(other));
+        var otherEntry = new GitHubCatalog.Entry("v1.0.0", "mardexas.tasks", "1.0.0", "Tasks", "", "", 1, otherHash);
+        assertThrows(SecurityException.class, () -> GitHubCatalog.verifyPackage(otherEntry, other, fixture.key.getPublic()));
+    }
+
+    @Test void catalogRechecksPolicyAndDestinationOnEveryRedirect() throws Exception {
+        var visited = new java.util.ArrayList<String>();
+        byte[] body = {1, 2, 3};
+        var bytes = GitHubCatalog.fetch("latest/download/catalog.json", 65536, () -> true, (request, limit) -> {
+            assertEquals(65536, limit);
+            visited.add(request.uri().getHost());
+            return switch (visited.size()) {
+                case 1 -> new GitHubCatalog.Response(302, "/releases/download/catalog.json", null);
+                case 2 -> new GitHubCatalog.Response(307, "https://objects.githubusercontent.com/catalog", null);
+                default -> new GitHubCatalog.Response(200, null, body);
+            };
+        });
+        assertArrayEquals(body, bytes);
+        assertEquals(List.of("github.com", "github.com", "objects.githubusercontent.com"), visited);
+        for (String url : List.of("http://github.com/x", "https://example.org/x",
+                "https://user@github.com/x", "https://github.com:443/x")) {
+            assertThrows(IOException.class, () -> GitHubCatalog.fetch("catalog", 64, () -> true,
+                    (request, limit) -> new GitHubCatalog.Response(302, url, null)));
+        }
+        var allowed = new AtomicBoolean(true);
+        assertThrows(SecurityException.class, () -> GitHubCatalog.fetch("catalog", 64, allowed::get, (request, limit) -> {
+            allowed.set(false);
+            return new GitHubCatalog.Response(301, "/catalog", null);
+        }));
+        for (var response : List.of(new GitHubCatalog.Response(404, null, null),
+                new GitHubCatalog.Response(302, null, null), new GitHubCatalog.Response(308, "/loop", null))) {
+            assertThrows(IOException.class, () -> GitHubCatalog.fetch("catalog", 64, () -> true,
+                    (request, limit) -> response));
+        }
+    }
 }

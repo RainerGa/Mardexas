@@ -4,6 +4,9 @@ import de.richmarkdown.FxTestUtil;
 import de.richmarkdown.io.MarkdownLibraryStore;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.DialogPane;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
 import javafx.scene.control.Menu;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
@@ -13,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -54,6 +58,87 @@ class WritingAssistDialogsTest {
             assertFalse(shortcut.isVisible());
         });
         assertTrue(store.list().isEmpty());
+    }
+
+    @Test void libraryDialogSavesUpdatesAndDeletesOnlyAfterConfirmation() throws Exception {
+        var kind = MarkdownLibraryStore.Kind.SNIPPET;
+        var store = new MarkdownLibraryStore(root, kind);
+        var original = store.save(null, "Address", ";addr", "First");
+        var dialog = FxTestUtil.callAndWait(() -> {
+            var created = new WritingLibraryDialog(owner(), store, kind, "");
+            created.show();
+            return created;
+        });
+        try {
+            awaitLibrary(dialog);
+            FxTestUtil.runAndWait(() -> {
+                var pane = dialog.getDialogPane();
+                var list = (ListView<?>) pane.lookup("#library-list");
+                assertEquals(java.util.List.of(original), list.getItems());
+                list.getSelectionModel().selectFirst();
+                assertEquals("Address", ((TextField) pane.lookup("#library-name")).getText());
+                assertEquals(";addr", ((TextField) pane.lookup("#library-shortcut")).getText());
+                var content = (TextArea) pane.lookup("#library-content");
+                assertEquals("First", content.getText());
+                content.setText("Updated");
+                libraryButton(pane, "Speichern").fire();
+                assertTrue(pane.getContent().isDisabled());
+            });
+            awaitLibrary(dialog);
+            assertEquals(1, store.list().size());
+            assertEquals(original.id(), store.list().getFirst().id());
+            assertEquals("Updated", store.list().getFirst().content());
+            FxTestUtil.runAndWait(() -> {
+                var pane = dialog.getDialogPane();
+                assertEquals("Address", ((TextField) pane.lookup("#library-name")).getText());
+                answerDelete(pane, ButtonType.CANCEL);
+                libraryButton(pane, "Neu").fire();
+                assertTrue(libraryButton(pane, "Löschen").isDisabled());
+                assertEquals("", ((TextField) pane.lookup("#library-shortcut")).getText());
+                assertEquals("", ((TextArea) pane.lookup("#library-content")).getText());
+                libraryButton(pane, "Speichern").fire();
+            });
+            awaitLibrary(dialog);
+            assertEquals(1, store.list().size());
+            FxTestUtil.runAndWait(() -> {
+                var pane = dialog.getDialogPane();
+                var body = (javafx.scene.layout.VBox) pane.getContent();
+                var status = (Label) body.getChildren().getLast();
+                assertTrue(status.getText().startsWith("Fehler:"));
+                ((ListView<?>) pane.lookup("#library-list")).getSelectionModel().selectFirst();
+                answerDelete(pane, ButtonType.OK);
+            });
+            awaitLibrary(dialog);
+            assertTrue(store.list().isEmpty());
+            FxTestUtil.runAndWait(() -> {
+                var pane = dialog.getDialogPane();
+                assertTrue(((ListView<?>) pane.lookup("#library-list")).getItems().isEmpty());
+                assertEquals("", ((TextArea) pane.lookup("#library-content")).getText());
+            });
+        } finally {
+            FxTestUtil.runAndWait(dialog::close);
+        }
+    }
+
+    private static void awaitLibrary(WritingLibraryDialog dialog) throws Exception {
+        org.testfx.util.WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS,
+                () -> FxTestUtil.callAndWait(() -> !dialog.getDialogPane().getContent().isDisabled()));
+    }
+
+    private static Button libraryButton(DialogPane pane, String name) {
+        return pane.getContent().lookupAll(".button").stream().filter(Button.class::isInstance)
+                .map(Button.class::cast).filter(button -> name.equals(button.getText())).findFirst().orElseThrow();
+    }
+
+    private static void answerDelete(DialogPane pane, ButtonType answer) {
+        javafx.application.Platform.runLater(() -> {
+            var confirmation = javafx.stage.Window.getWindows().stream()
+                    .map(window -> window.getScene().getRoot()).filter(DialogPane.class::isInstance)
+                    .map(DialogPane.class::cast).filter(other -> other.getButtonTypes().contains(ButtonType.OK))
+                    .findFirst().orElseThrow();
+            ((Button) confirmation.lookupButton(answer)).fire();
+        });
+        libraryButton(pane, "Löschen").fire();
     }
 
     @Test void snippetShortcutFieldAndMenuActionsAreAvailable() {

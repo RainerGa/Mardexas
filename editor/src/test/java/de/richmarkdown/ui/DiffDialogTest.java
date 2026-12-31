@@ -22,6 +22,7 @@ import de.richmarkdown.editor.MarkdownEditor;
 import de.richmarkdown.i18n.I18n;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -105,7 +106,7 @@ class DiffDialogTest {
             for (int y = 0; y < buffered.getHeight(); y++) for (int x = 0; x < buffered.getWidth(); x++) {
                 buffered.setRGB(x, y, image.getPixelReader().getArgb(x, y));
             }
-            try { javax.imageio.ImageIO.write(buffered, "png", Path.of("target/diff-dialog-preview.png").toFile()); }
+            try { javax.imageio.ImageIO.write(buffered, "png", Path.of(System.getProperty("java.io.tmpdir"), "diff-dialog-preview.png").toFile()); }
             catch (java.io.IOException failure) { throw new RuntimeException(failure); }
         });
     }
@@ -136,6 +137,111 @@ class DiffDialogTest {
             assertTrue(dialog.getDialogPane().lookupButton(types.get(0)).isDisable());
             assertFalse(dialog.getDialogPane().lookupButton(types.get(1)).isDisable());
             assertFalse(dialog.getDialogPane().lookupButton(types.get(2)).isDisable());
+        });
+    }
+
+    @Test void exportingResultAndReportSeparatelyPreservesReviewCommentsUntilReportIsSaved() throws Exception {
+        Path original = Files.writeString(directory.resolve("original.md"), "Hello world");
+        Path revised = Files.writeString(directory.resolve("revised.md"), "Hello brave world");
+        var error = new AtomicReference<String>();
+        var dialog = createDialog(original, revised, "Hello world", true, error);
+        WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS, () -> FxTestUtil.callAndWait(dialog::isReady));
+        Path result = directory.resolve("result.md");
+        Path report = directory.resolve("report.md");
+        FxTestUtil.runAndWait(() -> {
+            var view = dialog.getComparisonView();
+            view.setComment(view.getChanges().getFirst(), "Check wording");
+            view.acceptAll();
+            assertTrue(view.hasReviewChanges());
+        });
+        export(dialog, result, true, false);
+        assertNull(error.get());
+        assertEquals("Hello brave world", Files.readString(result));
+        assertEquals("Hello world", Files.readString(original));
+        assertTrue(FxTestUtil.callAndWait(dialog.getComparisonView()::hasReviewChanges));
+        export(dialog, report, true, true);
+        assertNull(error.get());
+        assertTrue(Files.readString(report).contains("> Check wording"));
+        assertFalse(FxTestUtil.callAndWait(dialog.getComparisonView()::hasReviewChanges));
+        FxTestUtil.runAndWait(() -> {
+            var pane = dialog.getDialogPane();
+            assertTrue(pane.lookupButton(pane.getButtonTypes().getFirst()).isDisabled());
+            assertFalse(pane.lookupButton(pane.getButtonTypes().getLast()).isDisabled());
+        });
+    }
+
+    @Test void exportToCurrentFileUpdatesEditorAndRejectsReportAndReadOnlyOverwrites() throws Exception {
+        Path original = Files.writeString(directory.resolve("original.md"), "Hello world");
+        Path revised = Files.writeString(directory.resolve("revised.md"), "Hello brave world");
+        var error = new AtomicReference<String>();
+        var dialog = createDialog(original, revised, "Hello world", false, error);
+        WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS, () -> FxTestUtil.callAndWait(dialog::isReady));
+        Path alias = directory.resolve(".").resolve(original.getFileName());
+        export(dialog, alias, false, true);
+        assertTrue(error.get().contains(I18n.text("trackChanges.export.otherFile")));
+        dismissExportError(dialog);
+        export(dialog, alias, true, false);
+        assertTrue(error.get().contains(I18n.text("trackChanges.export.otherFile")));
+        dismissExportError(dialog);
+        assertEquals("Hello world", Files.readString(original));
+        export(dialog, alias, false, false);
+        assertNull(error.get());
+        assertEquals("Hello brave world", Files.readString(original));
+        FxTestUtil.flushFxEvents();
+        assertEquals("Hello brave world", FxTestUtil.callAndWait(createdEditor::getMarkdownSource));
+        assertFalse(FxTestUtil.callAndWait(createdEditor::isModified));
+    }
+
+    @Test void failedExportRestoresActionsAndKeepsUnsavedReviewDecisions() throws Exception {
+        Path original = Files.writeString(directory.resolve("original.md"), "Hello world");
+        Path revised = Files.writeString(directory.resolve("revised.md"), "Hello brave world");
+        var error = new AtomicReference<String>();
+        var dialog = createDialog(original, revised, "Hello world", false, error);
+        WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS, () -> FxTestUtil.callAndWait(dialog::isReady));
+        FxTestUtil.runAndWait(() -> dialog.getComparisonView().rejectAll());
+        Path target = Files.createDirectory(directory.resolve("occupied.md"));
+        Files.writeString(target.resolve("keep"), "intact");
+        export(dialog, target, false, false);
+        assertNotNull(error.get());
+        assertTrue(error.get().contains("occupied.md"));
+        assertEquals("intact", Files.readString(target.resolve("keep")));
+        assertTrue(FxTestUtil.callAndWait(dialog.getComparisonView()::hasReviewChanges));
+        FxTestUtil.runAndWait(() -> {
+            var pane = dialog.getDialogPane();
+            for (var type : pane.getButtonTypes()) assertFalse(pane.lookupButton(type).isDisabled());
+            javafx.application.Platform.runLater(() -> answerCloseConfirmation(true));
+            dialog.close();
+            assertFalse(dialog.isShowing());
+        });
+    }
+
+    private void export(DiffDialog dialog, Path target, boolean readOnly, boolean report) throws Exception {
+        // Supply the chosen path directly so the test stays independent of the native file chooser.
+        var save = DiffDialog.class.getDeclaredMethod("saveResult", File.class, boolean.class, boolean.class);
+        save.setAccessible(true);
+        FxTestUtil.runAndWait(() -> {
+            try {
+                save.invoke(dialog, target.toFile(), readOnly, report);
+            } catch (ReflectiveOperationException failure) {
+                throw new AssertionError(failure);
+            }
+            if (dialog.getComparisonView().isDisabled()) {
+                var pane = dialog.getDialogPane();
+                for (var type : pane.getButtonTypes()) assertTrue(pane.lookupButton(type).isDisabled());
+            }
+        });
+        WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS,
+                () -> FxTestUtil.callAndWait(() -> !dialog.getComparisonView().isDisabled()));
+    }
+
+    private void dismissExportError(DiffDialog dialog) {
+        FxTestUtil.runAndWait(() -> {
+            var pane = Window.getWindows().stream().map(window -> window.getScene().getRoot())
+                    .filter(javafx.scene.control.DialogPane.class::isInstance)
+                    .map(javafx.scene.control.DialogPane.class::cast)
+                    .filter(candidate -> candidate != dialog.getDialogPane() && candidate.getButtonTypes().contains(ButtonType.OK))
+                    .findFirst().orElseThrow();
+            ((Button) pane.lookupButton(ButtonType.OK)).fire();
         });
     }
 

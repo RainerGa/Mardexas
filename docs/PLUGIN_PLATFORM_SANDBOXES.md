@@ -16,6 +16,8 @@ Linux requires the existing systemd user manager, cgroup v2 controllers and
 Bubblewrap. Each plugin gets a separate unit: 512 MiB memory, no swap, 64 tasks,
 20% of one CPU, low CPU weight/background priority and control-group
 termination. The unit runs without a time limit (`RuntimeMaxSec=infinity`).
+On stop, systemd allows two seconds for shutdown before forcing termination.
+The broker checks that the process group is empty before cleaning up.
 Bubblewrap exposes only selected read-only JRE/runner/
 package files and an 8 MiB temporary filesystem. The JNI guard installs the
 mandatory seccomp filter on all JVM threads before loading plugin bytecode.
@@ -171,6 +173,9 @@ Linux verwendet weiterhin je Plugin eine systemd-Benutzereinheit mit cgroup v2:
 512 MiB Speicher, kein Swap, 64 Tasks, 20 % eines Prozessors, geringe CPU-Gewichtung/
 Hintergrundpriorität und Beendigung der gesamten Gruppe. Die Einheit läuft
 zeitlich unbegrenzt (`RuntimeMaxSec=infinity`).
+Beim Stopp lässt systemd zwei Sekunden für das Beenden, bevor es die
+Terminierung erzwingt. Der Broker prüft vor dem Aufräumen, ob die
+Prozessgruppe leer ist.
 Bubblewrap stellt ausgewählte JRE-/Runner-/Paketdateien nur lesbar sowie 8 MiB
 flüchtigen Speicher bereit. Der native Guard installiert vor Plugin-Classloading
 seccomp auf allen JVM-Threads. Sockets, Kindprozesse, Namespace- und

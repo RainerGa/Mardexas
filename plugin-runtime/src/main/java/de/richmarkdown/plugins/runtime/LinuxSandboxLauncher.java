@@ -80,6 +80,8 @@ public final class LinuxSandboxLauncher implements SandboxLauncher {
                     "--property=Nice=19", "--property=LimitNICE=0",
                     "--property=CPUSchedulingPolicy=idle",
                     "--property=TasksMax=64", "--property=KillMode=control-group", "--property=RuntimeMaxSec=infinity",
+                    // Leave time for systemd to confirm termination within stopUnit's five-second deadline.
+                    "--property=TimeoutStopSec=2s",
                     "--property=LimitCORE=0", "--property=UMask=0077",
                     "/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--unshare-cgroup", "--disable-userns", "--assert-userns-disabled",
                     "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--clearenv",

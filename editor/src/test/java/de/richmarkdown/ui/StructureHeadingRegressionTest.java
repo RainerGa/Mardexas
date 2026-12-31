@@ -19,6 +19,7 @@ package de.richmarkdown.ui;
 
 import com.gluonhq.richtextarea.RichTextAreaSkin;
 import de.richmarkdown.FxTestUtil;
+import de.richmarkdown.GuiTestSupport;
 import de.richmarkdown.editor.MarkdownEditor;
 import javafx.scene.Scene;
 import javafx.scene.layout.HBox;
@@ -43,7 +44,14 @@ class StructureHeadingRegressionTest {
     private DocumentStructureView structure;
 
     @BeforeAll static void toolkit() throws Exception { FxTestUtil.startToolkit(); }
-    @AfterEach void close() { if (stage != null) FxTestUtil.runAndWait(stage::close); }
+    @AfterEach void close() throws InterruptedException {
+        if (stage == null) return;
+        try {
+            GuiTestSupport.awaitImageLoading(FxTestUtil.callAndWait(() -> stage.getScene().getRoot()));
+        } finally {
+            FxTestUtil.runAndWait(stage::close);
+        }
+    }
 
     private void open(String markdown) throws Exception {
         Path file = directory.resolve("README.md");

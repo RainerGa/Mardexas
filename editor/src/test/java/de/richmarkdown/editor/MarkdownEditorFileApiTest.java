@@ -18,6 +18,7 @@
 package de.richmarkdown.editor;
 
 import de.richmarkdown.FxTestUtil;
+import de.richmarkdown.GuiTestSupport;
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
@@ -51,15 +52,8 @@ class MarkdownEditorFileApiTest {
     @AfterEach
     void closeEditorBeforeDeletingTemporaryImages() throws Exception {
         try {
-            // Image loading runs independently of the FX event queue. In particular,
-            // Windows cannot delete an image while its loader still holds the file.
             if (activeEditor != null) {
-                org.testfx.util.WaitForAsyncUtils.waitFor(FxTestUtil.TIMEOUT_SECONDS,
-                        java.util.concurrent.TimeUnit.SECONDS, () -> FxTestUtil.callAndWait(() ->
-                                activeEditor.getControl().lookupAll("ImageView").stream()
-                                        .map(node -> ((javafx.scene.image.ImageView) node).getImage())
-                                        .filter(java.util.Objects::nonNull)
-                                        .allMatch(image -> image.getProgress() >= 1 || image.isError())));
+                GuiTestSupport.awaitImageLoading(activeEditor.getControl());
             }
         } finally {
             FxTestUtil.runAndWait(() -> {

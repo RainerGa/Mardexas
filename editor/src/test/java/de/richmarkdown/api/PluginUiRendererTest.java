@@ -200,6 +200,58 @@ class PluginUiRendererTest {
         });
     }
 
+    @Test void limitedHistoryAndExpandableComposerUseTheirParentHeight() {
+        FxTestUtil.runAndWait(() -> {
+            var renderer = new PluginUiRenderer((id, values) -> {});
+            var history = new UiNode("history", UiNode.Kind.SCROLL, "", "", true, true, false,
+                    40, 100, List.of("limit"), List.of(), List.of(), List.of());
+            var composer = new UiNode("input", UiNode.Kind.COMPOSER, "Draft", "Text", true, true, false,
+                    0, 100, List.of("send", "cancel", "fill"), List.of(), List.of(), List.of());
+            var column = new UiNode("column", UiNode.Kind.VBOX, "", "", true, true, false,
+                    0, 100, List.of(), List.of(), List.of(), List.of(history, composer));
+            var container = (VBox) renderer.render(column);
+            container.resize(300, 500);
+            var scroll = (ScrollPane) container.getChildren().getFirst();
+            var area = (TextArea) container.getChildren().getLast();
+            assertEquals(200, scroll.getMaxHeight());
+            assertEquals(javafx.scene.layout.Priority.NEVER, VBox.getVgrow(scroll));
+            assertEquals(javafx.scene.layout.Priority.ALWAYS, VBox.getVgrow(area));
+            assertEquals(Double.MAX_VALUE, area.getMaxHeight());
+            assertEquals(Region.USE_COMPUTED_SIZE, area.getMinHeight());
+            renderer.close();
+        });
+    }
+
+    @Test void nativeControlsPreserveSelectionsAndRejectActionsAfterDisposal() {
+        FxTestUtil.runAndWait(() -> {
+            var events = new ArrayList<Map<String, String>>();
+            var renderer = new PluginUiRenderer((id, values) -> events.add(values));
+            var list = new UiNode("items", UiNode.Kind.LIST_VIEW, "Items", "", true, true, false,
+                    0, 100, List.of("One", "Two"), List.of(), List.of(), List.of());
+            var spinner = new UiNode("count", UiNode.Kind.SPIN_INTEGER, "Count", "3", true, true, false,
+                    1, 5, List.of(), List.of(), List.of(), List.of());
+            var code = UiNode.leaf("source", UiNode.Kind.CODE_PREVIEW, "", "a\nb");
+            var tabs = new UiNode("tabs", UiNode.Kind.TABS, "", "", true, true, false,
+                    0, 100, List.of(), List.of(), List.of(), List.of(list, spinner, code));
+            var pane = (TabPane) renderer.render(tabs);
+            assertEquals(3, pane.getTabs().size());
+            assertTrue(pane.getTabs().stream().noneMatch(Tab::isClosable));
+            var preview = (TextArea) pane.getTabs().get(2).getContent();
+            assertFalse(preview.isEditable());
+            assertFalse(preview.isWrapText());
+            assertEquals("a\nb", preview.getText());
+            var count = (Spinner<?>) pane.getTabs().get(1).getContent();
+            count.increment();
+            assertEquals("4", renderer.values().get("count"));
+            var choices = (ListView<?>) pane.getTabs().getFirst().getContent();
+            choices.getSelectionModel().select(1);
+            assertEquals(List.of(Map.of("selected", "Two")), events);
+            renderer.close();
+            choices.getSelectionModel().select(0);
+            assertEquals(1, events.size());
+        });
+    }
+
     @Test void nativeTableFilteringKeepsStableRowIdsAndSortFlags() {
         FxTestUtil.runAndWait(() -> {
             var renderer = new PluginUiRenderer((id, values) -> { });
@@ -208,6 +260,86 @@ class PluginUiRendererTest {
             var root = (VBox)renderer.render(spec); var filter = (TextField)root.getChildren().getFirst(); var table = (TableView<?>)root.getChildren().getLast();
             assertEquals(2, table.getItems().size()); filter.setText("beta"); assertEquals(1, table.getItems().size()); assertEquals("two", ((UiNode.Row)table.getItems().getFirst()).id());
             assertTrue(table.getColumns().getFirst().isSortable()); renderer.close();
+        });
+    }
+
+    @Test void markdownConversationRendersNativeBlocksAndCopiesTheOriginalSource() {
+        FxTestUtil.runAndWait(() -> {
+            String source = "# Title\n\n- first\n- second\n\n1. one\n\n> quote\n\n"
+                    + "```java\nint n = 1;\n```\n\n---\n\n| A | B |\n| --- | --- |\n| x | y |";
+            var renderer = new PluginUiRenderer((id, values) -> fail("Unexpected command"));
+            var spec = new UiNode("message", UiNode.Kind.CHAT_MESSAGE, "Author", source, true, true, false,
+                    0, 0, List.of("markdown", "outgoing"), List.of(), List.of(), List.of());
+            var card = (VBox) renderer.render(spec);
+            var body = (VBox) card.getChildren().getLast();
+            assertTrue(card.getStyleClass().contains("plugin-message-outgoing"));
+            assertNotNull(body.lookup(".plugin-message-heading"));
+            assertNotNull(body.lookup(".plugin-message-quote"));
+            assertEquals("int n = 1;", ((Label) body.lookup(".plugin-message-code")).getText());
+            assertTrue(body.getChildren().stream().anyMatch(Separator.class::isInstance));
+            var stage = new javafx.stage.Stage();
+            try {
+                stage.setScene(new javafx.scene.Scene(card, 500, 400));
+                stage.show();
+                card.fireEvent(new javafx.scene.input.ContextMenuEvent(javafx.scene.input.ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                        0, 0, 100, 100, false, null));
+                var menu = javafx.stage.Window.getWindows().stream().filter(ContextMenu.class::isInstance)
+                        .map(ContextMenu.class::cast).findFirst().orElseThrow();
+                menu.getItems().getFirst().fire();
+                assertEquals(source, javafx.scene.input.Clipboard.getSystemClipboard().getString());
+                menu.hide();
+            } finally {
+                stage.close();
+                renderer.close();
+            }
+        });
+    }
+
+    @Test void toolLayoutAndStateSurviveRebuildingTheViewAndEscapeCancels() {
+        FxTestUtil.runAndWait(() -> {
+            var commands = new ArrayList<String>();
+            var renderer = new PluginUiRenderer((id, values) -> commands.add(id));
+            var flow = new UiNode("flow", UiNode.Kind.FLOW, "Flow", "", true, true, false, 0, 0,
+                    List.of(), List.of(), List.of(), List.of(UiNode.leaf("text", UiNode.Kind.LABEL, "Caption", "")));
+            var scroll = new UiNode("scroll", UiNode.Kind.SCROLL, "Scroll", "", true, true, false, 40, 100,
+                    List.of("limit"), List.of(), List.of(), List.of(flow));
+            var details = new UiNode("details", UiNode.Kind.DETAILS, "Options", "true", true, true, false,
+                    0, 0, List.of(), List.of(), List.of(), List.of(scroll));
+            var field = new UiNode("input", UiNode.Kind.COMPOSER, "Message", "Hello", true, true, false, 0, 0,
+                    List.of("send", "cancel"), List.of(), List.of(), List.of());
+            var button = new UiNode("cancel", UiNode.Kind.BUTTON, "Cancel", "", true, true, false, 0, 0,
+                    List.of("cancel"), List.of(), List.of(), List.of());
+            var row = new UiNode("row", UiNode.Kind.HBOX, "Row", "", true, true, false, 0, 0,
+                    List.of(), List.of(), List.of(), List.of(field, button));
+            var grid = new UiNode("grid", UiNode.Kind.GRID, "Grid", "", true, true, false, 0, 0,
+                    List.of(), List.of(), List.of(), List.of(row, details));
+            var tool = renderer.tool(new UiView("doc", "view", "Title", UiView.Dock.RIGHT, true, grid, List.of(), List.of()));
+            var stage = new javafx.stage.Stage();
+            try {
+                stage.setScene(new javafx.scene.Scene(tool, 480, 340));
+                stage.show();
+                tool.applyCss();
+                tool.layout();
+                var input = (TextArea) tool.lookup("#plugin-ui-input");
+                var pane = (TitledPane) tool.lookup("#plugin-ui-details");
+                assertTrue(pane.isExpanded());
+                assertEquals(150, ((ScrollPane) pane.getContent()).getPrefViewportHeight());
+                assertTrue(((Label) tool.lookup("#plugin-ui-text")).maxWidthProperty().isBound());
+                input.requestFocus();
+                input.selectRange(1, 4);
+                var state = PluginUiRenderer.ViewState.capture(tool);
+                pane.setExpanded(false);
+                input.deselect();
+                state.restore(tool);
+                assertTrue(pane.isExpanded());
+                assertEquals("ell", input.getSelectedText());
+                input.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "",
+                        javafx.scene.input.KeyCode.ESCAPE, false, false, false, false));
+                assertEquals(List.of("cancel"), commands);
+            } finally {
+                stage.close();
+                renderer.close();
+            }
         });
     }
 }

@@ -29,6 +29,32 @@ class PluginPackagerTest {
                 new PluginPolicy(Map.of("example", foreign.getPublic()), Set.of("example.tools"), Set.of(), Set.of("commands"))));
     }
 
+    @Test void signedShortcutsRequireRevisionThirteenAndCommandPermission() throws Exception {
+        String metadata = """
+                {"id":"example.tools","version":"1","apiVersion":2,"minimumApiRevision":13,
+                "publisher":"example","entryPoint":"example.Tools","permissions":["commands"],
+                "preferredShortcuts":{"open":"Shortcut+Shift+O","save":"Ctrl+S","close":"Meta+1"}}
+                """;
+        var key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var policy = new PluginPolicy(Map.of("example", key.getPublic()), Set.of("example.tools"), Set.of(), Set.of("commands"));
+        byte[] archive = PluginPackager.sign(metadata.getBytes(StandardCharsets.UTF_8), new byte[]{1}, key.getPrivate());
+        var activation = PluginPackages.verifyForActivation(archive, policy);
+        assertEquals(13, activation.minimumApiRevision());
+        assertEquals(Map.of("open", "Shortcut+Shift+O", "save", "Ctrl+S", "close", "Meta+1"), activation.preferredShortcuts());
+        assertThrows(UnsupportedOperationException.class, () -> activation.preferredShortcuts().clear());
+        assertTrue(new PluginPackages.ActivationPackage(activation.details(), 13).preferredShortcuts().isEmpty());
+        for (String invalid : java.util.List.of(metadata.replace("13", "12"), metadata.replace("commands", "views"),
+                metadata.replace("Ctrl+S", "Ctrl+s"), metadata.replace("Ctrl+S", "Alt+S"),
+                metadata.replace("\"save\"", "\"open\""), metadata.replace("\"save\"", "\"1save\""),
+                metadata.replace("\"Ctrl+S\"", "123"))) {
+            assertThrows(java.io.IOException.class, () -> PluginPackages.readMetadata(invalid.getBytes(StandardCharsets.UTF_8)));
+        }
+        String shortcuts = java.util.stream.IntStream.range(0, 33).mapToObj(i -> "\"cmd" + i + "\":\"Ctrl+S\"")
+                .collect(java.util.stream.Collectors.joining(","));
+        String oversized = metadata.replace("\"open\":\"Shortcut+Shift+O\",\"save\":\"Ctrl+S\",\"close\":\"Meta+1\"", shortcuts);
+        assertThrows(java.io.IOException.class, () -> PluginPackages.readMetadata(oversized.getBytes(StandardCharsets.UTF_8)));
+    }
+
     @Test void refusesAmbiguousOrUnsupportedManifestBeforeSigning() throws Exception {
         var key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         var duplicate = new String(MANIFEST, StandardCharsets.UTF_8).replace("\"version\":", "\"id\":\"other.tools\",\"version\":");

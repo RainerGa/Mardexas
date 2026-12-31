@@ -17,8 +17,14 @@ import de.richmarkdown.findreplace.FindReplaceEngine;
 import de.richmarkdown.i18n.I18n;
 import javafx.event.ActionEvent;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.DialogPane;
+import javafx.scene.control.ListView;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +34,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -304,6 +311,130 @@ class FindReplaceDialogTest {
         // Bei 0 Treffern zeigt der Dialog den i18n-Text "Keine Übereinstimmung gefunden"
         assertEquals(I18n.text("dialog.findReplace.noMatch"), status,
                 "Status soll 'Keine Übereinstimmung gefunden' anzeigen: " + status);
+    }
+
+    @Test
+    void replaceSelectsThenReplacesOneMatchAtATimeAndRemembersBothFields() {
+        setText("eins zwei eins");
+        openDialog();
+        FxTestUtil.runAndWait(() -> {
+            var vm = ((RichTextAreaSkin) rta.getSkin()).getViewModel();
+            vm.clearSelection();
+            vm.setCaretPosition(0);
+            dialog.findBox.getEditor().setText("eins");
+            dialog.replaceBox.getEditor().setText("1");
+            dialog.replaceButton.fire();
+            assertEquals(0, engine.getSelection().getStart());
+            assertEquals("eins zwei eins", engine.getText());
+            dialog.replaceButton.fire();
+            assertEquals("1 zwei eins", engine.getText());
+            assertEquals(7, engine.getSelection().getStart());
+            assertEquals("", dialog.statusLabel.getText());
+            dialog.replaceButton.fire();
+            assertEquals(I18n.text("dialog.findReplace.noFurtherMatch"), dialog.statusLabel.getText());
+            assertEquals(List.of("eins"), dialog.findBox.getItems());
+            assertEquals(List.of("1"), dialog.replaceBox.getItems());
+        });
+        assertEquals("1 zwei 1", text());
+    }
+
+    @Test
+    void invalidAndMissingQueriesLeaveTheDocumentIntactForReplaceAndPreview() {
+        setText("eins");
+        openDialog();
+        FxTestUtil.runAndWait(() -> {
+            Button preview = (Button) dialog.getScene().lookup("#search-replacement-preview");
+            dialog.replaceButton.fire();
+            preview.fire();
+            assertThrows(IllegalArgumentException.class, () -> dialog.savePreset("empty"));
+            dialog.regexBox.setSelected(true);
+            dialog.findBox.getEditor().setText("[");
+            dialog.replaceButton.fire();
+            assertEquals(I18n.text("dialog.findReplace.invalidRegex"), dialog.statusLabel.getText());
+            preview.fire();
+            assertEquals(I18n.text("dialog.findReplace.invalidRegex"), dialog.statusLabel.getText());
+            dialog.findBox.getEditor().setText("missing");
+            dialog.replaceButton.fire();
+            assertEquals(I18n.text("dialog.findReplace.noMatch"), dialog.statusLabel.getText());
+            preview.fire();
+            assertEquals(I18n.text("dialog.findReplace.noMatch"), dialog.statusLabel.getText());
+            assertEquals(FindReplaceEngine.FormatFilter.BOLD, dialog.formatBox.getConverter().fromString("BOLD"));
+        });
+        assertEquals("eins", text());
+    }
+
+    @Test
+    void replacementPreviewCanBeCancelledOrAppliedToAllMatches() {
+        setText("eins zwei eins");
+        openDialog();
+        FxTestUtil.runAndWait(() -> {
+            dialog.findBox.getEditor().setText("eins");
+            dialog.replaceBox.getEditor().setText("1");
+            Button preview = (Button) dialog.getScene().lookup("#search-replacement-preview");
+            answerPreview(ButtonType.CANCEL);
+            preview.fire();
+            assertEquals("eins zwei eins", engine.getText());
+            answerPreview(ButtonType.OK);
+            preview.fire();
+            assertEquals(java.text.MessageFormat.format(I18n.text("dialog.findReplace.replacedCount"), 2),
+                    dialog.statusLabel.getText());
+        });
+        assertEquals("1 zwei 1", text());
+    }
+
+    private void answerPreview(ButtonType answer) {
+        javafx.application.Platform.runLater(() -> {
+            var pane = Window.getWindows().stream().map(window -> window.getScene().getRoot())
+                    .filter(DialogPane.class::isInstance).map(DialogPane.class::cast)
+                    .filter(candidate -> candidate.lookup("#search-preview-list") != null).findFirst().orElseThrow();
+            try {
+                assertEquals(2, ((ListView<?>) pane.lookup("#search-preview-list")).getItems().size());
+            } finally {
+                ((Button) pane.lookupButton(answer)).fire();
+            }
+        });
+    }
+
+    @Test
+    void savedSearchCanBeAppliedAndRemovedFromAnIsolatedProfile(@org.junit.jupiter.api.io.TempDir java.nio.file.Path profile) {
+        String old = System.getProperty("rme.config.dir");
+        System.setProperty("rme.config.dir", profile.toString());
+        try {
+            setText("eins zwei eins");
+            openDialog();
+            FxTestUtil.runAndWait(() -> {
+                var controls = ((HBox) dialog.presetBox.getParent()).getChildren();
+                var load = (Button) controls.get(1);
+                var save = (Button) controls.get(2);
+                var delete = (Button) controls.get(3);
+                delete.fire();
+                dialog.findBox.getEditor().setText("eins");
+                dialog.replaceBox.getEditor().setText("1");
+                dialog.wholeWordsBox.setSelected(true);
+                javafx.application.Platform.runLater(() -> {
+                    var pane = Window.getWindows().stream().map(window -> window.getScene().getRoot())
+                            .filter(DialogPane.class::isInstance).map(DialogPane.class::cast)
+                            .filter(candidate -> candidate.getButtonTypes().contains(ButtonType.OK))
+                            .findFirst().orElseThrow();
+                    ((Button) pane.lookupButton(ButtonType.OK)).fire();
+                });
+                save.fire();
+                assertEquals(1, dialog.presetBox.getItems().size());
+                dialog.presetBox.getSelectionModel().selectFirst();
+                dialog.findBox.getEditor().setText("other");
+                dialog.wholeWordsBox.setSelected(false);
+                load.fire();
+                dialog.presetBox.hide();
+                assertEquals("eins", dialog.findText());
+                assertTrue(dialog.wholeWordsBox.isSelected());
+                dialog.presetBox.getSelectionModel().selectFirst();
+                delete.fire();
+                assertTrue(dialog.presetBox.getItems().isEmpty());
+            });
+        } finally {
+            if (old == null) System.clearProperty("rme.config.dir");
+            else System.setProperty("rme.config.dir", old);
+        }
     }
 
     @Test

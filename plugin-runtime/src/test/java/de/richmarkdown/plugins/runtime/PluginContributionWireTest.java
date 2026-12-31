@@ -21,6 +21,27 @@ class PluginContributionWireTest {
         legacy.remove("settings");
         assertTrue(PluginWire.contributions(legacy).settings().fields().isEmpty());
     }
+    @Test void rejectsOversizedArraysBeforeInterpretingTheirEntries() {
+        for (String name : List.of("commands", "inputRules", "locations", "fields", "choices")) {
+            var json = PluginWire.JSON.toJsonTree(contributions()).getAsJsonObject();
+            var fields = json.getAsJsonObject("settings").getAsJsonArray("fields");
+            var array = switch (name) {
+                case "locations" -> json.getAsJsonArray("commands").get(0).getAsJsonObject().getAsJsonArray(name);
+                case "fields" -> fields;
+                case "choices" -> fields.get(0).getAsJsonObject().getAsJsonArray(name);
+                default -> json.getAsJsonArray(name);
+            };
+            int limit = switch (name) {
+                case "locations" -> 5;
+                case "fields" -> 64;
+                case "inputRules" -> 1000;
+                default -> 32;
+            };
+            while (array.size() <= limit) array.add("excess");
+            assertThrows(java.io.IOException.class, () -> PluginWire.contributions(json), name);
+        }
+    }
+
     @Test void rejectsCoercedEnumsValuesBoundsAndUnexpectedFields() {
         for (String attack : List.of("location", "type", "default", "bounds", "field", "schema")) {
             var json = PluginWire.JSON.toJsonTree(contributions()).getAsJsonObject();

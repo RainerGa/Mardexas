@@ -55,6 +55,46 @@ class EditorPluginIntegrationTest {
         assertTrue(FxTestUtil.callAndWait(() -> editor.getMarkdownSource().contains("**world**")));
     }
 
+    @Test void taskMarkerEditPreservesSelectionStylesAndSingleStepUndoWithAnEmojiPrefix() {
+        FxTestUtil.runAndWait(() -> {
+            editor.setMarkdown("😀 **[ ]** *Task*");
+        });
+        FxTestUtil.flushFxEvents();
+        FxTestUtil.flushFxEvents();
+        var before = read();
+        int marker = before.text().indexOf("[ ]") + 1;
+        assertTrue(marker > 1);
+        var original = FxTestUtil.callAndWait(editor::getMarkdownSource);
+        var selection = FxTestUtil.callAndWait(() -> {
+            var model = skin().getViewModel();
+            var buffer = model.getTextBuffer();
+            var selected = new Selection(buffer.getInternalPosition(before.text().indexOf("Task")), buffer.getTextLength());
+            model.setCaretPosition(selected.getEnd());
+            model.setSelection(selected);
+            return selected;
+        });
+        int history = FxTestUtil.callAndWait(() -> skin().getViewModel().getUndoStackSize());
+        var change = new DocumentEdit(before.documentId(), before.revision(), List.of(new TextEdit(marker, marker + 1, "X")));
+        assertTrue(session.applyEdit(change).toCompletableFuture().join() > before.revision());
+        assertEquals(before.text().replace("[ ]", "[X]"), read().text());
+        FxTestUtil.runAndWait(() -> {
+            assertEquals(original.replace("[ ", "[X"), editor.getMarkdownSource());
+            assertEquals(selection, skin().getViewModel().getSelection());
+            assertEquals(history + 1, skin().getViewModel().getUndoStackSize());
+            assertTrue(skin().getViewModel().undoImmediately());
+            assertEquals(original, editor.getMarkdownSource());
+        });
+        assertThrows(Exception.class, () -> session.applyEdit(change).toCompletableFuture().join());
+        var current = read();
+        var ordinary = new DocumentEdit(current.documentId(), current.revision(), List.of(new TextEdit(0, 1, "x")));
+        assertThrows(Exception.class, () -> session.applyEdit(ordinary).toCompletableFuture().join());
+        assertEquals(before.text(), read().text());
+        int letter = current.text().indexOf("Task");
+        session.applyEdit(new DocumentEdit(current.documentId(), current.revision(),
+                List.of(new TextEdit(letter, letter + 1, "x")))).toCompletableFuture().join();
+        assertEquals(before.text().replace("Task", "xask"), read().text());
+    }
+
     @Test void paragraphBatchCreatesHeadingsAndListsWithOneUndoAndRejectsStaleRevision() {
         FxTestUtil.runAndWait(() -> editor.replaceDocument(new com.gluonhq.richtextarea.model.Document("one\ntwo\nthree")));
         var before = read();

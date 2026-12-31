@@ -155,11 +155,11 @@ public final class LinuxSandboxLauncher implements SandboxLauncher {
         System.getLogger(LinuxSandboxLauncher.class.getName()).log(System.Logger.Level.DEBUG, message);
     }
 
-    private String hostPath(Path path) throws IOException {
+    String hostPath(Path path) throws IOException {
         return flatpak == null ? path.toString() : flatpak.path(path);
     }
 
-    private ProcessBuilder hostBuilder(List<String> arguments) throws IOException {
+    ProcessBuilder hostBuilder(List<String> arguments) throws IOException {
         var builder = new ProcessBuilder(flatpak == null ? arguments : flatpak.command(arguments));
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         builder.environment().clear();
@@ -195,7 +195,7 @@ public final class LinuxSandboxLauncher implements SandboxLauncher {
         throw new IOException("Process identity unavailable");
     }
 
-    private boolean hostDirectory(Path path) throws IOException {
+    boolean hostDirectory(Path path) throws IOException {
         if (flatpak == null) return Files.isDirectory(path);
         return hostStatus(List.of("/usr/bin/test", "-d", path.toString())) == 0;
     }
@@ -210,7 +210,7 @@ public final class LinuxSandboxLauncher implements SandboxLauncher {
         } finally { process.destroyForcibly(); }
     }
 
-    private String hostRead(Path path) throws IOException {
+    String hostRead(Path path) throws IOException {
         if (flatpak == null) return Files.readString(path);
         var process = hostBuilder(List.of("/usr/bin/cat", path.toString())).start();
         try {

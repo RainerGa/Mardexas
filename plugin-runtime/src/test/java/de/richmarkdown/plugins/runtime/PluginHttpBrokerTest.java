@@ -114,4 +114,15 @@ class PluginHttpBrokerTest {
             finally { socket.close(); serving.get(4, TimeUnit.SECONDS); }
         }
     }
+
+    @Test void exposesOnlyBoundedApprovedHeadersAndAcceptsTheExactBodyLimit() throws Exception {
+        var response = exchange("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nETag: " + "x".repeat(1025)
+                + "\r\nSet-Cookie: private\r\nLast-Modified: yesterday\r\nContent-Length: 65536\r\n\r\n"
+                + "a".repeat(65536));
+        assertEquals(Map.of("content-type", "text/plain", "last-modified", "yesterday"), response.headers());
+        assertEquals(65536, Base64.getDecoder().decode(response.data()).length);
+        assertEquals("HTTP request failed", PluginHttpBroker.diagnostic(new CompletionException(null)));
+        assertEquals("HTTP request failed", PluginHttpBroker.diagnostic(new java.io.IOException("private")));
+        assertEquals("HTTP connection failed", PluginHttpBroker.diagnostic(new UnknownHostException("private")));
+    }
 }

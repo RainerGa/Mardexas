@@ -33,6 +33,57 @@ class PluginV2WireTest {
         assertFalse(PluginWire.activationMethod("execute"));
     }
 
+    @Test void tableChangesKeepLiteralCellsAndRejectMalformedWireFields() throws Exception {
+        var payload = com.google.gson.JsonParser.parseString("""
+                {"position":3,"operation":"PASTE","row":1,"column":0,"cells":[["😀","A|B"],["","x"]]}
+                """).getAsJsonObject();
+        var edit = new WorkspaceNative.Edit(WorkspaceNative.Kind.TABLE_TRANSFORM, payload, 2, 14);
+        var target = new WorkspaceAutomation.Reference("doc", 7);
+        var change = new WorkspaceAutomation.Change(target, List.of(), List.of(), null, null, edit);
+        var request = new WorkspaceAutomation.Request("doc", WorkspaceAutomation.Operation.APPLY, null, 0, 0,
+                List.of(target), List.of(change), "");
+        var encoded = PluginWire.JSON.toJsonTree(request).getAsJsonObject();
+        var restored = PluginV2Wire.read(encoded, WorkspaceAutomation.Request.class);
+        assertEquals(request, restored);
+        var table = assertInstanceOf(WorkspaceNative.TableTransform.class,
+                restored.changes().getFirst().nativeEdit().decode(target));
+        assertEquals(List.of(List.of("😀", "A|B"), List.of("", "x")), table.cells());
+        var nativeEdit = encoded.getAsJsonArray("changes").get(0).getAsJsonObject().getAsJsonObject("nativeEdit");
+        nativeEdit.addProperty("scopeEnd", 2147483648L);
+        assertThrows(IOException.class, () -> PluginV2Wire.read(encoded, WorkspaceAutomation.Request.class));
+        nativeEdit.addProperty("scopeEnd", 14);
+        nativeEdit.addProperty("kind", "UNKNOWN");
+        assertThrows(IOException.class, () -> PluginV2Wire.read(encoded, WorkspaceAutomation.Request.class));
+        nativeEdit.addProperty("kind", "TABLE_TRANSFORM");
+        nativeEdit.addProperty("payload", "not a JSON object");
+        assertThrows(IOException.class, () -> PluginV2Wire.read(encoded, WorkspaceAutomation.Request.class));
+    }
+
+    @Test void nestedTablePayloadsRespectWireLimitsBeforeDecoding() throws Exception {
+        var encoded = PluginWire.JSON.toJsonTree(new WorkspaceNative.Edit(WorkspaceNative.Kind.TABLE,
+                new com.google.gson.JsonObject(), 0, 10)).getAsJsonObject();
+        var payload = encoded.getAsJsonObject("payload");
+        for (int i = 0; i < 256; i++) payload.addProperty("cell" + i, i);
+        assertEquals(payload, PluginV2Wire.read(encoded, WorkspaceNative.Edit.class).payload());
+        payload.addProperty("extra", "too many");
+        assertThrows(IOException.class, () -> PluginV2Wire.read(encoded, WorkspaceNative.Edit.class));
+        var cells = new com.google.gson.JsonArray();
+        encoded.add("payload", new com.google.gson.JsonObject());
+        encoded.getAsJsonObject("payload").add("rows", cells);
+        for (int i = 0; i < 4096; i++) cells.add("x");
+        assertEquals(4096, PluginV2Wire.read(encoded, WorkspaceNative.Edit.class).payload().getAsJsonArray("rows").size());
+        cells.add("extra");
+        assertThrows(IOException.class, () -> PluginV2Wire.read(encoded, WorkspaceNative.Edit.class));
+        var nested = new com.google.gson.JsonObject();
+        encoded.add("payload", nested);
+        for (int i = 0; i < 48; i++) {
+            var child = new com.google.gson.JsonObject();
+            nested.add("child", child);
+            nested = child;
+        }
+        assertThrows(IOException.class, () -> PluginV2Wire.read(encoded, WorkspaceNative.Edit.class));
+    }
+
     @Test void workspaceAutomationIncludesNativePayloadAndInspectionResult() throws Exception {
         var target = new WorkspaceAutomation.Reference("doc", 1);
         var list = new WorkspaceAutomation.Request("doc", WorkspaceAutomation.Operation.LIST, null, 0, 0,

@@ -75,4 +75,19 @@ class CheckingEditorTest {
         });
     }
 
+
+    @Test void linkReplacementPreservesUnrelatedImageAndRejectsMultilineTargets() {
+        var image = new ImageDecoration("picture.png", 120, 80, "page.md");
+        var original = new Document("\ufeff", List.of(new DecorationModel(0, 1, image,
+                ParagraphDecoration.builder().presets().build())), 0);
+        var unchanged = CheckingTools.replaceDestinations(original, "other.md", "new.md");
+        assertSame(image, unchanged.getDecorations().getFirst().getDecoration());
+        var changed = CheckingTools.replaceDestinations(original, "page.md", "new.md");
+        var result = (ImageDecoration) changed.getDecorations().getFirst().getDecoration();
+        assertEquals("new.md", result.getLink());
+        assertEquals("picture.png", result.getUrl());
+        for (var value : List.of(" ", "a\nb", "a\rb")) {
+            assertThrows(IllegalArgumentException.class, () -> CheckingTools.replaceDestinations(original, "page.md", value));
+        }
+    }
 }

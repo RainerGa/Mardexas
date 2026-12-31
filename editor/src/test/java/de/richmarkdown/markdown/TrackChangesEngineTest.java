@@ -28,6 +28,36 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class TrackChangesEngineTest {
 
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> tableChanges() {
+        var grids = List.of(
+                "| A | B |\n| --- | --- |\n| 😀 | 1 |",
+                "| A | B |\n| --- | --- |\n| 😀 | 1 |\n| C | 2 |",
+                "| A | B |\n| --- | --- |\n| 😀 |  |",
+                "| A | B |\n| --- | --- |\n| 😀 | **1** |",
+                "| A | B |\n| --- | ---: |\n| 😀 | 1 |",
+                "| A | B | C |\n| --- | --- | --- |\n| 😀 | 1 | x\\|y |");
+        return List.of("- Liste", "1. Oben\n  - Unten", "- [ ] Aufgabe", "> Zitat").stream()
+                .flatMap(block -> grids.stream().skip(1).map(changed ->
+                        org.junit.jupiter.params.provider.Arguments.of(block, grids.getFirst(), changed)));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("tableChanges")
+    void acceptingOrRejectingTableChangesPreservesBothNeighborBlocks(String block, String before, String after) {
+        String original = block + "\n\n" + before + "\n\n" + block;
+        String updated = block + "\n\n" + after + "\n\n" + block;
+        var changes = TrackChangesEngine.diff(original, updated);
+        assertFalse(changes.isEmpty());
+        var parser = new MarkdownParser();
+        var writer = new MarkdownWriter();
+        for (var status : List.of(ChangeStatus.ACCEPTED, ChangeStatus.REJECTED)) {
+            var decisions = changes.stream().map(change -> change.withStatus(status)).toList();
+            String result = TrackChangesEngine.applyChanges(original, decisions);
+            assertEquals(status == ChangeStatus.ACCEPTED ? updated : original, result);
+            assertEquals(result, writer.write(parser.parseInto(result)));
+        }
+    }
+
     @Test
     void diffIdenticalTexts() {
         String text = "Hello world";

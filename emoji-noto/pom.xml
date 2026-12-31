@@ -18,10 +18,55 @@
   </properties>
   <dependencies>
     <dependency><groupId>org.openjfx</groupId><artifactId>javafx-controls</artifactId><version>25.0.4</version></dependency>
+    <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.3</version><scope>test</scope></dependency>
+    <dependency><groupId>org.testfx</groupId><artifactId>openjfx-monocle</artifactId><version>21.0.2</version><scope>test</scope></dependency>
   </dependencies>
   <build>
+    <testSourceDirectory>test/java</testSourceDirectory>
     <directory>${mardexas.build.directory}</directory>
   <plugins>
+    <plugin>
+      <groupId>org.jacoco</groupId>
+      <artifactId>jacoco-maven-plugin</artifactId>
+      <version>0.8.14</version>
+      <executions>
+        <execution><id>prepare-agent</id><goals><goal>prepare-agent</goal></goals></execution>
+        <execution><id>coverage-report</id><phase>verify</phase><goals><goal>report</goal></goals></execution>
+        <execution>
+          <id>coverage-check</id>
+          <phase>verify</phase>
+          <goals><goal>check</goal></goals>
+          <configuration>
+            <rules>
+              <rule>
+                <element>BUNDLE</element>
+                <limits>
+                  <limit><counter>LINE</counter><minimum>0.9000000001</minimum></limit>
+                </limits>
+              </rule>
+            </rules>
+          </configuration>
+        </execution>
+      </executions>
+    </plugin>
+    <plugin>
+      <artifactId>maven-surefire-plugin</artifactId>
+      <version>3.2.5</version>
+      <configuration>
+        <useModulePath>false</useModulePath>
+        <reuseForks>false</reuseForks>
+        <argLine>@{argLine} -Xms64m -Xmx768m -XX:MaxDirectMemorySize=128m -XX:ActiveProcessorCount=2 --enable-native-access=ALL-UNNAMED</argLine>
+        <systemPropertyVariables>
+          <junit.jupiter.execution.parallel.enabled>false</junit.jupiter.execution.parallel.enabled>
+          <glass.platform>Monocle</glass.platform>
+          <monocle.platform>Headless</monocle.platform>
+          <prism.order>sw</prism.order>
+          <javafx.cachedir>${project.build.directory}/javafx-cache-${surefire.forkNumber}</javafx.cachedir>
+          <java.util.prefs.userRoot>${project.build.directory}/test-prefs-${surefire.forkNumber}</java.util.prefs.userRoot>
+          <rme.config.dir>${project.build.directory}/test-config-${surefire.forkNumber}</rme.config.dir>
+        </systemPropertyVariables>
+      </configuration>
+    </plugin>
     <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version></plugin>
     <plugin><artifactId>maven-resources-plugin</artifactId><version>3.3.1</version></plugin>
     <plugin><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version></plugin>

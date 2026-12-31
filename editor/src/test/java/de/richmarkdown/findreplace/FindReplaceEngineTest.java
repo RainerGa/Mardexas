@@ -779,4 +779,239 @@ class FindReplaceEngineTest {
         assertEquals(expected[0], FxTestUtil.callAndWait(rta::getCaretPosition));
     }
 
+
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> listsAroundTable() {
+        var lists = List.of("- rot 😀", "3. rot", "- [x] rot", "1. Oben\n  - rot");
+        return lists.stream().flatMap(before -> lists.stream()
+                .map(after -> org.junit.jupiter.params.provider.Arguments.of(before, after)));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{index} {0} → Ersetzung in Tabelle → {1}")
+    @org.junit.jupiter.params.provider.MethodSource("listsAroundTable")
+    void previewReplacesOnlySelectedTableCellsBetweenMatchingLists(String before, String after) {
+        String grid = "| Name | Wert |\n| --- | ---: |\n| 😀 **rot** | rot |";
+        String markdown = before + "\n\n" + grid + "\n\n" + after;
+        setText(markdown);
+        var writer = new de.richmarkdown.markdown.MarkdownWriter();
+        String original = FxTestUtil.callAndWait(engine::getText);
+        String expected = markdown.replace("**rot**", "**blau**");
+        FxTestUtil.runAndWait(() -> {
+            var previews = engine.previewReplacements("rot", "blau", opts());
+            assertEquals(4, previews.size());
+            assertEquals(1, engine.applyPreview(original, List.of(previews.get(1))));
+            assertEquals(3, engine.findAll("rot", opts()).size());
+            var bold = opts();
+            bold.setFormatFilter(FindReplaceEngine.FormatFilter.BOLD);
+            assertEquals(1, engine.findAll("blau", bold).size());
+        });
+        flush();
+        text();
+        assertEquals(expected, FxTestUtil.callAndWait(() -> writer.write(rta.getDocument())));
+        FxTestUtil.runAndWait(() -> rta.getActionFactory().undo().execute(new ActionEvent()));
+        flush();
+        assertEquals(original, FxTestUtil.callAndWait(engine::getText));
+        text();
+        assertEquals(markdown, FxTestUtil.callAndWait(() -> writer.write(rta.getDocument())));
+        FxTestUtil.runAndWait(() -> rta.getActionFactory().redo().execute(new ActionEvent()));
+        flush();
+        text();
+        assertEquals(expected, FxTestUtil.callAndWait(() -> writer.write(rta.getDocument())));
+    }
+
+    @Test void replacingTableCellsAfterEmojiKeepsSeparatorsAndFormatting() {
+        setText("| Spalte | Wert |\n| --- | --- |\n| 😀 **rot** | rot |");
+        FxTestUtil.runAndWait(() -> {
+            var original = engine.getText();
+            assertEquals(2, engine.replaceAll("rot", "blau", opts()));
+            assertEquals(original.replace("rot", "blau"), engine.getText());
+            assertEquals(2, engine.getLastReplacedCount());
+            assertEquals(0, engine.getLastSkippedCount());
+            var bold = opts();
+            bold.setFormatFilter(FindReplaceEngine.FormatFilter.BOLD);
+            assertEquals(1, engine.findAll("blau", bold).size());
+            assertEquals(0, engine.replaceAll("blau", "a\nb", opts()));
+            assertEquals(2, engine.getLastSkippedCount());
+            assertEquals(0, engine.replaceAll("blau", "a\rb", opts()));
+            assertEquals(2, engine.getLastSkippedCount());
+            var previews = engine.previewReplacements("blau", "a\rb", opts());
+            assertEquals(0, engine.applyPreview(engine.getText(), previews));
+            assertEquals(2, engine.getLastSkippedCount());
+            assertEquals(0, engine.replaceAll("blau", "a\u200bb", opts()));
+            assertEquals(2, engine.getLastSkippedCount());
+            assertEquals(0, engine.replaceAll("blau\u200bblau", "x", opts()));
+            assertEquals(1, engine.getLastSkippedCount());
+            assertEquals(original.replace("rot", "blau"), engine.getText());
+        });
+    }
+
+    @Test void replacementRejectsPartialEmojiAndResetsCountersForTheNextSearch() {
+        setText("a😀b");
+        FxTestUtil.runAndWait(() -> {
+            String original = engine.getText();
+            var previews = engine.previewReplacements("😀", "x", opts());
+            var partial = new FindReplaceEngine.ReplacementPreview(original.substring(1, 2), "x",
+                    new FindReplaceEngine.Match(1, 2));
+            assertEquals(0, engine.applyPreview(original, List.of(partial)));
+            assertEquals(1, engine.getLastSkippedCount());
+            assertEquals(original, engine.getText());
+            assertEquals(1, engine.applyPreview(original, previews));
+            assertEquals("axb", engine.getText());
+            assertEquals(0, engine.replaceAll("missing", "x", opts()));
+            assertEquals(0, engine.getLastReplacedCount());
+            assertEquals(0, engine.getLastSkippedCount());
+        });
+    }
+
+    @Test void replacingFormattedCellTextWithEmojiIsOneUndoableEdit() {
+        setText("| A | B |\n| --- | --- |\n| 😀 **rot** | Zielwert |");
+        FxTestUtil.runAndWait(() -> {
+            String original = engine.getText();
+            assertEquals(1, engine.replaceAll("rot", "🙂", opts()));
+            assertEquals(original.replace("rot", "🙂"), engine.getText());
+            var model = ((RichTextAreaSkin) rta.getSkin()).getViewModel();
+            var actions = new com.gluonhq.richtextarea.viewmodel.ActionCmdFactory();
+            actions.undo().apply(model);
+            assertEquals(original, engine.getText());
+            var bold = opts();
+            bold.setFormatFilter(FindReplaceEngine.FormatFilter.BOLD);
+            assertEquals(1, engine.findAll("rot", bold).size());
+            actions.redo().apply(model);
+            assertEquals(original.replace("rot", "🙂"), engine.getText());
+            assertEquals(1, engine.findAll("🙂", bold).size());
+        });
+    }
+
+    @Test void selectionReplacementUsesTheLiveCellAfterAnEmoji() {
+        setText("| A | B |\n| --- | --- |\n| 😀 | Zahl |");
+        FxTestUtil.runAndWait(() -> {
+            String before = engine.getText();
+            var match = engine.findAll("Zahl", opts()).getFirst();
+            engine.selectMatch(match);
+            assertEquals(FindReplaceEngine.Wrap.NOT_FOUND, engine.replaceSelection("Zahl", "12", opts()).getWrap());
+            assertEquals(before.replace("Zahl", "12"), engine.getText());
+            assertEquals(match.getStart() + 2, engine.getCaretPosition());
+            assertNull(engine.getSelection());
+        });
+    }
+
+    @Test void navigationSkipsZeroWidthAndIneligibleOccurrencesInBothDirections() {
+        setText("ab abc **ab** ab");
+        FxTestUtil.runAndWait(() -> {
+            var options = opts();
+            options.setRegex(true);
+            options.setWholeWords(true);
+            options.setFormatFilter(FindReplaceEngine.FormatFilter.BOLD);
+            assertEquals(7, engine.findNext("ab|(?=c)|$", options, 0).getMatch().getStart());
+            options.setBackwards(true);
+            assertEquals(7, engine.findNext("ab|$", options, 13).getMatch().getStart());
+            assertEquals(FindReplaceEngine.Wrap.WRAPPED, engine.findNext("ab|$", options, 0).getWrap());
+            assertNull(engine.findNext("(?=a)|$", options, 3));
+            options.setBackwards(false);
+            assertNull(engine.findNext("(?=a)|$", options, 1));
+            assertEquals(1, engine.replaceAll("ab|$", "x", options));
+            assertEquals("ab abc x ab", engine.getText());
+        });
+    }
+
+    @Test void selectionScopeCanBeResetAndRevealHandlerReceivesInternalEnd() {
+        setText("😀 a a a");
+        FxTestUtil.runAndWait(() -> {
+            var search = new FindReplaceEngine(rta);
+            var options = opts();
+            options.setSelectionOnly(true);
+            search.lockSelectionScope(2, 5, 6);
+            assertEquals(3, search.selectionAnchor()[0]);
+            var position = new java.util.concurrent.atomic.AtomicInteger(-1);
+            search.setRevealHandler(position::set);
+            search.selectMatch(new FindReplaceEngine.Match(3, 4));
+            assertEquals(3, position.get());
+            assertEquals(2, search.findAll("a", options).size());
+            search.clearMatchSelection();
+            search.lockSelectionScope(5, 2, 6);
+            assertNull(search.selectionAnchor());
+            assertTrue(search.findAll("a", options).isEmpty());
+            assertNull(search.findNext("a", options));
+            assertEquals(0, search.replaceAll("a", "b", options));
+            search.setRevealHandler(null);
+            search.selectMatch(null);
+            assertEquals(3, position.get());
+        });
+    }
+
+    @Test void copiedOptionsAreIndependentAndNullPatternsDoNotChangeTheSelection() {
+        setText("Alpha alpha");
+        FxTestUtil.runAndWait(() -> {
+            var options = opts();
+            options.setMatchCase(true);
+            options.setWholeWords(true);
+            options.setBackwards(true);
+            options.setFormatFilter(FindReplaceEngine.FormatFilter.BOLD);
+            var copy = options.copy();
+            options.setMatchCase(false);
+            options.setWholeWords(false);
+            options.setBackwards(false);
+            options.setFormatFilter(FindReplaceEngine.FormatFilter.ANY);
+            assertTrue(copy.isMatchCase());
+            assertTrue(copy.isWholeWords());
+            assertTrue(copy.isBackwards());
+            assertEquals(FindReplaceEngine.FormatFilter.BOLD, copy.getFormatFilter());
+            assertNull(engine.compilePattern(null, copy));
+            assertNull(engine.compilePattern("", copy));
+            assertTrue(engine.compilePattern("ALPHA", null).matcher("alpha").matches());
+            engine.selectMatch(new FindReplaceEngine.Match(6, 11), false);
+            engine.selectMatch(null);
+            engine.moveCaretToSelectionEnd();
+            assertEquals(11, engine.getCaretPosition());
+            engine.clearMatchSelection();
+            engine.moveCaretToSelectionEnd();
+            assertEquals(11, engine.getCaretPosition());
+            assertNull(engine.getSelection());
+        });
+    }
+
+    @Test void invalidGroupReferencesRemainLiteralAndWildcardsEscapePunctuation() {
+        setText("a+b. x [3] x [5]");
+        FxTestUtil.runAndWait(() -> {
+            var regex = opts();
+            regex.setRegex(true);
+            assertEquals("$3", engine.previewReplacements("x \\[([0-9])\\]", "$3", regex).getFirst().replacement());
+            assertEquals(0, engine.replaceAll("[", "ignored", regex));
+            var wildcard = opts();
+            wildcard.setWildcards(true);
+            assertEquals("a+b.", engine.previewReplacements("a+b?", "$0", wildcard).getFirst().replacement());
+            assertEquals(2, engine.findAll("x [?]", wildcard).size());
+            assertEquals(0, engine.replaceAll("?", "x", opts()));
+            assertEquals("a+b. x [3] x [5]", engine.getText());
+        });
+    }
+
+    @Test void zeroWidthMatchesAtEndAreIgnoredAndNullReplacementDeletesWholeWordsOnly() {
+        setText("a ab a");
+        FxTestUtil.runAndWait(() -> {
+            var regex = opts();
+            regex.setRegex(true);
+            assertTrue(engine.findAll("$", regex).isEmpty());
+            assertEquals(0, engine.replaceAll("$", "ignored", regex));
+            assertEquals("Match[0,1]", engine.findAll("a", null).getFirst().toString());
+            assertEquals("", engine.previewReplacements("a", null, null).getFirst().replacement());
+            var words = opts();
+            words.setWholeWords(true);
+            assertEquals(2, engine.replaceAll("a", null, words));
+            assertEquals(" ab ", engine.getText());
+        });
+    }
+
+    @Test void previewRejectsInvalidOffsetsAndMismatchedTextBeforeAnyEdit() {
+        setText("abc");
+        FxTestUtil.runAndWait(() -> {
+            for (var match : java.util.List.of(new FindReplaceEngine.Match(-1, 1),
+                    new FindReplaceEngine.Match(0, 4), new FindReplaceEngine.Match(0, 0),
+                    new FindReplaceEngine.Match(1, 2))) {
+                var preview = new FindReplaceEngine.ReplacementPreview("a", "x", match);
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                        () -> engine.applyPreview("abc", java.util.List.of(preview)));
+                assertEquals("abc", engine.getText());
+            }
+        });
+    }
 }

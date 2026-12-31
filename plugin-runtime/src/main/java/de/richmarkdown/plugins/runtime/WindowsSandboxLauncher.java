@@ -104,7 +104,7 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
         }
     }
 
-    private ProcessBuilder builder(List<String> arguments) {
+    static ProcessBuilder builder(List<String> arguments) {
         var builder = new ProcessBuilder(arguments).redirectError(ProcessBuilder.Redirect.DISCARD);
         builder.environment().clear();
         String systemRoot = System.getenv("SystemRoot");
@@ -161,7 +161,7 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
         } finally { remove(temporary); }
     }
 
-    private static void copyTree(Path source, Path target, long[] budget) throws IOException {
+    static void copyTree(Path source, Path target, long[] budget) throws IOException {
         try (var walk = Files.walk(source)) {
             for (Path path : walk.toList()) {
                 if (++budget[0] > 32768 || source.relativize(path).getNameCount() > 32
@@ -177,7 +177,7 @@ public final class WindowsSandboxLauncher implements SandboxLauncher {
         }
     }
 
-    private static void remove(Path stage) throws IOException {
+    static void remove(Path stage) throws IOException {
         if (!Files.exists(stage, LinkOption.NOFOLLOW_LINKS)) return;
         try (var walk = Files.walk(stage)) {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);

@@ -1444,14 +1444,29 @@ public final class PluginRegistry implements AutoCloseable {
         }
         private void dispatchV2Event() {
             de.richmarkdown.plugins.DocumentEventV2 event;
-            synchronized (v2Events) { v2Scheduled = false; event = v2Events.pollFirst(); }
-            if (event == null || stopped.get()) return;
+            synchronized (v2Events) {
+                event = v2Events.pollFirst();
+                if (event == null || stopped.get()) {
+                    v2Scheduled = false;
+                    return;
+                }
+            }
             documentEventV2(event).whenComplete((value, failure) -> {
                 synchronized (v2Events) {
-                    if (failure instanceof RejectedExecutionException && documentIds.contains(event.documentId())) v2Events.addFirst(event);
+                    // Closing must also wait for a delta already removed from the queue.
+                    v2Scheduled = false;
+                    if (rejectedAdmission(failure) && documentIds.contains(event.documentId())) v2Events.addFirst(event);
                     scheduleV2Event();
                 }
             });
+        }
+
+        private boolean rejectedAdmission(Throwable failure) {
+            // documentEventV2 maps the callback result with thenApply.
+            if (failure instanceof java.util.concurrent.CompletionException completion) {
+                failure = completion.getCause();
+            }
+            return failure instanceof RejectedExecutionException;
         }
         /** Attempts ordered terminal delivery while the host has already revoked mutable document access. */
         public CompletionStage<Void> closeDocumentEventV2(de.richmarkdown.plugins.DocumentEventV2 event) {
@@ -1465,7 +1480,7 @@ public final class PluginRegistry implements AutoCloseable {
                         if (!v2Events.isEmpty() || v2Scheduled) { retry(); return; }
                     }
                     documentEventV2(event).whenComplete((value, failure) -> {
-                        if (failure instanceof RejectedExecutionException) retry();
+                        if (rejectedAdmission(failure)) retry();
                         else if (failure != null) result.completeExceptionally(failure); else result.complete(null);
                     });
                 }

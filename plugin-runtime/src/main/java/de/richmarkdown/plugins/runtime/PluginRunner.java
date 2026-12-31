@@ -35,10 +35,10 @@ public final class PluginRunner {
         if (windows && !stage.equals(Path.of(System.getProperty("mardexas.runner.stage")))) {
             throw new SecurityException("Unexpected Windows runner directory");
         }
-        if (!windows) verifyLimits();
+        if (!windows) verifyLimits(Path.of("/limits"));
         System.load(windows ? stage.resolve("guard.dll").toString() : "/runner/libmardexas-sandbox.so");
         var input = new FileInputStream(FileDescriptor.in);
-        var output = new ProtocolOutput();
+        var output = new ProtocolOutput(new FileOutputStream(FileDescriptor.out));
         // Plugin println output cannot corrupt or fill the protocol pipe accidentally.
         System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
         System.setErr(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
@@ -47,7 +47,129 @@ public final class PluginRunner {
         var busy = new java.util.concurrent.atomic.AtomicBoolean();
         var worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "plugin-callback"));
         var negotiated = new java.util.concurrent.atomic.AtomicReference<de.richmarkdown.plugins.HostCapabilities>();
-        var context = new de.richmarkdown.plugins.PluginContextV2() {
+        var context = context(output, pending, sequence, busy, negotiated);
+        // Initialize worker machinery before applying TSYNC to all JVM threads.
+        worker.submit(() -> { }).get();
+        NativeSandbox.install();
+        try (var loader = new URLClassLoader(new java.net.URL[]{stage.resolve("plugin.jar").toUri().toURL()},
+                Plugin.class.getClassLoader())) {
+            Plugin plugin;
+            try {
+                Class<?> entry = Class.forName(args[0], true, loader);
+                if (entry.getClassLoader() != loader) throw new SecurityException("Entry point must belong to plugin JAR");
+                plugin = entry.asSubclass(Plugin.class).getConstructor().newInstance();
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+                var frame = readFrame(input, negotiated.get());
+                if (frame != null) {
+                    var request = frame.getAsJsonObject();
+                    output.write(PluginWire.activationFailure(PluginWire.id(request), failure));
+                }
+                return;
+            }
+            boolean activated = false;
+            for (var frame = readFrame(input, negotiated.get()); frame != null; frame = readFrame(input, negotiated.get())) {
+                JsonObject message = frame.getAsJsonObject();
+                long id = PluginWire.id(message);
+                if (!message.has("method")) {
+                    var response = pending.remove(id);
+                    if (response == null) throw new IOException("Unexpected service response");
+                    if (message.has("failed")) {
+                        PluginWire.fields(message, "id", "failed");
+                        response.completeExceptionally(new SecurityException("Host denied service request"));
+                    } else {
+                        PluginWire.fields(message, "id", "result");
+                        response.complete(message.get("result"));
+                    }
+                    continue;
+                }
+                PluginWire.fields(message, "id", "method", "argument");
+                String method = PluginWire.string(message.get("method"));
+                if (!busy.compareAndSet(false, true)) throw new IOException("Concurrent host request");
+                if ((!activated && !method.equals("activate")) || (activated && !method.equals("execute") && !method.equals("document.event")
+                        && !java.util.Set.of("render.v2", "net.http.result", "service.call", "ui.event", "ui.show", "widget.action", "editor.hook", "document.event.v2", "field.refresh").contains(method) && !method.equals("file.formats") && !method.equals("file.convert")
+                        && !method.equals("renderers") && !method.equals("render") && !method.equals("render.document") && !method.equals("file.binary") && !method.equals("file.model") && !method.equals("file.model.fields") && !method.equals("file.resources") && !method.equals("file.stream") && !method.equals("file.source"))) {
+                    throw new IOException("Invalid plugin lifecycle");
+                }
+                if (!activated) {
+                    try {
+                        var argument = message.get("argument");
+                        if (argument != null && !argument.isJsonNull()) {
+                            if (!(plugin instanceof de.richmarkdown.plugins.PluginV2)) throw new IOException("API v2 entry point required");
+                            var capabilities = PluginWire.capabilities(argument);
+                            negotiated.set(capabilities);
+                            output.budget = capabilities.maxMessageBytes();
+                        } else if (plugin instanceof de.richmarkdown.plugins.PluginV2) {
+                            throw new IOException("API v2 handshake required");
+                        }
+                    } catch (IOException | RuntimeException failure) {
+                        output.write(PluginWire.activationFailure(id, failure));
+                        return;
+                    }
+                }
+                activated = true;
+                worker.execute(() -> dispatch(plugin, context, negotiated.get(), message, method, id, busy, output));
+            }
+            // Never let a malicious close hook delay host shutdown.
+        } finally {
+            for (var response : pending.values()) response.cancel(false);
+            worker.shutdownNow();
+            Runtime.getRuntime().halt(0);
+        }
+    }
+
+    /** Dispatch a validated request on the runner's callback thread. */
+    static void dispatch(Plugin plugin, de.richmarkdown.plugins.PluginContextV2 context,
+            de.richmarkdown.plugins.HostCapabilities capabilities, JsonObject message, String method, long id,
+            java.util.concurrent.atomic.AtomicBoolean busy, ProtocolOutput output) {
+        try {
+            CompletionStage<?> operation = switch (method) {
+                case "activate" -> capabilities == null ? plugin.activate(context)
+                        : ((de.richmarkdown.plugins.PluginV2) plugin).activate(context, capabilities);
+                case "file.formats" -> CompletableFuture.completedFuture(plugin.fileFormats());
+                case "file.convert" -> plugin.convertFile(PluginWire.fileRequest(message.get("argument")));
+                case "renderers" -> CompletableFuture.completedFuture(plugin.renderers());
+                case "render.document" -> plugin.renderDocument(PluginWire.renderRequest(message.get("argument")));
+                case "file.resources" -> plugin.exportResources(PluginResourceWire.export(message.get("argument")));
+                case "file.source" -> plugin.exportSource(PluginSourceWire.export(message.get("argument")));
+                case "file.stream" -> plugin.exportStream(PluginResourceWire.export(message.get("argument")));
+                case "file.model.fields" -> plugin.exportFieldModel(PluginModelWire.fieldRequest(message.get("argument")));
+                case "file.model" -> plugin.exportModel(PluginWire.modelRequest(message.get("argument")));
+                case "file.binary" -> plugin.convertBinaryFile(PluginWire.binaryRequest(message.get("argument")));
+                case "render" -> plugin.render(PluginWire.renderRequest(message.get("argument")));
+                case "render.v2" -> ((de.richmarkdown.plugins.PluginV2) plugin).renderV2(PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.PluginRenderersV2.Request.class));
+                case "net.http.result" -> ((de.richmarkdown.plugins.PluginV2) plugin).onHttpResult(PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.PluginExternalServices.AsyncHttpResult.class));
+                case "service.call" -> ((de.richmarkdown.plugins.PluginV2) plugin).onServiceCall(PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.PluginExternalServices.Invocation.class));
+                case "editor.hook" -> ((de.richmarkdown.plugins.PluginV2) plugin).onEditorHook(PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.EditorHooks.Request.class));
+                case "document.event.v2" -> ((de.richmarkdown.plugins.PluginV2) plugin).onDocumentEventV2(PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.DocumentEventV2.class));
+                case "field.refresh" -> ((de.richmarkdown.plugins.PluginV2) plugin).onFieldRefresh(PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.DocumentModelV2.RefreshRequest.class).field());
+                case "ui.show" -> ((de.richmarkdown.plugins.PluginV2) plugin).onShowView(
+                        PluginWire.string(message.get("argument")));
+                case "ui.event" -> ((de.richmarkdown.plugins.PluginV2) plugin).onUiEvent(
+                        PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.UiEvent.class));
+                case "widget.action" -> ((de.richmarkdown.plugins.PluginV2) plugin).onWidgetAction(
+                        PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.WidgetActionEvent.class));
+                case "document.event" -> plugin.onDocumentEvent(PluginWire.JSON.fromJson(message.get("argument"),
+                        de.richmarkdown.plugins.DocumentEvent.class));
+                default -> plugin.execute(PluginWire.JSON.fromJson(message.get("argument"), PluginCommand.class));
+            };
+            Object value = operation.toCompletableFuture().join();
+            Object result = method.equals("activate") ? plugin.contributions()
+                    : method.equals("service.call") || method.equals("editor.hook") || method.equals("field.refresh") || method.startsWith("file.") || method.equals("renderers") || method.startsWith("render.") || method.equals("render") ? value : Boolean.TRUE;
+            busy.set(false);
+            output.write(PluginWire.response(id, result));
+        } catch (Throwable failure) {
+            busy.set(false);
+            try { output.write(PluginWire.activationMethod(method)
+                    ? PluginWire.activationFailure(id, failure) : PluginWire.failure(id)); }
+            catch (IOException ignored) { /* Broker closes the process after transport failure. */ }
+        }
+    }
+
+    static de.richmarkdown.plugins.PluginContextV2 context(ProtocolOutput output,
+            ConcurrentHashMap<Long, CompletableFuture<com.google.gson.JsonElement>> pending, AtomicLong sequence,
+            java.util.concurrent.atomic.AtomicBoolean busy,
+            java.util.concurrent.atomic.AtomicReference<de.richmarkdown.plugins.HostCapabilities> negotiated) {
+        return new de.richmarkdown.plugins.PluginContextV2() {
             @Override public de.richmarkdown.plugins.HostCapabilities capabilities() {
                 return java.util.Objects.requireNonNull(negotiated.get(), "API v2 not activated");
             }
@@ -103,8 +225,11 @@ public final class PluginRunner {
             @Override public CompletionStage<de.richmarkdown.plugins.PluginResources.Chunk> readExportResource(
                     de.richmarkdown.plugins.PluginResources.Read request) {
                 return call("document.resource", request).thenApply(value -> {
-                    try { return PluginResourceWire.chunk(value); }
-                    catch (IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
+                    try {
+                        var chunk = PluginResourceWire.chunk(value);
+                        if (!request.equals(chunk.request())) throw new IOException("Foreign resource response");
+                        return chunk;
+                    } catch (IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
                 });
             }
             @Override public CompletionStage<Long> applyLinks(de.richmarkdown.plugins.DocumentLinks links) {
@@ -234,121 +359,16 @@ public final class PluginRunner {
                         PluginWire.JSON.fromJson(v, de.richmarkdown.plugins.DocumentSlice.class));
             }
         };
-        // Initialize worker machinery before applying TSYNC to all JVM threads.
-        worker.submit(() -> { }).get();
-        NativeSandbox.install();
-        try (var loader = new URLClassLoader(new java.net.URL[]{stage.resolve("plugin.jar").toUri().toURL()},
-                Plugin.class.getClassLoader())) {
-            Plugin plugin;
-            try {
-                Class<?> entry = Class.forName(args[0], true, loader);
-                if (entry.getClassLoader() != loader) throw new SecurityException("Entry point must belong to plugin JAR");
-                plugin = entry.asSubclass(Plugin.class).getConstructor().newInstance();
-            } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
-                var frame = readFrame(input, negotiated.get());
-                if (frame != null) {
-                    var request = frame.getAsJsonObject();
-                    output.write(PluginWire.activationFailure(PluginWire.id(request), failure));
-                }
-                return;
-            }
-            boolean activated = false;
-            for (var frame = readFrame(input, negotiated.get()); frame != null; frame = readFrame(input, negotiated.get())) {
-                JsonObject message = frame.getAsJsonObject();
-                long id = PluginWire.id(message);
-                if (!message.has("method")) {
-                    var response = pending.remove(id);
-                    if (response == null) throw new IOException("Unexpected service response");
-                    if (message.has("failed")) {
-                        PluginWire.fields(message, "id", "failed");
-                        response.completeExceptionally(new SecurityException("Host denied service request"));
-                    } else {
-                        PluginWire.fields(message, "id", "result");
-                        response.complete(message.get("result"));
-                    }
-                    continue;
-                }
-                PluginWire.fields(message, "id", "method", "argument");
-                String method = PluginWire.string(message.get("method"));
-                if (!busy.compareAndSet(false, true)) throw new IOException("Concurrent host request");
-                if ((!activated && !method.equals("activate")) || (activated && !method.equals("execute") && !method.equals("document.event")
-                        && !java.util.Set.of("render.v2", "net.http.result", "service.call", "ui.event", "ui.show", "widget.action", "editor.hook", "document.event.v2", "field.refresh").contains(method) && !method.equals("file.formats") && !method.equals("file.convert")
-                        && !method.equals("renderers") && !method.equals("render") && !method.equals("render.document") && !method.equals("file.binary") && !method.equals("file.model") && !method.equals("file.model.fields") && !method.equals("file.resources") && !method.equals("file.stream") && !method.equals("file.source"))) {
-                    throw new IOException("Invalid plugin lifecycle");
-                }
-                if (!activated) {
-                    try {
-                        var argument = message.get("argument");
-                        if (argument != null && !argument.isJsonNull()) {
-                            if (!(plugin instanceof de.richmarkdown.plugins.PluginV2)) throw new IOException("API v2 entry point required");
-                            var capabilities = PluginWire.capabilities(argument);
-                            negotiated.set(capabilities);
-                            output.budget = capabilities.maxMessageBytes();
-                        } else if (plugin instanceof de.richmarkdown.plugins.PluginV2) {
-                            throw new IOException("API v2 handshake required");
-                        }
-                    } catch (IOException | RuntimeException failure) {
-                        output.write(PluginWire.activationFailure(id, failure));
-                        return;
-                    }
-                }
-                activated = true;
-                worker.execute(() -> {
-                    try {
-                        CompletionStage<?> operation = switch (method) {
-                            case "activate" -> negotiated.get() == null ? plugin.activate(context)
-                                    : ((de.richmarkdown.plugins.PluginV2) plugin).activate(context, negotiated.get());
-                            case "file.formats" -> CompletableFuture.completedFuture(plugin.fileFormats());
-                            case "file.convert" -> plugin.convertFile(PluginWire.fileRequest(message.get("argument")));
-                            case "renderers" -> CompletableFuture.completedFuture(plugin.renderers());
-                            case "render.document" -> plugin.renderDocument(PluginWire.renderRequest(message.get("argument")));
-                            case "file.resources" -> plugin.exportResources(PluginResourceWire.export(message.get("argument")));
-                            case "file.source" -> plugin.exportSource(PluginSourceWire.export(message.get("argument")));
-                            case "file.stream" -> plugin.exportStream(PluginResourceWire.export(message.get("argument")));
-                            case "file.model.fields" -> plugin.exportFieldModel(PluginModelWire.fieldRequest(message.get("argument")));
-                            case "file.model" -> plugin.exportModel(PluginWire.modelRequest(message.get("argument")));
-                            case "file.binary" -> plugin.convertBinaryFile(PluginWire.binaryRequest(message.get("argument")));
-                            case "render" -> plugin.render(PluginWire.renderRequest(message.get("argument")));
-                            case "render.v2" -> ((de.richmarkdown.plugins.PluginV2) plugin).renderV2(PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.PluginRenderersV2.Request.class));
-                            case "net.http.result" -> ((de.richmarkdown.plugins.PluginV2) plugin).onHttpResult(PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.PluginExternalServices.AsyncHttpResult.class));
-                            case "service.call" -> ((de.richmarkdown.plugins.PluginV2) plugin).onServiceCall(PluginV2Wire.read(message.get("argument"), de.richmarkdown.plugins.PluginExternalServices.Invocation.class));
-                            case "editor.hook" -> ((de.richmarkdown.plugins.PluginV2) plugin).onEditorHook(PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.EditorHooks.Request.class));
-                            case "document.event.v2" -> ((de.richmarkdown.plugins.PluginV2) plugin).onDocumentEventV2(PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.DocumentEventV2.class));
-                            case "field.refresh" -> ((de.richmarkdown.plugins.PluginV2) plugin).onFieldRefresh(PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.DocumentModelV2.RefreshRequest.class).field());
-                            case "ui.show" -> ((de.richmarkdown.plugins.PluginV2) plugin).onShowView(
-                                    PluginWire.string(message.get("argument")));
-                            case "ui.event" -> ((de.richmarkdown.plugins.PluginV2) plugin).onUiEvent(
-                                    PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.UiEvent.class));
-                            case "widget.action" -> ((de.richmarkdown.plugins.PluginV2) plugin).onWidgetAction(
-                                    PluginWire.JSON.fromJson(message.get("argument"), de.richmarkdown.plugins.WidgetActionEvent.class));
-                            case "document.event" -> plugin.onDocumentEvent(PluginWire.JSON.fromJson(message.get("argument"),
-                                    de.richmarkdown.plugins.DocumentEvent.class));
-                            default -> plugin.execute(PluginWire.JSON.fromJson(message.get("argument"), PluginCommand.class));
-                        };
-                        Object value = operation.toCompletableFuture().join();
-                        Object result = method.equals("activate") ? plugin.contributions()
-                                : method.equals("service.call") || method.equals("editor.hook") || method.equals("field.refresh") || method.startsWith("file.") || method.equals("renderers") || method.startsWith("render.") || method.equals("render") ? value : Boolean.TRUE;
-                        busy.set(false);
-                        output.write(PluginWire.response(id, result));
-                    } catch (Throwable failure) {
-                        busy.set(false);
-                        try { output.write(PluginWire.activationMethod(method)
-                                ? PluginWire.activationFailure(id, failure) : PluginWire.failure(id)); }
-                        catch (IOException ignored) { /* Broker closes the process after transport failure. */ }
-                    }
-                });
-            }
-            // Never let a malicious close hook delay host shutdown.
-        } finally {
-            for (var response : pending.values()) response.cancel(false);
-            worker.shutdownNow();
-            Runtime.getRuntime().halt(0);
-        }
     }
 
     /** Owns the inherited protocol descriptor and serializes frames without exposing a stream monitor. */
-    private static final class ProtocolOutput {
-        private final FileOutputStream stream = new FileOutputStream(FileDescriptor.out);
+    static final class ProtocolOutput {
+        private final java.io.OutputStream stream;
+
+        ProtocolOutput(java.io.OutputStream stream) {
+            this.stream = stream;
+        }
+
         private volatile int budget;
         synchronized void write(JsonObject frame) throws IOException {
             if (budget == 0) JsonFrames.write(stream, frame);
@@ -362,17 +382,17 @@ public final class PluginRunner {
                 : de.richmarkdown.plugins.ChunkedJsonFrames.read(input, capabilities.maxMessageBytes());
     }
 
-    private static void verifyLimits() throws IOException {
+    static void verifyLimits(Path limits) throws IOException {
         Map<String, Long> maximum = Map.of("memory.max", 512L * 1024 * 1024, "pids.max", 64L);
         for (var entry : maximum.entrySet()) {
-            long value = Long.parseLong(Files.readString(Path.of("/limits", entry.getKey())).strip());
+            long value = Long.parseLong(Files.readString(limits.resolve(entry.getKey())).strip());
             if (value <= 0 || value > entry.getValue()) throw new SecurityException("Missing kernel resource limit");
         }
-        String[] cpu = Files.readString(Path.of("/limits/cpu.max")).strip().split("\\s+");
+        String[] cpu = Files.readString(limits.resolve("cpu.max")).strip().split("\\s+");
         long quota = Long.parseLong(cpu[0]);
         long period = Long.parseLong(cpu[1]);
         if (quota <= 0 || period <= 0 || period > 5_000 || (double) quota / period > 0.2
-                || !Files.readString(Path.of("/limits/cpu.weight")).strip().equals("1")) {
+                || !Files.readString(limits.resolve("cpu.weight")).strip().equals("1")) {
             throw new SecurityException("Missing kernel CPU limit");
         }
     }

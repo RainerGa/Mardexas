@@ -21,6 +21,10 @@ import de.richmarkdown.FxTestUtil;
 import de.richmarkdown.editor.MarkdownEditor;
 import de.richmarkdown.i18n.I18n;
 import de.richmarkdown.settings.ApplicationSettings;
+import javafx.application.Platform;
+import javafx.scene.control.Button;
+import javafx.scene.control.DialogPane;
+import javafx.stage.Window;
 import javafx.scene.control.MenuBar;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -65,9 +69,26 @@ class EditorWindowFileTest {
         FxTestUtil.hideAllWindows();
     }
 
-    private EditorWindow newWindow() {
-        EditorWindow window = FxTestUtil.callAndWait(() -> {
-            EditorWindow created = new EditorWindow();
+    private static final class FileWindow extends EditorWindow {
+        private File open;
+        private File save;
+        private int openRequests;
+        private RuntimeException chooserFailure;
+
+        @Override protected File chooseFileToOpen() {
+            openRequests++;
+            if (chooserFailure != null) throw chooserFailure;
+            return open;
+        }
+
+        @Override protected File chooseFileToSave() {
+            return save;
+        }
+    }
+
+    private FileWindow newWindow() {
+        FileWindow window = FxTestUtil.callAndWait(() -> {
+            FileWindow created = new FileWindow();
             // Anzeige ist nötig, damit der Skin (und damit die Tastaturverarbeitung)
             // aktiviert wird; nach jedem Test werden die Fenster versteckt
             created.show();
@@ -372,6 +393,251 @@ class EditorWindowFileTest {
     }
 
     // ---------- Fehlerbehandlung ----------
+
+    @Test
+    void dialogChoicesRespectDirtyVetoCancellationAndReadOnlyMode() throws IOException {
+        FileWindow window = newWindow();
+        File source = tempDir.resolve("source.md").toFile();
+        Files.writeString(source.toPath(), "Quelle");
+        type(window, "Entwurf");
+        flush();
+        window.setConfirmationHandler((title, message) -> false);
+        FxTestUtil.runAndWait(() -> {
+            window.showOpenDialog();
+            window.showOpenDialogReadOnly();
+            window.save();
+            assertEquals(0, window.openRequests);
+            assertTrue(window.getEditor().isModified());
+            assertNull(window.getCurrentFile());
+            window.setConfirmationHandler((title, message) -> true);
+            window.showOpenDialogReadOnly();
+            window.showOpenDialog();
+            assertFalse(window.isReadOnly());
+            assertEquals("Entwurf", window.getEditor().getMarkdown());
+            window.open = source;
+            window.showOpenDialogReadOnly();
+        });
+        flush();
+        FxTestUtil.runAndWait(() -> {
+            assertTrue(window.isReadOnly());
+            assertFalse(window.getEditorControl().isEditable());
+            assertEquals("Quelle", window.getEditor().getMarkdown());
+            window.showOpenDialog();
+        });
+        flush();
+        FxTestUtil.runAndWait(() -> {
+            assertTrue(window.getEditorControl().isEditable());
+            window.save = tempDir.resolve("copy.md").toFile();
+            window.showSaveDialog();
+        });
+        flush();
+        assertEquals(window.save, window.getCurrentFile());
+        assertEquals("Quelle", Files.readString(window.save.toPath()));
+    }
+
+    @Test
+    void workspaceFileChoicesUseTabsAndRetainTheOriginalDraft() throws Exception {
+        var host = FxTestUtil.callAndWait(() -> new WorkspaceWindow(
+                new de.richmarkdown.io.WorkspaceSession(tempDir.resolve("workspace.properties"))));
+        File source = tempDir.resolve("first.md").toFile();
+        File second = tempDir.resolve("second.md").toFile();
+        Files.writeString(source.toPath(), "Erste Datei");
+        Files.writeString(second.toPath(), "Zweite Datei");
+        try {
+            var window = newWindow();
+            FxTestUtil.runAndWait(() -> {
+                host.show();
+                window.attachWorkspace(host);
+                window.newDocument();
+                host.activeDocument().getEditor().replaceDocument(new com.gluonhq.richtextarea.model.Document("Entwurf"));
+                window.showOpenDialog();
+                window.showOpenDialogReadOnly();
+                assertEquals(1, host.documentCount());
+                window.open = source;
+                window.showOpenDialogReadOnly();
+                assertTrue(host.activeDocument().isReadOnly());
+                window.open = second;
+                window.showOpenDialog();
+                assertFalse(host.activeDocument().isReadOnly());
+                assertEquals(3, host.documentCount());
+            });
+            FxTestUtil.callAndWait(host::pendingFileOperations).get(30, java.util.concurrent.TimeUnit.SECONDS);
+            FxTestUtil.runAndWait(() -> {
+                assertEquals("Zweite Datei", host.activeDocument().getEditor().getMarkdown());
+                window.openFileReadOnly(source);
+                assertTrue(host.activeDocument().isReadOnly());
+                assertEquals("Erste Datei", host.activeDocument().getEditor().getMarkdown());
+                host.selectRelative(-1);
+                assertEquals("Entwurf", host.activeDocument().getEditor().getDocumentSnapshot().getText());
+                assertEquals(3, host.documentCount());
+            });
+        } finally {
+            FxTestUtil.runAndWait(host::dispose);
+        }
+    }
+
+    @Test
+    void comparisonUsesCurrentDocumentAndPreservesItOnFailureOrCancel() throws IOException {
+        FileWindow window = newWindow();
+        var errors = new java.util.ArrayList<String>();
+        FxTestUtil.runAndWait(() -> {
+            window.setErrorHandler(errors::add);
+            window.showDiffDialog();
+            assertEquals(java.util.List.of(I18n.text("dialog.diff.noFile")), errors);
+            assertEquals(0, window.openRequests);
+            window.save = tempDir.resolve("current.md").toFile();
+            window.save();
+        });
+        flush();
+        type(window, "Entwurf");
+        flush();
+        File other = tempDir.resolve("other.md").toFile();
+        Files.writeString(other.toPath(), "Vergleich");
+        FxTestUtil.runAndWait(() -> {
+            window.showDiffDialog();
+            assertEquals(1, errors.size());
+            window.chooserFailure = new IllegalStateException("Fehler bei der Auswahl");
+            window.showDiffDialog();
+            assertTrue(errors.getLast().contains("Fehler bei der Auswahl"));
+            window.chooserFailure = null;
+            window.open = other;
+            Platform.runLater(window::showDiffDialog);
+        });
+        FxTestUtil.runAndWait(() -> {
+            var pane = Window.getWindows().stream().map(stage -> stage.getScene().getRoot())
+                    .filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst().orElseThrow();
+            var close = pane.getButtonTypes().stream().filter(type -> type.getButtonData().isCancelButton())
+                    .findFirst().orElseThrow();
+            ((Button) pane.lookupButton(close)).fire();
+        });
+        FxTestUtil.runAndWait(() -> {
+            assertEquals("Entwurf", window.getEditor().getMarkdownSource());
+            assertTrue(window.getEditor().isModified());
+            assertEquals(window.save, window.getCurrentFile());
+        });
+    }
+
+    @Test
+    void fileMenuExitHonoursBothChoicesInTheDiscardDialog() {
+        var window = newWindow();
+        type(window, "Entwurf");
+        flush();
+        FxTestUtil.runAndWait(() -> {
+            assertTrue(window.getEditor().isModified());
+            window.setConfirmationHandler(null);
+        });
+        for (var choice : java.util.List.of(de.richmarkdown.ui.dialogs.DialogButtons.KEEP,
+                de.richmarkdown.ui.dialogs.DialogButtons.DISCARD)) {
+            FxTestUtil.runAndWait(() -> Platform.runLater(window::exit));
+            FxTestUtil.runAndWait(() -> {
+                var pane = activeDialog();
+                assertEquals(I18n.text("confirm.discard"), pane.getContentText());
+                ((Button) pane.lookupButton(choice)).fire();
+            });
+            FxTestUtil.flushFxEvents();
+            assertEquals(choice == de.richmarkdown.ui.dialogs.DialogButtons.KEEP,
+                    FxTestUtil.callAndWait(window::isShowing));
+        }
+    }
+
+    private static DialogPane activeDialog() {
+        return Window.getWindows().stream().filter(Window::isShowing).map(stage -> stage.getScene().getRoot())
+                .filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst().orElseThrow();
+    }
+
+    @Test
+    void missingRecentFileIsRemovedWithoutReplacingTheDraft() {
+        FxTestUtil.runAndWait(() -> I18n.setSettingsStore(new ApplicationSettings(tempDir)));
+        try {
+            checkMissingRecentFile();
+        } finally {
+            FxTestUtil.runAndWait(() -> I18n.setSettingsStore(ApplicationSettings.inMemory()));
+        }
+    }
+
+    private void checkMissingRecentFile() {
+        var window = newWindow();
+        var missing = tempDir.resolve("missing-recent.md").toString();
+        type(window, "Entwurf");
+        flush();
+        FxTestUtil.runAndWait(() -> {
+            I18n.addRecentFile(missing);
+            var bar = (MenuBar) window.getChrome().getChildren().getFirst();
+            var recent = (javafx.scene.control.Menu) bar.getMenus().getFirst().getItems().stream()
+                    .filter(item -> "menu.recentFiles".equals(item.getId())).findFirst().orElseThrow();
+            var first = recent.getItems().stream().filter(item -> "menu.recentFiles.1".equals(item.getId()))
+                    .findFirst().orElseThrow();
+            assertTrue(first.getText().contains("missing-recent.md"));
+            first.fire();
+            assertFalse(I18n.getRecentFiles().contains(missing));
+        });
+        FxTestUtil.runAndWait(() -> {
+            var pane = activeDialog();
+            assertTrue(pane.getContentText().contains(missing));
+            ((Button) pane.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+            assertEquals("Entwurf", window.getEditor().getDocumentSnapshot().getText());
+            assertTrue(window.getEditor().isModified());
+        });
+    }
+
+    @Test
+    void readOnlyOpenAndFailedSaveKeepTheOriginalFileAndUnsavedChanges() throws IOException {
+        var window = newWindow();
+        var original = tempDir.resolve("source.md");
+        Files.writeString(original, "Original");
+        FxTestUtil.runAndWait(() -> window.openFileReadOnly(original.toFile()));
+        flush();
+        FxTestUtil.runAndWait(() -> {
+            assertTrue(window.isReadOnly());
+            assertFalse(window.getEditorControl().isEditable());
+            assertEquals("Original", window.getEditor().getDocumentSnapshot().getText());
+            window.setReadOnly(false);
+            window.getEditor().goToPosition(8);
+        });
+        type(window, "!");
+        flush();
+        var target = original.resolve("cannot-save.md").toFile();
+        var errors = new java.util.ArrayList<String>();
+        FxTestUtil.runAndWait(() -> {
+            window.setErrorHandler(errors::add);
+            window.saveToFile(target);
+        });
+        flush();
+        FxTestUtil.runAndWait(() -> {
+            assertEquals(original.toFile(), window.getCurrentFile());
+            assertTrue(window.getEditor().isModified());
+            assertEquals("Original!", window.getEditor().getDocumentSnapshot().getText());
+            assertEquals(1, errors.size());
+            assertEquals(window.getLastError(), errors.getFirst());
+            assertTrue(errors.getFirst().contains(target.getName()));
+        });
+        assertEquals("Original", Files.readString(original));
+    }
+
+    @Test
+    void externalChangeComparisonKeepsTheDraftAndDoesNotReloadDiskContents() throws IOException {
+        var window = newWindow();
+        var path = tempDir.resolve("original.md");
+        Files.writeString(path, "Original");
+        FxTestUtil.runAndWait(() -> window.openFile(path.toFile()));
+        flush();
+        type(window, "!");
+        flush();
+        var draft = FxTestUtil.callAndWait(() -> window.getEditor().getDocumentSnapshot().getText());
+        Files.writeString(path, "Changed on disk");
+        FxTestUtil.runAndWait(() -> {
+            window.showExternalChangeNotice("Changed");
+            var notice = (javafx.scene.layout.HBox) ((VBox) window.getEditorRoot().getTop()).getChildren().getLast();
+            ((Button) notice.getChildren().get(2)).fire();
+            var pane = activeDialog();
+            assertEquals(I18n.text("dialog.diff.title"), ((javafx.stage.Stage) pane.getScene().getWindow()).getTitle());
+            var close = pane.getButtonTypes().stream().filter(type -> type.getButtonData().isCancelButton())
+                    .findFirst().orElseThrow();
+            ((Button) pane.lookupButton(close)).fire();
+            assertEquals(draft, window.getEditor().getDocumentSnapshot().getText());
+            assertTrue(window.getEditor().isModified());
+        });
+    }
 
     @Test
     void openNonExistentFile_reportsError() {

@@ -3,6 +3,8 @@ package de.richmarkdown.plugins.runtime;
 
 import com.google.gson.Gson;
 import de.richmarkdown.plugins.*;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -27,16 +29,67 @@ class LinuxSandboxTest {
     }
 
     private LinuxSandboxLauncher launcher() throws Exception {
+        return launcher(Path.of(System.getProperty("mardexas.test.sandbox.javaHome", System.getProperty("java.home"))));
+    }
+
+    private LinuxSandboxLauncher launcher(Path javaHome) throws Exception {
         List<Path> classes = List.of(location(PluginRunner.class), location(Plugin.class), location(Gson.class));
         String packagedClasspath = System.getProperty("mardexas.test.sandbox.classpath");
         if (packagedClasspath != null) classes = java.util.Arrays.stream(packagedClasspath.split(java.io.File.pathSeparator))
                 .map(Path::of).toList();
-        return new LinuxSandboxLauncher(Path.of(System.getProperty("mardexas.test.sandbox.javaHome", System.getProperty("java.home"))), classes,
+        return new LinuxSandboxLauncher(javaHome, classes,
                 Path.of(System.getProperty("mardexas.test.sandbox.guard", System.getProperty("mardexas.native.guard"))), temporary.resolve("work"));
     }
 
     private static Path location(Class<?> type) throws Exception {
         return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI());
+    }
+
+    @Test void incompleteSecurityConfigurationRemovesStagingFilesBeforeProcessStartup() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(FlatpakSandboxHost.current() == null);
+        var fixture = new TestPackages();
+        var store = new PluginStore(temporary.resolve("store"));
+        store.install(fixture.write(temporary), fixture.policy);
+        var plugin = store.load("test.plugin", fixture.policy);
+
+        Path javaHome = temporary.resolve("incomplete-jre");
+        Path bin = Files.createDirectories(javaHome.resolve("bin"));
+        Files.createSymbolicLink(bin.resolve("java"), Path.of(System.getProperty("java.home"), "bin/java"));
+        Path security = Files.createDirectories(javaHome.resolve("conf/security"));
+        Files.writeString(security.resolve("partial"), "incomplete");
+
+        var sandbox = launcher(javaHome);
+        var failure = assertThrows(IOException.class, () -> sandbox.launch(plugin));
+        assertEquals("JDK java.security missing", failure.getMessage());
+        try (var files = Files.list(temporary.resolve("work"))) {
+            assertEquals(0, files.count());
+        }
+        assertEquals(plugin.manifest(), store.load("test.plugin", fixture.policy).manifest());
+    }
+
+    @Test void closeRemovesStagedPluginAndSecurityFilesEvenWhenTheDirectoryCannotBeRemoved() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(FlatpakSandboxHost.current() == null);
+        var fixture = new TestPackages();
+        var store = new PluginStore(temporary.resolve("store"));
+        store.install(fixture.write(temporary), fixture.policy);
+        var plugin = store.load("test.plugin", fixture.policy);
+        Path stage;
+        try (var process = launcher().launch(plugin)) {
+            try (var directories = Files.list(temporary.resolve("work"))) {
+                stage = directories.findFirst().orElseThrow();
+            }
+            assertTrue(Files.isRegularFile(stage.resolve("plugin.jar")));
+            assertTrue(Files.isRegularFile(stage.resolve("security/java.security")));
+            Files.writeString(stage.resolve("keep"), "unrelated");
+            process.close();
+            assertThrows(IOException.class, () -> {
+                process.output().write(0);
+                process.output().flush();
+            });
+        }
+        assertTrue(Files.notExists(stage.resolve("plugin.jar")));
+        assertTrue(Files.notExists(stage.resolve("security")));
+        assertEquals("unrelated", Files.readString(stage.resolve("keep")));
     }
 
     @Test void dataOnlyRenderersRunInTheIsolatedJavaProcess() throws Exception {

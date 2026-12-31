@@ -578,7 +578,7 @@ public class EditorWindow extends Stage {
             findReplaceDialog.setCriteriaHandler(this::rememberFindCriteria);
             findReplaceDialog.setOnHidden(event -> findReplaceDialog = null);
         }
-        String selected = selectedTextForFind();
+        String selected = selectedTextForFind(skin.getViewModel().getTextBuffer());
         findReplaceDialog.showWithSelection(selected);
     }
 
@@ -655,21 +655,17 @@ public class EditorWindow extends Stage {
                 .isPresent();
     }
 
-    private String selectedTextForFind() {
+    private String selectedTextForFind(com.gluonhq.richtextarea.model.TextBuffer buffer) {
         com.gluonhq.richtextarea.Selection selection = editor.getControl().getSelection();
         if (selection == null || !selection.isDefined()) {
             return "";
         }
-        com.gluonhq.richtextarea.model.Document document = editor.getControl().getDocument();
-        if (document == null) {
+        int start = Math.max(0, Math.min(selection.getStart(), buffer.getTextLength()));
+        int end = Math.max(0, Math.min(selection.getEnd(), buffer.getTextLength()));
+        if (end <= start || buffer.getExportedPosition(end) - buffer.getExportedPosition(start) > 500) {
             return "";
         }
-        int start = Math.max(0, Math.min(selection.getStart(), document.getText().length()));
-        int end = Math.max(0, Math.min(selection.getEnd(), document.getText().length()));
-        if (end <= start || end - start > 500) {
-            return "";
-        }
-        String selected = document.getText().substring(start, end);
+        String selected = buffer.getText(start, end);
         return selected.contains("\n") ? "" : selected;
     }
 
@@ -717,6 +713,13 @@ public class EditorWindow extends Stage {
 
     void attachWorkspace(WorkspaceWindow host) { this.workspace = host; }
     void openFileInPlace(File file) { loadFile(file); }
+
+    void openProjectSnapshot(File file, com.gluonhq.richtextarea.model.Document source, String fingerprint) {
+        editor.openProjectSnapshot(file, source, fingerprint);
+        workspace.documentSaved(this);
+        updateTitle();
+    }
+
     /** Runs asynchronous plugin vetoes while keeping the FX event loop responsive. */
     public java.util.concurrent.CompletableFuture<Boolean> mayCloseDocumentAsync() {
         return editor.beforeAction(MarkdownEditor.BeforeAction.WILL_CLOSE, "").handle((value, failure) -> {

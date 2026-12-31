@@ -73,8 +73,30 @@ class EditorPluginMultiEditorTest {
                 var handle = FxTestUtil.callAndWait(() -> first.enable("example.shared")).toCompletableFuture().get(5, TimeUnit.SECONDS);
                 assertSame(handle, FxTestUtil.callAndWait(() -> second.enable("example.shared", Set.of("commands", "document.read"))).toCompletableFuture().get(5, TimeUnit.SECONDS));
                 assertEquals(1, launches.get());
+                var errors = new java.util.ArrayList<Throwable>();
+                FxTestUtil.runAndWait(() -> {
+                    assertTrue(first.hasRegistration("example.shared"));
+                    assertTrue(first.isEnabled("example.shared"));
+                    assertSame(handle, first.enable("example.shared").toCompletableFuture().join());
+                    assertTrue(first.enable("example.shared", Set.of("commands")).toCompletableFuture().isCompletedExceptionally());
+                    assertThrows(IllegalArgumentException.class, () -> second.enable("example.shared", Set.of("settings")));
+                    assertTrue(first.execute("missing", "append").toCompletableFuture().isCompletedExceptionally());
+                    first.setErrorHandler(errors::add);
+                    first.pause("example.shared");
+                    first.getContextMenu().getItems().getFirst().fire();
+                });
+                GuiTestSupport.awaitCondition(() -> errors.size() == 1, "Paused command rejected");
+                FxTestUtil.runAndWait(() -> {
+                    assertEquals("first", editors.getFirst().getDocumentSnapshot().getText());
+                    assertFalse(first.getContextMenu().getItems().getFirst().isDisable());
+                    first.resume("example.shared");
+                    ((javafx.scene.control.Button) first.getToolBar().getItems().getFirst()).fire();
+                    assertTrue(first.getContextMenu().getItems().getFirst().isDisable());
+                });
+                GuiTestSupport.awaitCondition(() -> editors.getFirst().getDocumentSnapshot().getText().equals("first!")
+                        && !first.getContextMenu().getItems().getFirst().isDisable(), "Toolbar command completed");
                 FxTestUtil.runAndWait(() -> command(first));
-                GuiTestSupport.awaitCondition(() -> editors.getFirst().getDocumentSnapshot().getText().equals("first!") && !handle.isBusy(),
+                GuiTestSupport.awaitCondition(() -> editors.getFirst().getDocumentSnapshot().getText().equals("first!!") && !handle.isBusy(),
                         "The command must mutate its own editor");
                 FxTestUtil.runAndWait(() -> {
                     assertEquals("second", editors.getLast().getDocumentSnapshot().getText());
@@ -136,7 +158,8 @@ class EditorPluginMultiEditorTest {
                     } else assertTrue(activate.get("argument").isJsonNull());
                     long activation = activate.get("id").getAsLong();
                     JsonFrames.write(runnerOutput, message(activation, "result", new PluginContributions(List.of(
-                            new PluginContributions.Command("append", "Append", Set.of(PluginContributions.Location.MENU))))));
+                            new PluginContributions.Command("append", "Append", Set.of(PluginContributions.Location.MENU,
+                                    PluginContributions.Location.CONTEXT_MENU, PluginContributions.Location.TOOLBAR))))));
                     long service = 0;
                     for (var frame = JsonFrames.read(runnerInput); frame != null; frame = JsonFrames.read(runnerInput)) {
                         var request = frame.getAsJsonObject();

@@ -95,4 +95,39 @@ class PrintDialogTest {
         });
         assertNull(result);
     }
+
+    @Test
+    void selectedSettingsAndLocalizedLabelsWorkWithoutAPrinter() {
+        FxTestUtil.runAndWait(() -> {
+            var dialog = new PrintDialog(List.of(), null);
+            var printer = dialog.getPrinterBox().getConverter();
+            assertEquals("", printer.toString(null));
+            assertNull(printer.fromString("Unknown"));
+            var orientation = dialog.getOrientationBox().getConverter();
+            var paper = dialog.getPaperBox().getConverter();
+            var sides = dialog.getSidesBox().getConverter();
+            var color = dialog.getColorBox().getConverter();
+            assertEquals("", paper.toString(null));
+            assertEquals(Paper.A5.getName(), paper.toString(Paper.A5));
+            assertEquals(de.richmarkdown.i18n.I18n.text("dialog.print.portrait"),
+                    orientation.toString(PageOrientation.PORTRAIT));
+            assertEquals(de.richmarkdown.i18n.I18n.text("dialog.print.landscape"),
+                    orientation.toString(PageOrientation.LANDSCAPE));
+            assertEquals(de.richmarkdown.i18n.I18n.text("dialog.print.oneSided"),
+                    sides.toString(PrintSides.ONE_SIDED));
+            assertEquals(de.richmarkdown.i18n.I18n.text("dialog.print.duplex"), sides.toString(PrintSides.DUPLEX));
+            assertEquals(de.richmarkdown.i18n.I18n.text("dialog.print.tumble"), sides.toString(PrintSides.TUMBLE));
+            assertEquals(de.richmarkdown.i18n.I18n.text("dialog.print.colorPrint"), color.toString(PrintColor.COLOR));
+            assertEquals(de.richmarkdown.i18n.I18n.text("dialog.print.monochrome"),
+                    color.toString(PrintColor.MONOCHROME));
+            dialog.getCopiesSpinner().getValueFactory().setValue(99);
+            dialog.getOrientationBox().setValue(PageOrientation.LANDSCAPE);
+            dialog.getPaperBox().setValue(Paper.A5);
+            dialog.getSidesBox().setValue(PrintSides.TUMBLE);
+            dialog.getColorBox().setValue(PrintColor.MONOCHROME);
+            assertEquals(new PrintDialogResult(null, 99, PageOrientation.LANDSCAPE, Paper.A5,
+                    PrintSides.TUMBLE, PrintColor.MONOCHROME), dialog.getResultConverter().call(DialogButtons.PRINT));
+            assertNull(dialog.getResultConverter().call(DialogButtons.CANCEL));
+        });
+    }
 }

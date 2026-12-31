@@ -75,6 +75,57 @@ class EditorPluginFilesTest {
         } finally { FxTestUtil.runAndWait(() -> { session.close(); stage.hide(); }); }
     }
 
+    @Test void fileMenusDispatchTheChosenFormatAndRecoverFromCancellationAndFailure() throws Exception {
+        var source = temporary.resolve("source.txt");
+        var target = temporary.resolve("target.txt");
+        Files.writeString(source, "Grüße 😀");
+        var choices = new ArrayList<Boolean>();
+        var errors = new ArrayList<Throwable>();
+        try (var host = new Host(false, false, (chooser, owner, importing) -> {
+            assertNotNull(owner);
+            assertEquals(List.of("*.txt"), chooser.getExtensionFilters().getFirst().getExtensions());
+            choices.add(importing);
+            if (choices.size() == 1) return null;
+            if (choices.size() == 2) throw new IllegalStateException("chooser");
+            return (importing ? source : target).toFile();
+        })) {
+            var items = FxTestUtil.callAndWait(() -> {
+                host.plugins.setErrorHandler(errors::add);
+                var menu = (Menu) host.plugins.getMenu().getItems().getFirst();
+                return menu.getItems().stream().map(group -> ((Menu) group).getItems().getFirst()).toList();
+            });
+            var input = items.getFirst();
+            var output = items.getLast();
+            FxTestUtil.runAndWait(() -> {
+                input.fire();
+                assertFalse(input.isDisable());
+                assertTrue(errors.isEmpty());
+                output.fire();
+                assertFalse(output.isDisable());
+                assertEquals("chooser", errors.getFirst().getMessage());
+                assertEquals(0, host.transport.conversions.get());
+                input.fire();
+                assertTrue(input.isDisable());
+            });
+            GuiTestSupport.awaitCondition(() -> !input.isDisable(), "Import finished");
+            FxTestUtil.runAndWait(() -> {
+                assertEquals("Hello world[Grüße 😀]", host.editor.getDocumentSnapshot().getText());
+                output.fire();
+                assertTrue(output.isDisable());
+            });
+            GuiTestSupport.awaitCondition(() -> !output.isDisable(), "Export finished");
+            assertEquals("[Hello world[Grüße 😀]]", Files.readString(target));
+            Files.write(source, new byte[]{(byte) 0xc3, 0x28});
+            FxTestUtil.runAndWait(input::fire);
+            GuiTestSupport.awaitCondition(() -> !input.isDisable(), "Invalid UTF-8 rejected");
+            FxTestUtil.runAndWait(() -> {
+                assertEquals(2, errors.size());
+                assertEquals(List.of(true, false, true, false, true), choices);
+                assertEquals("Hello world[Grüße 😀]", host.editor.getDocumentSnapshot().getText());
+            });
+        }
+    }
+
     @Test void importsLiteralTextWithOneUndoAndExportsWithoutMutatingTheEditor() throws Exception {
         try (var host = new Host()) {
             var before = FxTestUtil.callAndWait(host.editor::getDocumentSnapshot);
@@ -273,6 +324,83 @@ class EditorPluginFilesTest {
         } finally { FxTestUtil.runAndWait(() -> { session.close(); stage.hide(); }); }
     }
 
+    @Test void modelExportsPreserveRawTextAndSelectTheMostSpecificGrantedFormat() throws Exception {
+        var permissions = new HashSet<>(GRANTS);
+        for (String grant : List.of("content.model", "content.fields", "content.resources")) {
+            permissions.add(grant);
+            try (var host = new Host(permissions, null)) {
+                var original = FxTestUtil.callAndWait(host.editor::getDocumentSnapshot);
+                var target = temporary.resolve("copy.bin");
+                await(FxTestUtil.callAndWait(() -> host.files.exportFile("literal", target)));
+                String method = switch (grant) {
+                    case "content.resources" -> "file.resources";
+                    case "content.fields" -> "file.model.fields";
+                    default -> "file.model";
+                };
+                assertEquals(method, Files.readString(target));
+                assertEquals(original.getText(), host.transport.modelText);
+                assertSame(original, FxTestUtil.callAndWait(host.editor::getDocumentSnapshot));
+                assertThrows(ExecutionException.class,
+                        () -> await(FxTestUtil.callAndWait(() -> host.files.exportModelBytes("unknown"))));
+                if (permissions.contains("content.fields")) {
+                    assertThrows(ExecutionException.class,
+                            () -> await(FxTestUtil.callAndWait(() -> host.files.exportFieldModelBytes("unknown"))));
+                }
+                if (permissions.contains("content.resources")) {
+                    assertThrows(ExecutionException.class,
+                            () -> await(FxTestUtil.callAndWait(() -> host.files.exportResourceBytes("unknown"))));
+                    assertArrayEquals(method.getBytes(StandardCharsets.UTF_8),
+                            await(FxTestUtil.callAndWait(() -> host.files.exportResourceBytes("literal"))));
+                }
+            }
+        }
+    }
+
+    @Test void binaryConversionSendsBytesForImportAndMarkdownForExport() throws Exception {
+        var grants = new HashSet<>(GRANTS);
+        grants.addAll(Set.of("content.rich", "document.format", "document.paragraphs"));
+        try (var host = new Host(grants, null)) {
+            byte[] binary = {0, 1, -1, 42};
+            assertArrayEquals(binary, await(FxTestUtil.callAndWait(() -> host.files.exportBytes("literal"))));
+            assertTrue(host.transport.binaryRequest.source().contains("**world**"));
+            assertEquals("", host.transport.binaryRequest.data());
+            FxTestUtil.runAndWait(() -> assertThrows(IllegalArgumentException.class,
+                    () -> host.files.importBytes("literal", new byte[PluginBinaryFiles.MAX_BYTES + 1])));
+            await(FxTestUtil.callAndWait(() -> host.files.importBytes("literal", binary)));
+            assertArrayEquals(binary, Base64.getDecoder().decode(host.transport.binaryRequest.data()));
+            assertEquals("", host.transport.binaryRequest.source());
+            assertEquals("Hello world\nImported", FxTestUtil.callAndWait(() -> host.editor.getDocumentSnapshot().getText()));
+            var source = Files.write(temporary.resolve("source.bin"), binary);
+            await(FxTestUtil.callAndWait(() -> host.files.importFile("literal", source)));
+            assertEquals("Hello world\nImported\nImported",
+                    FxTestUtil.callAndWait(() -> host.editor.getDocumentSnapshot().getText()));
+            var target = temporary.resolve("copy.bin");
+            await(FxTestUtil.callAndWait(() -> host.files.exportFile("literal", target)));
+            assertArrayEquals(binary, Files.readAllBytes(target));
+            assertTrue(FxTestUtil.callAndWait(() -> host.editor.getCurrentFile().isEmpty()));
+        }
+    }
+
+    @Test void cancelledBinaryImportsAndResourceExportsDiscardPendingConversions() throws Exception {
+        for (boolean importing : List.of(true, false)) {
+            var grants = new HashSet<>(GRANTS);
+            grants.addAll(importing ? Set.of("content.rich", "document.format", "document.paragraphs")
+                    : Set.of("content.model", "content.fields", "content.resources"));
+            try (var host = new Host(grants, null)) {
+                var original = FxTestUtil.callAndWait(host.editor::getDocumentSnapshot);
+                host.transport.hold();
+                var pending = FxTestUtil.callAndWait(() -> importing
+                        ? host.files.importBytes("literal", new byte[] {1}).toCompletableFuture()
+                        : host.files.exportResourceBytes("literal").toCompletableFuture());
+                assertTrue(host.transport.entered.await(3, TimeUnit.SECONDS));
+                assertTrue(pending.cancel(false));
+                host.transport.release.countDown();
+                await(host.handle.termination());
+                assertSame(original, FxTestUtil.callAndWait(host.editor::getDocumentSnapshot));
+            }
+        }
+    }
+
     private static byte[] streamBytes() {
         byte[] bytes = new byte[300_001]; for (int i = 0; i < bytes.length; i++) bytes[i] = (byte)(i % 251); return bytes;
     }
@@ -290,9 +418,18 @@ class EditorPluginFilesTest {
         Host() throws Exception { this(false); }
         Host(boolean stream) throws Exception { this(stream, false); }
         Host(boolean stream, boolean source) throws Exception {
+            this(stream, source, null);
+        }
+        Host(boolean stream, boolean source, EditorPlugins.FileSelection selection) throws Exception {
+            this(fileGrants(stream, source), selection);
+        }
+        private static Set<String> fileGrants(boolean stream, boolean source) {
             var grants = new HashSet<>(GRANTS);
             if (stream) grants.addAll(Set.of("file.stream", "content.model", "content.fields", "content.resources"));
             if (source) grants.add("content.source");
+            return grants;
+        }
+        Host(Set<String> grants, EditorPlugins.FileSelection selection) throws Exception {
             var key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
             var policy = new PluginPolicy(Map.of("publisher", key.getPublic()), Set.of("example.files"), Set.of(), grants);
             var manifest = new PluginManifest("example.files", "1", 1, "publisher", PluginPerformanceFixture.class.getName(), grants);
@@ -305,8 +442,12 @@ class EditorPluginFilesTest {
             }
             Path archive = temporary.resolve("files.mpx");
             var metadata = JSON.toJsonTree(manifest).getAsJsonObject();
-            if (stream) metadata.addProperty("minimumApiRevision", 8);
-            if (source) metadata.addProperty("minimumApiRevision", 10);
+            if (grants.contains("content.rich")) metadata.addProperty("minimumApiRevision", 4);
+            if (grants.contains("content.model")) metadata.addProperty("minimumApiRevision", 5);
+            if (grants.contains("content.fields")) metadata.addProperty("minimumApiRevision", 6);
+            if (grants.contains("content.resources")) metadata.addProperty("minimumApiRevision", 7);
+            if (grants.contains("file.stream")) metadata.addProperty("minimumApiRevision", 8);
+            if (grants.contains("content.source")) metadata.addProperty("minimumApiRevision", 10);
             Files.write(archive, PluginPackager.sign(metadata.toString().getBytes(StandardCharsets.UTF_8), jar, key.getPrivate()));
             var store = new PluginStore(temporary.resolve("store")); store.install(archive, policy);
             transport = new Transport();
@@ -317,7 +458,8 @@ class EditorPluginFilesTest {
             });
             GuiTestSupport.pulses();
             FxTestUtil.runAndWait(() -> editor.setMarkdown("Hello **world**"));
-            plugins = FxTestUtil.callAndWait(() -> new EditorPlugins(editor, registry, grants));
+            plugins = FxTestUtil.callAndWait(() -> selection == null ? new EditorPlugins(editor, registry, grants)
+                    : new EditorPlugins(editor, registry, grants, selection));
             handle = await(FxTestUtil.callAndWait(() -> plugins.enable("example.files")));
             files = FxTestUtil.callAndWait(() -> plugins.files("example.files"));
         }
@@ -337,6 +479,8 @@ class EditorPluginFilesTest {
         private final PipedInputStream runnerInput = new PipedInputStream(2 * JsonFrames.MAX_BYTES);
         private final PipedOutputStream runnerOutput = new PipedOutputStream();
         private volatile boolean badSummary;
+        private volatile String modelText;
+        private volatile PluginBinaryFiles.Request binaryRequest;
         private volatile int sourceLength;
         private long serviceSequence;
         private final AtomicInteger conversions = new AtomicInteger();
@@ -354,6 +498,28 @@ class EditorPluginFilesTest {
                             case "activate" -> new PluginContributions(List.of());
                             case "file.formats" -> new PluginFileFormats.Catalog(List.of(new PluginFileFormats.Format(
                                     "literal", "Literal UTF-8", "txt", Set.of(PluginFileFormats.Direction.IMPORT, PluginFileFormats.Direction.EXPORT))));
+                            case "file.binary" -> {
+                                binaryRequest = JSON.fromJson(request.get("argument"), PluginBinaryFiles.Request.class);
+                                entered.countDown();
+                                if (!release.await(5, TimeUnit.SECONDS)) throw new IOException("Test gate timed out");
+                                if (binaryRequest.direction() == PluginFileFormats.Direction.EXPORT) {
+                                    yield new PluginBinaryFiles.Content(null, Base64.getEncoder().encodeToString(new byte[] {0, 1, -1, 42}));
+                                }
+                                var paragraph = new PluginRenderers.Block(0,
+                                        List.of(new PluginRenderers.Run("Imported", true, false, false, false)));
+                                yield new PluginBinaryFiles.Content(new PluginDocument(
+                                        List.of(new PluginDocument.Block(paragraph, null, null))), "");
+                            }
+                            case "file.model", "file.model.fields", "file.resources" -> {
+                                String method = request.get("method").getAsString();
+                                var source = request.getAsJsonObject("argument");
+                                if (!method.equals("file.model")) source = source.getAsJsonObject("source");
+                                if (method.equals("file.resources")) source = source.getAsJsonObject("source");
+                                modelText = source.getAsJsonObject("model").get("rawText").getAsString();
+                                entered.countDown();
+                                if (!release.await(5, TimeUnit.SECONDS)) throw new IOException("Test gate timed out");
+                                yield new PluginModelExport.Content(Base64.getEncoder().encodeToString(method.getBytes(StandardCharsets.UTF_8)));
+                            }
                             case "file.source" -> {
                                 var export = JSON.fromJson(request.get("argument"), PluginSourceExport.Export.class);
                                 sourceLength = export.length(); var captured = new ByteArrayOutputStream();

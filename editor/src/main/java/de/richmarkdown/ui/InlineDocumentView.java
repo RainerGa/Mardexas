@@ -86,10 +86,8 @@ public class InlineDocumentView extends RichTextArea {
         // Listen for click on changes
         setOnMouseClicked(event -> {
             if (event.getClickCount() == 1) {
+                // RichTextArea exposes the caret in the same UTF-16 offsets as renderedChanges.
                 int position = getCaretPosition();
-                if (getSkin() instanceof RichTextAreaSkin skin && skin.getViewModel() != null) {
-                    position = skin.getViewModel().getTextBuffer().getText(0, position).length();
-                }
                 Change change = findChangeAtPosition(position);
                 if (change == null && position > 0) {
                     change = findChangeAtPosition(position - 1);

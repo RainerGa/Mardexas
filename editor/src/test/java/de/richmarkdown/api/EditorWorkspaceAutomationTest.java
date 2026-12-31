@@ -6,6 +6,8 @@ import de.richmarkdown.FxTestUtil;
 import de.richmarkdown.GuiTestSupport;
 import de.richmarkdown.plugins.TextEdit;
 import de.richmarkdown.plugins.WorkspaceAutomation;
+import de.richmarkdown.plugins.WorkspaceNative;
+import de.richmarkdown.ui.EditorWindow;
 import de.richmarkdown.ui.WorkspaceWindow;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +35,8 @@ class EditorWorkspaceAutomationTest {
         });
         var session = FxTestUtil.callAndWait(() -> {
             var value = new EditorPluginSession(a.getEditor(), Set.of(WorkspaceAutomation.READ, WorkspaceAutomation.EDIT,
-                    "document.edit", "document.read", "document.paragraphs", "host.commands.automation"), _ -> { });
+                    "document.edit", "document.read", "document.paragraphs", "document.structure",
+                    "workspace.tabs", "host.commands.automation"), _ -> { });
             value.setWorkspace(a, Map.of());
             return value;
         });
@@ -47,6 +50,19 @@ class EditorWorkspaceAutomationTest {
             });
             var target = list.documents().stream().filter(WorkspaceAutomation.OpenDocument::active).findFirst().orElseThrow().reference();
             var source = list.documents().stream().filter(doc -> !doc.active()).findFirst().orElseThrow().reference();
+            var slice = query(session, WorkspaceAutomation.Operation.READ_RANGE, source, 1, 3, "");
+            assertEquals("et", slice.slice().text());
+            assertEquals(4, slice.slice().totalLength());
+            assertEquals(1, query(session, WorkspaceAutomation.Operation.STRUCTURE, source, 0, 1, "")
+                    .structure().paragraphs().size());
+            assertEquals(List.of(new WorkspaceAutomation.Match(1, 3)),
+                    query(session, WorkspaceAutomation.Operation.SEARCH, source, 0, 5, "et").matches());
+            assertThrows(ExecutionException.class, () -> query(session, WorkspaceAutomation.Operation.SEARCH, source, 5, 1, "e"));
+            assertNotNull(query(session, WorkspaceAutomation.Operation.INSPECT, source, 0, 4, "OBJECTS").detail());
+            call(session, WorkspaceAutomation.Operation.VERIFY, List.of(source, target), List.of(), "");
+            query(session, WorkspaceAutomation.Operation.REVEAL, source, 3, 0, "");
+            assertEquals(3, FxTestUtil.callAndWait(() -> b.getEditor().getInternalCaretPosition()));
+            query(session, WorkspaceAutomation.Operation.FOCUS, target, 0, 0, "");
             var catalog = session.automateWorkspace(new WorkspaceAutomation.Request(session.documentId(),
                     WorkspaceAutomation.Operation.COMMANDS, target, 0, 0, List.of(), List.of(), ""))
                     .toCompletableFuture().get(5, TimeUnit.SECONDS);
@@ -88,6 +104,13 @@ class EditorWorkspaceAutomationTest {
             GuiTestSupport.pulses();
             var latest = call(session, WorkspaceAutomation.Operation.LIST, List.of(), List.of(), "");
             var heading = latest.documents().stream().filter(WorkspaceAutomation.OpenDocument::active).findFirst().orElseThrow();
+            var headingChange = new WorkspaceAutomation.Change(heading.reference(), List.of(), List.of(),
+                    new WorkspaceAutomation.HeadingChange(2, 1, 0, heading.length()));
+            var headingPreview = call(session, WorkspaceAutomation.Operation.PREVIEW, List.of(), List.of(headingChange), "")
+                    .detail().getAsJsonArray().get(0).getAsJsonObject();
+            assertTrue(headingPreview.get("formatChanged").getAsBoolean());
+            assertFalse(headingPreview.get("attributesChanged").getAsBoolean());
+            assertTrue(FxTestUtil.callAndWait(() -> a.getEditor().getMarkdownSource()).startsWith("## Heading"));
             call(session, WorkspaceAutomation.Operation.APPLY, List.of(), List.of(new WorkspaceAutomation.Change(
                     heading.reference(), List.of(), List.of(), new WorkspaceAutomation.HeadingChange(2, 1, 0, heading.length()))), "");
             assertTrue(FxTestUtil.callAndWait(() -> a.getEditor().getMarkdownSource()).startsWith("# Heading"));
@@ -99,6 +122,203 @@ class EditorWorkspaceAutomationTest {
         } finally {
             FxTestUtil.runAndWait(() -> { session.close(); first.dispose(); second.dispose(); first.hide(); second.hide(); });
         }
+    }
+
+    @Test void literalPreviewRespectsUtf16BoundariesAndRejectsOversizedAndReadOnlyBatches() throws Exception {
+        var host = FxTestUtil.callAndWait(WorkspaceWindow::new);
+        var window = FxTestUtil.callAndWait(() -> {
+            host.show();
+            var document = host.newDocument();
+            document.getEditor().replaceDocument(new Document("😀 end"));
+            return document;
+        });
+        GuiTestSupport.pulses();
+        var session = FxTestUtil.callAndWait(() -> {
+            var value = new EditorPluginSession(window.getEditor(), Set.of(WorkspaceAutomation.READ, WorkspaceAutomation.EDIT,
+                    "document.edit", "document.read"), _ -> { });
+            value.setWorkspace(window, Map.of());
+            return value;
+        });
+        try {
+            var target = call(session, WorkspaceAutomation.Operation.LIST, List.of(), List.of(), "")
+                    .documents().getFirst().reference();
+            var deniedEdit = new WorkspaceNative.Edit(WorkspaceNative.Kind.METADATA,
+                    com.google.gson.JsonParser.parseString("{\"properties\":{\"TITLE\":\"Restricted\"}}")
+                            .getAsJsonObject(), 0, 6);
+            var denied = new WorkspaceAutomation.Change(target, List.of(), List.of(), null, null, deniedEdit);
+            for (var operation : List.of(WorkspaceAutomation.Operation.PREVIEW, WorkspaceAutomation.Operation.APPLY)) {
+                var failure = assertThrows(ExecutionException.class, () -> call(session, operation, List.of(), List.of(denied), ""));
+                assertInstanceOf(SecurityException.class, failure.getCause());
+            }
+            var replacement = "a".repeat(599) + "😀!";
+            var edit = new WorkspaceAutomation.Change(target, List.of(), List.of(), null,
+                    new WorkspaceAutomation.LiteralChange("😀", replacement, 0, 2));
+            var preview = call(session, WorkspaceAutomation.Operation.PREVIEW, List.of(), List.of(edit), "")
+                    .detail().getAsJsonArray().get(0).getAsJsonObject();
+            assertEquals("😀", preview.get("before").getAsString());
+            assertEquals("a".repeat(599) + "… (602 UTF-16)", preview.get("after").getAsString());
+            assertEquals(0, preview.get("start").getAsInt());
+            assertEquals("😀 end", FxTestUtil.callAndWait(() -> window.getEditor().getDocumentSnapshot().getText()));
+            var none = new WorkspaceAutomation.Change(target, List.of(), List.of(), null,
+                    new WorkspaceAutomation.LiteralChange("missing", "new", 0, 6));
+            assertEquals("", call(session, WorkspaceAutomation.Operation.APPLY, List.of(), List.of(none), "").transactionId());
+            var outside = new WorkspaceAutomation.Change(target, List.of(), List.of(), null,
+                    new WorkspaceAutomation.LiteralChange("end", "new", 0, 7));
+            assertThrows(ExecutionException.class, () -> call(session, WorkspaceAutomation.Operation.APPLY,
+                    List.of(), List.of(outside), ""));
+            FxTestUtil.runAndWait(() -> window.setReadOnly(true));
+            assertThrows(ExecutionException.class, () -> call(session, WorkspaceAutomation.Operation.APPLY,
+                    List.of(), List.of(edit), ""));
+            assertEquals("😀 end", FxTestUtil.callAndWait(() -> window.getEditor().getDocumentSnapshot().getText()));
+        } finally {
+            FxTestUtil.runAndWait(() -> { session.close(); host.dispose(); host.hide(); });
+        }
+    }
+
+    @Test void scopedNativeChangesCanBePreviewedInspectedAndUndoneOnlyAtTheExpectedRevision() throws Exception {
+        var window = FxTestUtil.callAndWait(EditorWindow::new);
+        var session = FxTestUtil.callAndWait(() -> {
+            window.show();
+            window.getEditor().replaceDocument(new Document("😀 title"));
+            var value = new EditorPluginSession(window.getEditor(), Set.of(WorkspaceAutomation.READ, WorkspaceAutomation.EDIT,
+                    "document.edit", "document.read", "document.metadata", "document.format", "host.commands.automation"));
+            value.setWorkspace(window, Map.of());
+            return value;
+        });
+        try {
+            GuiTestSupport.pulses();
+            var target = call(session, WorkspaceAutomation.Operation.LIST, List.of(), List.of(), "")
+                    .documents().getFirst().reference();
+            var payload = com.google.gson.JsonParser.parseString("""
+                    {"operations":[
+                      {"kind":"METADATA","scopeStart":0,"scopeEnd":8,"payload":{"properties":{"TITLE":"My title"}}},
+                      {"kind":"FORMAT","scopeStart":3,"scopeEnd":8,"payload":{"spans":[{"start":3,"end":8,"bold":true}]}}
+                    ]}
+                    """).getAsJsonObject();
+            var outside = new WorkspaceAutomation.Change(target, List.of(), List.of(), null, null,
+                    new WorkspaceNative.Edit(WorkspaceNative.Kind.COMPOUND, payload, 3, 8));
+            assertThrows(ExecutionException.class, () -> call(session, WorkspaceAutomation.Operation.APPLY,
+                    List.of(), List.of(outside), ""));
+            var change = new WorkspaceAutomation.Change(target, List.of(), List.of(), null, null,
+                    new WorkspaceNative.Edit(WorkspaceNative.Kind.COMPOUND, payload, 0, 8));
+            var preview = call(session, WorkspaceAutomation.Operation.PREVIEW, List.of(), List.of(change), "")
+                    .detail().getAsJsonArray().get(0).getAsJsonObject();
+            assertTrue(preview.get("formatChanged").getAsBoolean());
+            assertTrue(preview.get("attributesChanged").getAsBoolean());
+            assertTrue(query(session, WorkspaceAutomation.Operation.INSPECT, target, 0, 8, "METADATA")
+                    .detail().getAsJsonObject().isEmpty());
+            var transaction = call(session, WorkspaceAutomation.Operation.APPLY, List.of(), List.of(change), "");
+            var edited = call(session, WorkspaceAutomation.Operation.LIST, List.of(), List.of(), "")
+                    .documents().getFirst().reference();
+            assertTrue(edited.revision() > target.revision());
+            assertThrows(ExecutionException.class, () -> call(session, WorkspaceAutomation.Operation.VERIFY,
+                    List.of(target), List.of(), ""));
+            assertEquals("My title", query(session, WorkspaceAutomation.Operation.INSPECT, edited, 0, 8, "METADATA")
+                    .detail().getAsJsonObject().get("TITLE").getAsString());
+            assertEquals("BOLD", query(session, WorkspaceAutomation.Operation.INSPECT, edited, 3, 8, "FORMATTING")
+                    .detail().getAsJsonObject().getAsJsonArray("runs").get(0).getAsJsonObject().get("weight").getAsString());
+            call(session, WorkspaceAutomation.Operation.UNDO, List.of(), List.of(), transaction.transactionId());
+            assertThrows(ExecutionException.class, () -> call(session, WorkspaceAutomation.Operation.UNDO,
+                    List.of(), List.of(), transaction.transactionId()));
+            var restored = call(session, WorkspaceAutomation.Operation.LIST, List.of(), List.of(), "")
+                    .documents().getFirst().reference();
+            assertTrue(query(session, WorkspaceAutomation.Operation.INSPECT, restored, 0, 8, "METADATA")
+                    .detail().getAsJsonObject().isEmpty());
+            assertEquals("😀 title", FxTestUtil.callAndWait(() -> window.getEditor().getDocumentSnapshot().getText()));
+            var command = new WorkspaceAutomation.Request(session.documentId(), WorkspaceAutomation.Operation.COMMAND,
+                    restored, 3, 8, List.of(restored), List.of(), "", "view.zoom", "125");
+            session.automateWorkspace(command).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            GuiTestSupport.awaitCondition(() -> window.getZoomController().getZoom() == 125, "Deferred command");
+            var selected = call(session, WorkspaceAutomation.Operation.LIST, List.of(), List.of(), "").documents().getFirst();
+            assertEquals(3, selected.selectionStart());
+            assertEquals(8, selected.selectionEnd());
+            var invalid = new WorkspaceAutomation.Request(session.documentId(), WorkspaceAutomation.Operation.COMMAND,
+                    selected.reference(), 1, 8, List.of(), List.of(), "", "view.zoom", "150");
+            assertThrows(ExecutionException.class, () -> session.automateWorkspace(invalid).toCompletableFuture().get(5, TimeUnit.SECONDS));
+            assertEquals(125, FxTestUtil.callAndWait(() -> window.getZoomController().getZoom()));
+        } finally {
+            FxTestUtil.runAndWait(() -> { session.close(); window.disposeFeatures(); window.hide(); });
+        }
+    }
+
+    @Test void queuedCommandsRevalidateTheSourceBeforeDispatchAndRespectReadOnlyState() throws Exception {
+        var host = FxTestUtil.callAndWait(WorkspaceWindow::new);
+        var origin = FxTestUtil.callAndWait(() -> {
+            host.show();
+            return host.newDocument();
+        });
+        var session = FxTestUtil.callAndWait(() -> {
+            var value = new EditorPluginSession(origin.getEditor(), Set.of(WorkspaceAutomation.READ,
+                    "host.commands.automation", "document.read"));
+            value.setWorkspace(origin, Map.of());
+            return value;
+        });
+        try {
+            var other = FxTestUtil.callAndWait(host::newDocument);
+            GuiTestSupport.pulses();
+            var list = call(session, WorkspaceAutomation.Operation.LIST, List.of(), List.of(), "");
+            var target = list.documents().stream().filter(WorkspaceAutomation.OpenDocument::active)
+                    .findFirst().orElseThrow().reference();
+            var source = list.documents().stream().filter(doc -> !doc.active()).findFirst().orElseThrow().reference();
+            var reveal = new WorkspaceAutomation.Request(session.documentId(), WorkspaceAutomation.Operation.COMMAND,
+                    target, 0, 0, List.of(source), List.of(), "", "structure.filter", "title");
+            FxTestUtil.runAndWait(() -> {
+                session.automateWorkspace(reveal).toCompletableFuture().join();
+                other.getEditor().replaceDocument(new Document("Modified before dispatch"));
+            });
+            FxTestUtil.flushFxEvents();
+            FxTestUtil.runAndWait(() -> {
+                assertSame(other, host.activeDocument());
+                assertEquals("", origin.getStructureView().getSearchField().getText());
+                origin.setReadOnly(true);
+            });
+            var catalog = query(session, WorkspaceAutomation.Operation.COMMANDS, target, 0, 0, "");
+            assertFalse(catalog.commands().stream().filter(command -> command.id().equals("library.insertSnippet"))
+                    .findFirst().orElseThrow().enabled());
+            assertThrows(ExecutionException.class, () -> session.automateWorkspace(reveal)
+                    .toCompletableFuture().get(5, TimeUnit.SECONDS));
+            var depth = new WorkspaceAutomation.Request(session.documentId(), WorkspaceAutomation.Operation.COMMAND,
+                    target, 0, 0, List.of(), List.of(), "", "structure.depth", "2");
+            session.automateWorkspace(depth).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            FxTestUtil.flushFxEvents();
+            FxTestUtil.runAndWait(() -> {
+                assertSame(origin, host.activeDocument());
+                assertEquals(2, origin.getStructureView().getMaximumLevel().getValue());
+                assertFalse(WorkspaceCommands.available(origin, "example", "navigation.back"));
+                assertFalse(WorkspaceCommands.available(origin, "example", "navigation.forward"));
+            });
+        } finally {
+            FxTestUtil.runAndWait(() -> { session.close(); host.dispose(); host.hide(); });
+        }
+    }
+
+    @Test void parameterValidationRestrictsViewCommandsAndLibraryArguments() {
+        for (String id : List.of("view.zoomIn", "navigation.back", "structure.filter", "menu.language.de-DE",
+                "menu.lineWrap.WORD", "menu.recentFiles.12", "plugin.other/ui/command")) {
+            assertTrue(WorkspaceCommands.allowed(id, "example"), id);
+        }
+        for (String id : List.of("plugin.example/ui/command", "menu.recentFiles.0", "menu.recentFiles.100",
+                "plugins.manage", "menu.language.de/DE")) {
+            assertFalse(WorkspaceCommands.allowed(id, "example"), id);
+        }
+        for (String value : List.of("25", "400")) WorkspaceCommands.validateArgument("view.zoom", value);
+        for (String value : List.of("1", "6")) WorkspaceCommands.validateArgument("structure.depth", value);
+        for (String value : List.of("DATE", "ISO_DATE", "TIME", "TIME_SECONDS")) {
+            WorkspaceCommands.validateArgument("insert.dateTime", value);
+        }
+        for (var invalid : Map.of("view.zoom", "401", "structure.depth", "0", "insert.dateTime", "HOUR",
+                "insert.specialCharacter", "U+110000", "insert.insertShortcut", "two words",
+                "library.insertSnippet", "bad\nname", "library.newFromTemplate", "",
+                "view.zoomIn", "125").entrySet()) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> WorkspaceCommands.validateArgument(invalid.getKey(), invalid.getValue()), invalid.getKey());
+        }
+    }
+
+    private static WorkspaceAutomation.Result query(EditorPluginSession session, WorkspaceAutomation.Operation operation,
+            WorkspaceAutomation.Reference target, int start, int end, String query) throws Exception {
+        return session.automateWorkspace(new WorkspaceAutomation.Request(session.documentId(), operation, target,
+                start, end, List.of(), List.of(), "", query)).toCompletableFuture().get(5, TimeUnit.SECONDS);
     }
 
     @Test void parameterizedInsertionsUseTheLocalWritingLibrary() throws Exception {

@@ -22,4 +22,22 @@ class DelimitedTablesTest {
         assertEquals("keep", java.nio.file.Files.readString(invalidTarget.resolve("keep.txt")));
         try (var files = java.nio.file.Files.list(directory)) { assertEquals(2L, files.count(), "No temporary export file may be left after failure"); }
     }
+
+    @Test void handlesBareCarriageReturnsAndPreservesQuotedDelimitersAndUnicode() {
+        var data = DelimitedTables.parse("\ufeffName;Wert\r\"A;B\";\"😀\rZ\"\rEnde;\r", ';');
+        assertEquals(TableData.plain(List.of(List.of("Name", "Wert"), List.of("A;B", "😀\rZ"),
+                List.of("Ende", ""))), data);
+        assertEquals(data, DelimitedTables.parse(DelimitedTables.write(data, ';'), ';'));
+        assertThrows(IllegalArgumentException.class, () -> DelimitedTables.write(data, '|'));
+        assertThrows(IllegalArgumentException.class, () -> DelimitedTables.parse("\ufeff", ','));
+    }
+
+    @Test void checksTheRectangularSizeBeforePaddingRaggedRows() {
+        String header = ",".repeat(999);
+        String atLimit = header + "\nx".repeat(99);
+        var data = DelimitedTables.parse(atLimit, ',');
+        assertEquals(TableData.MAX_CELLS, data.rows().size() * data.width());
+        assertEquals("", data.rows().getLast().getLast().text());
+        assertThrows(IllegalArgumentException.class, () -> DelimitedTables.parse(atLimit + "\ny", ','));
+    }
 }

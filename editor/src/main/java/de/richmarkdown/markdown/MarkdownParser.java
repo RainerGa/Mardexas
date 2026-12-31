@@ -119,7 +119,9 @@ public class MarkdownParser {
         if (markdown == null || markdown.isEmpty()) {
             return MarkdownModel.of(List.of());
         }
-        List<String> lines = java.util.Arrays.asList(markdown.split("\n", -1));
+        // A trailing CR prevents list and heading patterns from matching a CRLF line.
+        String normalized = markdown.replace("\r\n", "\n").replace('\r', '\n');
+        List<String> lines = java.util.Arrays.asList(normalized.split("\n", -1));
         List<Block> blocks = parseBlocks(lines);
         return MarkdownModel.of(blocks);
     }
@@ -534,7 +536,7 @@ public class MarkdownParser {
         List<String[]> rows = new ArrayList<>();
         rows.add(splitTableRow(lines.get(start)));
         int i = start + 2; // Kopfzeile + Trennzeile überspringen
-        while (i < lines.size() && hasTablePipe(lines.get(i))) {
+        while (i < lines.size() && hasTablePipe(lines.get(i)) && !isBlockStart(lines.get(i))) {
             rows.add(splitTableRow(lines.get(i)));
             i++;
         }

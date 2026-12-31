@@ -31,6 +31,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.text.Text;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -102,6 +103,24 @@ class TableReplaceTest {
         FxTestUtil.flushFxEvents();
         engine = FxTestUtil.callAndWait(() ->
                 new FindReplaceEngine(rta, ((RichTextAreaSkin) rta.getSkin()).getViewModel()));
+    }
+
+    @AfterEach
+    void close() {
+        if (stage != null) FxTestUtil.runAndWait(stage::close);
+    }
+
+    @Test
+    void replacementAfterEmojiKeepsEmptyCellsStylesAndAdjacentParagraphs() {
+        String source = "**Vorher**\n\n| A | B |\n| ---: | :---: |\n| 😀 Wort |  |\n| Wort | Ende |\n\n*Nachher*";
+        setText(source);
+        assertEquals(2, FxTestUtil.callAndWait(() -> engine.findAll("Wort", opts()).size()));
+        assertEquals(2, FxTestUtil.callAndWait(() -> engine.replaceAll("Wort", "Änderung", opts())));
+        FxTestUtil.flushFxEvents();
+        assertEquals(source.replace("Wort", "Änderung"), FxTestUtil.callAndWait(editor::getMarkdownSource));
+        assertEquals(List.of("A", "B", "😀 Änderung", "", "Änderung", "Ende"), cells());
+        assertEquals(3, tableDecoration().getRows());
+        assertEquals(2, tableDecoration().getColumns());
     }
 
     private FindReplaceEngine.FindOptions opts() {

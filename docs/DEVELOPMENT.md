@@ -209,6 +209,55 @@ zusammenhängenden Änderungspaket einen passenden Testblock ausführen und nur
 bei neuen Änderungen, Fehlern oder offenen Fragen wiederholen bzw. erweitern.
 Bei einer Arbeitspause eigene Hintergrundprüfungen beenden.
 
+## JUnit-Abdeckung je Produktmodul
+
+Ein frischer Lauf mit `mvn -Pfork-tests -Dtest.forkCount=1 clean verify` erfasst
+die JUnit-Tests einschließlich der JavaFX-Tests mit JaCoCo 0.8.14. Die Berichte
+stehen in jedem Produktmodul unter `target/site/jacoco/index.html` und
+`target/site/jacoco/jacoco.xml`. Ein gezielter Testlauf mit `-Dtest=...` liefert
+nur eine Teilmessung. Für vergleichbare Werte vorher immer `clean` ausführen.
+
+Für den vollständigen Plattformlauf zusätzlich `-Dmardexas.sandbox.tests=true`
+setzen. Dazu sind die Voraussetzungen aus der
+[Sandbox-Dokumentation](PLUGIN_PLATFORM_SANDBOXES.md) erforderlich. Die Tests
+der Integrationsbeispiele besitzen eigene Surefire-Berichte. Ihre Ergebnisse
+werden separat ausgewertet.
+
+`python3 scripts/check-coverage.py` prüft die Zeilenabdeckung für Editor, SDK,
+Emoji-Bibliothek und Textbibliothek getrennt. Für das Editorpaket
+`de.richmarkdown.features.tables` gilt das Ziel auch für Zweige. Die Prüfung
+verlangt jeweils mehr als 90 Prozent anhand der ungerundeten Zähler.
+Die Zweigabdeckung der übrigen Module wird gesondert ausgegeben.
+
+### Regressionstests zuordnen
+
+Vor einer Ergänzung die Testmethode, ihre Parameter und die geprüften Ergebnisse
+mit der neuen Anforderung vergleichen. Die Surefire-XML-Dateien zeigen, welche
+Varianten tatsächlich ausgeführt oder übersprungen wurden. Eine fehlende
+Eingabevariante gehört in die vorhandene Fallliste. Für ein zusätzliches
+Ergebnis desselben Ablaufs die bestehende Prüfung erweitern.
+
+- Die Textbibliothek prüft Tastatur, Zellgrenzen, Formatierung und
+  Rückgängig/Wiederholen in `TableKeyboardTest` und `TableStructureTest`.
+  Bei identischem Quell- und Teststand genügt der Bibliothekslauf im
+  Editor-Reaktor. Lokale Änderungen im separaten Checkout vorher vergleichen.
+- `TableKeyboardMarkdownTest` prüft zusätzlich die gespeicherte Markdown-Datei
+  und die Zellstruktur nach dem Öffnen. `TableNeighborTest` deckt die
+  Kombinationen mit angrenzenden Blöcken ab.
+- `EditorPluginMultiEditorTest` prüft Berechtigungen und Lebensdauer pro Editor.
+  `EditorPluginChangesTest` prüft ausstehende Rückrufe beim Schließen.
+  `PluginSharedSessionTest` prüft die Zustellung und den Abbruch im Broker.
+  Fachliche Plugin-Fälle gehören in die Tests des jeweiligen Plugins.
+
+Für die Plugin-Laufzeit sichert die CI die Ausführungsdaten und Klassendateien
+beider Plattformen. Sie prüft anhand der Surefire-Berichte, ob die erwarteten
+Sandbox-Tests erfolgreich ausgeführt wurden. Der gemeinsame Bericht entsteht
+nur bei identischen
+Dateinamen und SHA-256-Prüfsummen sämtlicher Klassendateien. JaCoCo vereinigt
+die tatsächlich ausgeführten Anweisungen. Der Bericht im Artefakt
+`runtime-coverage` wird anschließend auf mehr als 90 Prozent Zeilenabdeckung
+geprüft.
+
 ## Fehlgeschlagene Tests in GitHub Actions untersuchen
 
 Die CI sichert nach dem Maven-Testschritt auch bei einem Fehler die

@@ -41,6 +41,86 @@ class EditorPluginWorkspaceTest {
             assertThrows(ExecutionException.class, () -> session.workspace(request(session, PluginWorkspace.Operation.LIST, "", "", "")).toCompletableFuture().get(5, TimeUnit.SECONDS));
         } finally { FxTestUtil.runAndWait(() -> { session.close(); workspace.dispose(); workspace.hide(); }); }
     }
+    @Test void documentPagingRespectsSurrogatePairsAndRejectsClosedTargetsAndReadOnlyCommands() throws Exception {
+        var host = FxTestUtil.callAndWait(WorkspaceWindow::new);
+        var origin = FxTestUtil.callAndWait(() -> {
+            host.show();
+            return host.newDocument();
+        });
+        var session = FxTestUtil.callAndWait(() -> {
+            var value = new EditorPluginSession(origin.getEditor(), Set.of("workspace.documents",
+                    "workspace.tabs", "host.commands.editing"));
+            value.setWorkspace(origin, Map.of());
+            return value;
+        });
+        try {
+            String text = "a".repeat(65535) + "😀end";
+            var created = session.workspace(request(session, PluginWorkspace.Operation.NEW_TAB, "", "", text))
+                    .toCompletableFuture().get(5, TimeUnit.SECONDS);
+            GuiTestSupport.pulses();
+            var first = session.workspace(request(session, PluginWorkspace.Operation.READ_DOCUMENT,
+                    created.target(), "", "")).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertFalse(first.eof());
+            assertEquals(65535, first.nextOffset());
+            var next = new PluginWorkspace.Request(session.documentId(), PluginWorkspace.Operation.READ_DOCUMENT,
+                    created.target(), "", "", first.nextOffset());
+            var last = session.workspace(next).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertTrue(last.eof());
+            assertEquals(text, first.content() + last.content());
+            assertEquals(text.length(), last.nextOffset());
+            for (int offset : List.of(65536, text.length() + 1)) {
+                var invalid = new PluginWorkspace.Request(session.documentId(), PluginWorkspace.Operation.READ_DOCUMENT,
+                        created.target(), "", "", offset);
+                var failure = assertThrows(ExecutionException.class,
+                        () -> session.workspace(invalid).toCompletableFuture().get(5, TimeUnit.SECONDS));
+                assertInstanceOf(IllegalArgumentException.class, failure.getCause());
+            }
+            FxTestUtil.runAndWait(() -> {
+                host.activeDocument().setConfirmationHandler((title, message) -> true);
+                assertTrue(host.closeActive());
+                assertSame(origin, host.activeDocument());
+                origin.setReadOnly(true);
+            });
+            var closed = assertThrows(ExecutionException.class,
+                    () -> session.workspace(next).toCompletableFuture().get(5, TimeUnit.SECONDS));
+            assertInstanceOf(SecurityException.class, closed.getCause());
+            var command = new HostCommand(session.documentId(), "edit.uppercase", Map.of());
+            var denied = assertThrows(ExecutionException.class,
+                    () -> session.executeHostCommand(command).toCompletableFuture().get(5, TimeUnit.SECONDS));
+            assertInstanceOf(SecurityException.class, denied.getCause());
+            assertEquals("", FxTestUtil.callAndWait(() -> origin.getEditor().getDocumentSnapshot().getText()));
+        } finally {
+            FxTestUtil.runAndWait(() -> { session.close(); host.dispose(); host.hide(); });
+        }
+    }
+
+    @Test void standaloneHostProvidesItsOwnDocumentButCannotCreateWorkspaceTabs() throws Exception {
+        var window = FxTestUtil.callAndWait(EditorWindow::new);
+        var session = FxTestUtil.callAndWait(() -> {
+            window.show();
+            return new EditorPluginSession(window.getEditor(), Set.of("workspace.documents", "workspace.tabs"));
+        });
+        try {
+            var list = request(session, PluginWorkspace.Operation.LIST, "", "", "");
+            var unavailable = assertThrows(ExecutionException.class,
+                    () -> session.workspace(list).toCompletableFuture().get(5, TimeUnit.SECONDS));
+            assertInstanceOf(UnsupportedOperationException.class, unavailable.getCause());
+            FxTestUtil.runAndWait(() -> session.setWorkspace(window, Map.of()));
+            var documents = session.workspace(list).toCompletableFuture().get(5, TimeUnit.SECONDS).documents();
+            assertEquals(1, documents.size());
+            assertEquals(FxTestUtil.callAndWait(window::getTitle), documents.getFirst().title());
+            var focus = request(session, PluginWorkspace.Operation.FOCUS, documents.getFirst().id(), "", "");
+            assertEquals(documents.getFirst().id(), session.workspace(focus).toCompletableFuture()
+                    .get(5, TimeUnit.SECONDS).target());
+            var create = request(session, PluginWorkspace.Operation.NEW_TAB, "", "", "draft");
+            var denied = assertThrows(ExecutionException.class,
+                    () -> session.workspace(create).toCompletableFuture().get(5, TimeUnit.SECONDS));
+            assertInstanceOf(UnsupportedOperationException.class, denied.getCause());
+        } finally {
+            FxTestUtil.runAndWait(() -> { session.close(); window.disposeFeatures(); window.hide(); });
+        }
+    }
+
     @Test void fileGrantsRootRevocationAndLiteralSnapshotOpening() throws Exception {
         Path root = Files.createDirectory(temporary.resolve("shared"));
         Files.writeString(root.resolve("note.md"), "![literal](https://example.invalid/image)\nText 😀");
@@ -72,6 +152,33 @@ class EditorPluginWorkspaceTest {
             GuiTestSupport.pulses();
             var document = session.workspace(request(session, PluginWorkspace.Operation.READ_DOCUMENT, opened.target(), "", "")).toCompletableFuture().get(5, TimeUnit.SECONDS);
             assertEquals(Files.readString(root.resolve("note.md")), document.content());
+            Files.writeString(root.resolve("project.markdown"), "**First**\r\n\r\nSecond 😀");
+            Files.writeString(root.resolve("ignore.txt"), "plain");
+            var listed = session.workspace(request(session, PluginWorkspace.Operation.LIST_MARKDOWN, "project", "", ""))
+                    .toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertTrue(listed.eof());
+            assertEquals(Set.of("note.md", "project.markdown"), Set.of(listed.content().split("\n")));
+            var request = new PluginWorkspace.Request(session.documentId(), PluginWorkspace.Operation.OPEN_PROJECT_MARKDOWN,
+                    "project", "project.markdown", "", 3);
+            session.workspace(request).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            GuiTestSupport.pulses();
+            FxTestUtil.runAndWait(() -> {
+                var target = workspace.activeDocument();
+                assertEquals(root.resolve("project.markdown").toFile(), target.getCurrentFile());
+                assertTrue(target.getEditor().getDocumentSnapshot().getText().startsWith("First"));
+                assertTrue(target.getEditor().getDocumentSnapshot().getText().endsWith("Second 😀"));
+                assertFalse(target.getEditor().isModified());
+            });
+            int count = FxTestUtil.callAndWait(workspace::documentCount);
+            session.workspace(request).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals(count, FxTestUtil.callAndWait(workspace::documentCount));
+            Files.writeString(root.resolve("large.md"), "x".repeat(262145));
+            var large = new PluginWorkspace.Request(session.documentId(), PluginWorkspace.Operation.OPEN_PROJECT_MARKDOWN,
+                    "project", "large.md", "", 1);
+            var failure = assertThrows(ExecutionException.class,
+                    () -> session.workspace(large).toCompletableFuture().get(5, TimeUnit.SECONDS));
+            assertInstanceOf(IllegalArgumentException.class, failure.getCause());
+            assertEquals(count, FxTestUtil.callAndWait(workspace::documentCount));
             FxTestUtil.runAndWait(() -> session.setWorkspace(window, Map.of()));
             assertThrows(ExecutionException.class, () -> session.workspace(request(session, PluginWorkspace.Operation.READ_FILE, "project", "note.md", "")).toCompletableFuture().get(5, TimeUnit.SECONDS));
         } finally { FxTestUtil.runAndWait(() -> { session.close(); workspace.dispose(); workspace.hide(); }); }
@@ -170,5 +277,32 @@ class EditorPluginWorkspaceTest {
         try (var stream = Files.newDirectoryStream(path.toAbsolutePath().getRoot())) {
             return stream instanceof java.nio.file.SecureDirectoryStream<?>;
         }
+    }
+
+    @Test void workspaceFileLimitsAndIncompleteListingsAreReported() throws Exception {
+        if (!secureDirectoryStreamsAvailable(temporary)) {
+            assertThrows(java.io.IOException.class, () -> PluginWorkspaceFiles.markdownFiles(temporary, () -> { }));
+            return;
+        }
+        var root = Files.createDirectory(temporary.resolve("files"));
+        assertThrows(NoSuchFileException.class, () -> PluginWorkspaceFiles.read(root, "missing.md", 0, 64));
+        assertThrows(java.io.IOException.class, () -> PluginWorkspaceFiles.write(root, "large.md",
+                new byte[65537], this, () -> { }));
+        assertFalse(Files.exists(root.resolve("large.md")));
+        Files.writeString(root.resolve("small.md"), "data");
+        assertThrows(java.io.IOException.class, () -> PluginWorkspaceFiles.read(root, "small.md", 5, 64));
+        assertArrayEquals(new byte[0], PluginWorkspaceFiles.read(root, "small.md", 4, 64));
+        assertThrows(java.io.IOException.class, () -> PluginWorkspaceFiles.read(root, "a/".repeat(128) + "b.md", 0, 64));
+        var deep = Files.createDirectories(root.resolve("nested/".repeat(16)));
+        Files.writeString(deep.resolve("hidden.md"), "data");
+        var listing = PluginWorkspaceFiles.markdownFiles(root, () -> { });
+        assertFalse(listing.complete());
+        assertEquals(List.of("small.md"), listing.paths());
+        for (int i = 0; i < 260; i++) Files.createFile(root.resolve(i + ".md"));
+        var checks = new java.util.concurrent.atomic.AtomicInteger();
+        listing = PluginWorkspaceFiles.markdownFiles(root, checks::incrementAndGet);
+        assertEquals(256, listing.paths().size());
+        assertFalse(listing.complete());
+        assertTrue(checks.get() >= 4);
     }
 }

@@ -67,6 +67,39 @@ class EditorPluginLiveModelTest {
         var fresh = query(); FxTestUtil.runAndWait(() -> editor.getControl().setEditable(false));
         assertThrows(ExecutionException.class, () -> done(session.editMetadata(new DocumentModelV2.MetadataEdit(fresh, Map.of()))));
     }
+    @Test void layoutAndAnnotationEditsPreserveMetadataAndRejectStaleOrOutOfRangeAnchors() throws Exception {
+        var metadata = Map.of("TITLE", "Review draft");
+        done(session.editMetadata(new DocumentModelV2.MetadataEdit(query(), metadata)));
+        var original = query();
+        var layout = new DocumentModelV2.Layout(new PluginModelExport.Page("LETTER", "LANDSCAPE",
+                10, 20, 30, 40), List.of(new PluginModelExport.HeaderFooter("HEADER", "FIRST_PAGE", "Header", 20, 10)));
+        done(session.editLayout(new DocumentModelV2.LayoutEdit(original, layout)));
+        var afterLayout = query();
+        assertEquals(layout, done(session.readLayout(afterLayout)));
+        assertThrows(ExecutionException.class, () -> done(session.readLayout(original)));
+        var annotation = new DocumentModelV2.Annotation("review", 0, 5, "COMMENT", "Check", Map.of("state", "open"));
+        done(session.editAnnotations(new DocumentModelV2.AnnotationsEdit(afterLayout, List.of(annotation))));
+        var current = query();
+        assertEquals(List.of(annotation), done(session.readAnnotations(current)));
+        assertEquals(layout, done(session.readLayout(current)));
+        assertEquals(metadata, done(session.readMetadata(current)));
+        var outside = new DocumentModelV2.Annotation("outside", 6, 12, "COMMENT", "Check", Map.of());
+        assertThrows(ExecutionException.class, () -> done(session.editAnnotations(
+                new DocumentModelV2.AnnotationsEdit(current, List.of(outside)))));
+        assertThrows(ExecutionException.class, () -> done(session.editAnnotations(
+                new DocumentModelV2.AnnotationsEdit(afterLayout, List.of()))));
+        assertEquals(current, query());
+        assertEquals(List.of(annotation), done(session.readAnnotations(current)));
+        assertEquals("Hello world", done(session.readDocument(session.documentId())).text());
+        FxTestUtil.runAndWait(() -> {
+            var model = ((RichTextAreaSkin) editor.getControl().getSkin()).getViewModel();
+            assertTrue(model.undoImmediately());
+            assertTrue(editor.getDocumentSnapshot().getAttributes().annotations().isEmpty());
+        });
+        assertEquals(layout, done(session.readLayout(query())));
+        assertEquals(metadata, done(session.readMetadata(query())));
+    }
+
     @Test void completeModelKeepsRichStylesFieldsLayoutAnnotationsAndPersistence() throws Exception {
         var q = query(); var original = done(session.readDocumentModel(q)).model();
         var layout = new DocumentModelV2.Layout(new PluginModelExport.Page("LETTER", "LANDSCAPE", 10, 20, 30, 40), List.of(new PluginModelExport.HeaderFooter("HEADER", "FIRST_PAGE", "Header", 20, 10)));
@@ -191,6 +224,33 @@ class EditorPluginLiveModelTest {
             assertEquals("RefHello world", editor.getDocumentSnapshot().getText());
         });
     }
+    @Test void fieldRefreshIsAtomicForInvalidValuesAndConcurrentChanges() throws Exception {
+        var original = query();
+        assertEquals(original.revision(), done(session.refreshFields(field -> fail("No fields to refresh"))));
+        var owned = new DocumentModelV2.Field(0, "PLUGIN_FIELD", "reference", "", "", "Ref",
+                "example.plugin", "ref", "{}");
+        done(session.editField(new DocumentModelV2.FieldEdit(original, DocumentModelV2.FieldOperation.INSERT, 0, 0, owned)));
+        var current = query();
+        for (String invalid : List.of("bad\0value", "x".repeat(16385))) {
+            var failure = assertThrows(ExecutionException.class,
+                    () -> done(session.refreshFields(field -> CompletableFuture.completedFuture(invalid))));
+            assertInstanceOf(IllegalArgumentException.class, failure.getCause());
+            assertEquals(current, query());
+        }
+        var reply = new CompletableFuture<String>();
+        var requested = new CompletableFuture<DocumentModelV2.Field>();
+        var pending = session.refreshFields(field -> {
+            requested.complete(field);
+            return reply;
+        });
+        assertEquals("Ref", done(requested).value());
+        FxTestUtil.runAndWait(() -> editor.replaceDocument(new Document("Newer document")));
+        reply.complete("Late reply");
+        assertThrows(ExecutionException.class, () -> done(pending));
+        assertEquals("Newer document", done(session.readDocument(session.documentId())).text());
+        assertTrue(done(session.readFields(query())).isEmpty());
+    }
+
     @Test void cursorAndRangeImportsUseActualCaretAndKeepSingleUndo() throws Exception {
         var original = done(session.readDocumentModel(query())).model();
         var run = original.runs().getFirst();
@@ -244,6 +304,40 @@ class EditorPluginLiveModelTest {
             assertEquals("Hello world", done(session.readDocument(session.documentId())).text());
         }
     }
+    @Test void imageUploadChecksRevisionAndWritePermissionForEachChunkBeforeCommitting() throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "png", bytes);
+        byte[] image = bytes.toByteArray();
+        String hash = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(image));
+        var current = query();
+        String start = Base64.getEncoder().encodeToString(Arrays.copyOfRange(image, 0, 8));
+        String end = Base64.getEncoder().encodeToString(Arrays.copyOfRange(image, 8, image.length));
+        var first = new DocumentImageStreamEdit(current.documentId(), current.revision(), "image",
+                0, 5, "image/png", image.length, hash, 0, start, false);
+        var last = new DocumentImageStreamEdit(current.documentId(), current.revision(), "image",
+                0, 5, "image/png", image.length, hash, 8, end, true);
+        assertEquals(current.revision(), done(session.uploadImage(first)));
+        assertEquals("Hello world", done(session.readDocument(session.documentId())).text());
+        FxTestUtil.runAndWait(() -> editor.getControl().setEditable(false));
+        assertThrows(ExecutionException.class, () -> done(session.uploadImage(last)));
+        assertEquals("Hello world", done(session.readDocument(session.documentId())).text());
+        FxTestUtil.runAndWait(() -> editor.getControl().setEditable(true));
+        assertThrows(ExecutionException.class, () -> done(session.uploadImage(last)));
+        assertEquals(current.revision(), done(session.uploadImage(first)));
+        assertTrue(done(session.uploadImage(last)) > current.revision());
+        var model = done(session.readDocumentModel(query())).model();
+        assertEquals("data:image/png;base64," + Base64.getEncoder().encodeToString(image),
+                model.runs().getFirst().image().url());
+        assertTrue(model.rawText().endsWith(" world"));
+        assertThrows(ExecutionException.class, () -> done(session.uploadImage(first)));
+        FxTestUtil.runAndWait(() -> {
+            var vm = ((RichTextAreaSkin) editor.getControl().getSkin()).getViewModel();
+            assertTrue(vm.undoImmediately());
+            assertEquals("Hello world", editor.getDocumentSnapshot().getText());
+        });
+    }
+
     @Test void imageStreamRejectsWrongSequenceAndChecksumWithoutChangingDocument() {
         var uploads = new PluginImageUploads(); String sha = "0".repeat(64);
         var first = new DocumentImageStreamEdit("doc", 1, "upload", 0, 0, "image/png", 2, sha, 0, "AQ==", false);

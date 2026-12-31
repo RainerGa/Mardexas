@@ -342,6 +342,18 @@ class PluginFileProviderTest {
         }
     }
 
+    @Test void wireChecksCatalogAndDirectionCountsBeforeDecodingEntries() {
+        var catalog = new com.google.gson.JsonObject();
+        catalog.add("formats", PluginWire.JSON.toJsonTree(java.util.Collections.nCopies(17, null)));
+        assertThrows(IOException.class, () -> PluginWire.fileFormats(catalog));
+        var valid = PluginWire.JSON.toJsonTree(catalog()).getAsJsonObject();
+        var format = valid.getAsJsonArray("formats").get(0).getAsJsonObject();
+        format.add("directions", new com.google.gson.JsonArray());
+        assertThrows(IOException.class, () -> PluginWire.fileFormats(valid));
+        format.add("directions", PluginWire.JSON.toJsonTree(List.of("IMPORT", "EXPORT", "IMPORT")));
+        assertThrows(IOException.class, () -> PluginWire.fileFormats(valid));
+    }
+
     @Test void wireRejectsCoercedTypesDuplicatesAndUnknownFields() {
         for (String json : List.of("{\"formats\":[{\"id\":\"literal\",\"title\":4,\"extension\":\"txt\",\"directions\":[\"IMPORT\"]}]}",
                 "{\"formats\":[{\"id\":\"literal\",\"title\":\"Text\",\"extension\":\"txt\",\"directions\":[\"IMPORT\",\"IMPORT\"]}]}",

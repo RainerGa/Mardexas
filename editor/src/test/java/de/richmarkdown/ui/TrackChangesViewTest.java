@@ -25,8 +25,13 @@ import de.richmarkdown.markdown.ChangeViewMode;
 import de.richmarkdown.markdown.MarkdownStyles;
 import de.richmarkdown.markdown.TrackChangesEngine;
 import de.richmarkdown.markdown.ViewMode;
+import com.gluonhq.richtextarea.model.DecorationModel;
+import com.gluonhq.richtextarea.model.Document;
+import com.gluonhq.richtextarea.model.ImageDecoration;
 import com.gluonhq.richtextarea.model.TextDecoration;
 import javafx.scene.Scene;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -420,6 +425,98 @@ class TrackChangesViewTest {
     }
 
     @Test
+    void reviewShortcutsNavigateDecideResetAndReplayChanges() {
+        FxTestUtil.runAndWait(() -> {
+            var view = new TrackChangesView();
+            view.loadLeft("A B C");
+            view.loadRight("A X B Y C");
+            var review = view.getReviewPane();
+            var changes = view.getChanges();
+            assertEquals(2, changes.size());
+            view.viewModeProperty().set(ViewMode.SIMPLE_MARKUP);
+            assertEquals(ViewMode.SIMPLE_MARKUP, view.getInlineView().getViewMode());
+            new Scene(view);
+            view.applyCss();
+            view.layout();
+            var margin = (javafx.scene.control.ListView<?>) view.lookup(".rme-change-margin");
+            margin.getSelectionModel().selectLast();
+            assertEquals(changes.getLast(), review.getSelectedChange());
+            reviewKey(view, KeyCode.F7, true);
+            assertEquals(changes.getFirst(), review.getSelectedChange());
+            reviewKey(view, KeyCode.F7, false);
+            assertEquals(changes.getLast(), review.getSelectedChange());
+            view.getInlineView().getOnChangeSelected().handle(
+                    new InlineDocumentView.ChangeSelectionEvent(changes.getFirst()));
+            assertEquals(changes.getFirst(), review.getSelectedChange());
+            reviewKey(view, KeyCode.ENTER, false);
+            assertEquals(ChangeStatus.ACCEPTED, view.getChanges().getFirst().status());
+            assertEquals(changes.getLast(), review.getSelectedChange());
+            reviewKey(view, KeyCode.BACK_SPACE, false);
+            assertEquals(ChangeStatus.REJECTED, view.getChanges().getLast().status());
+            assertTrue(margin.getItems().isEmpty());
+            reviewKey(view, KeyCode.BACK_SPACE, true);
+            assertEquals(ChangeStatus.PENDING, view.getChanges().getLast().status());
+            reviewKey(view, KeyCode.Z, false);
+            assertEquals(ChangeStatus.REJECTED, view.getChanges().getLast().status());
+            reviewKey(view, KeyCode.Z, true);
+            assertEquals(ChangeStatus.PENDING, view.getChanges().getLast().status());
+            reviewKey(view, KeyCode.Z, false);
+            reviewKey(view, KeyCode.Y, false);
+            assertEquals(ChangeStatus.PENDING, view.getChanges().getLast().status());
+            assertEquals(1, margin.getItems().size());
+        });
+    }
+
+    private static void reviewKey(TrackChangesView view, KeyCode code, boolean shift) {
+        boolean shortcut = code != KeyCode.F7;
+        boolean mac = System.getProperty("os.name").startsWith("Mac");
+        var event = new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, shift, shortcut && !mac, false, shortcut && mac);
+        view.handleReviewKey(event);
+        assertTrue(event.isConsumed());
+    }
+
+    @Test
+    void reviewToolbarAppliesIndividualAndBulkDecisionsToTheResult() {
+        FxTestUtil.runAndWait(() -> {
+            var view = new TrackChangesView();
+            view.loadLeft("A B C");
+            view.loadRight("A X B Y C");
+            var toolbar = (javafx.scene.layout.FlowPane) view.getReviewPane().lookup(".rme-review-toolbar");
+            var buttons = toolbar.getChildren().stream().map(javafx.scene.control.Button.class::cast).toList();
+            buttons.get(2).fire();
+            buttons.get(3).fire();
+            assertEquals("A X B C", view.getResultDocument().getText());
+            view.undo();
+            view.undo();
+            buttons.get(6).fire();
+            assertEquals("A B C", view.getResultDocument().getText());
+            view.undo();
+            buttons.get(5).fire();
+            assertEquals("A X B Y C", view.getResultDocument().getText());
+        });
+    }
+
+    @Test
+    void formattingComparisonHandlesSparseRunsAndImageDimensions() throws Exception {
+        var diff = TrackChangesView.class.getDeclaredMethod("diffDocuments", Document.class, Document.class);
+        diff.setAccessible(true);
+        var run = DecorationModel.createDefaultDecorationModel(1);
+        var sparse = new Document("abcd", List.of(run,
+                new DecorationModel(2, 1, run.getDecoration(), run.getParagraphDecoration())), 0);
+        var changes = (List<?>) diff.invoke(null, sparse, new Document("abcd"));
+        assertEquals(2, changes.size());
+        assertEquals("b", ((Change) changes.getFirst()).text());
+        assertEquals("d", ((Change) changes.getLast()).text());
+        var image = new Document("\ufeff", List.of(new DecorationModel(0, 1,
+                new ImageDecoration("image.png", 10, 20), run.getParagraphDecoration())), 0);
+        assertTrue(((List<?>) diff.invoke(null, image, image)).isEmpty());
+        var resized = new Document("\ufeff", List.of(new DecorationModel(0, 1,
+                new ImageDecoration("image.png", 10, 21), run.getParagraphDecoration())), 0);
+        assertEquals(1, ((List<?>) diff.invoke(null, image, resized)).size());
+        assertEquals(1, ((List<?>) diff.invoke(null, image, new Document("\ufeff"))).size());
+    }
+
+    @Test
     void trackChangesViewAcceptChange() {
         TrackChangesView view = new TrackChangesView();
         view.loadLeft("Hello world");
@@ -482,5 +579,98 @@ class TrackChangesViewTest {
 
         // Should detect changes
         assertFalse(changes.isEmpty());
+    }
+
+    @Test
+    void clickAtEndOfInsertionSelectsChangeUsingExportedEmojiOffsets() {
+        var selected = new java.util.ArrayList<Change>();
+        var review = FxTestUtil.callAndWait(TrackChangesView::new);
+        var view = review.getInlineView();
+        var stage = FxTestUtil.callAndWait(() -> {
+            var window = new Stage();
+            window.setScene(new Scene(review, 800, 600));
+            window.show();
+            review.applyCss();
+            review.layout();
+            return window;
+        });
+        try {
+            FxTestUtil.runAndWait(() -> {
+                assertEquals("", view.getResultDocument().getText());
+                view.selectChange(null);
+                review.loadLeft("😀 end");
+                review.loadRight("😀X end");
+                view.setOnChangeSelected(event -> selected.add(event.getChange()));
+                assertSame(view.getOnChangeSelected(), view.onChangeSelectedProperty().get());
+            });
+            FxTestUtil.flushFxEvents();
+            FxTestUtil.flushFxEvents();
+            FxTestUtil.runAndWait(() -> {
+                var model = ((com.gluonhq.richtextarea.RichTextAreaSkin) view.getSkin()).getViewModel();
+                var change = new Change("insert", ChangeType.INSERTED, 2, 3, "X", "Author",
+                        Instant.now(), null, ChangeStatus.PENDING);
+                view.setChanges(List.of(change), "😀 end");
+                var result = view.getResultDocument();
+                assertEquals("😀X end", result.getText());
+                model.openImmediately(result);
+                assertEquals("😀X end", model.getTextBuffer().getText());
+                var click = new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
+                        1, 1, 1, 1, javafx.scene.input.MouseButton.PRIMARY, 1,
+                        false, false, false, false, false, false, false, false, false, true, null);
+                selected.clear();
+                model.setCaretPosition(0);
+                assertEquals(0, view.getCaretPosition());
+                view.getOnMouseClicked().handle(click);
+                assertTrue(selected.isEmpty());
+                model.setCaretPosition(1);
+                assertEquals(2, view.getCaretPosition());
+                view.getOnMouseClicked().handle(click);
+                model.setCaretPosition(2);
+                assertEquals(3, view.getCaretPosition());
+                view.getOnMouseClicked().handle(click);
+                assertEquals(List.of(change, change), selected);
+            });
+        } finally {
+            FxTestUtil.runAndWait(stage::close);
+        }
+    }
+
+    @Test
+    void reviewFilteringRevealsHiddenChangesAndToolbarDispatchesSelectedActions() {
+        FxTestUtil.runAndWait(() -> {
+            var pane = new ReviewPane();
+            pane.setChanges(null);
+            pane.selectNext();
+            assertNull(pane.getSelectedChange());
+            var first = new Change("first", ChangeType.INSERTED, 0, 1, "X", "Author",
+                    Instant.now(), null, ChangeStatus.PENDING);
+            var second = new Change("second", ChangeType.DELETED, 1, 2, "Y", "Author",
+                    Instant.now(), null, ChangeStatus.ACCEPTED);
+            pane.setChanges(List.of(first, second));
+            new Scene(pane, 400, 500);
+            pane.applyCss();
+            pane.layout();
+            var filter = (javafx.scene.control.ComboBox<?>) pane.lookup(".combo-box");
+            filter.getSelectionModel().select(ChangeStatus.PENDING.ordinal() + 1);
+            assertEquals(first, pane.getSelectedChange());
+            pane.selectChange(second);
+            assertEquals(0, filter.getSelectionModel().getSelectedIndex());
+            assertEquals(second, pane.getSelectedChange());
+            var events = new java.util.ArrayList<String>();
+            pane.setOnResetChange(c -> events.add("reset " + c.id()));
+            pane.setOnAcceptChange(c -> events.add("accept " + c.id()));
+            pane.setOnRejectChange(c -> events.add("reject " + c.id()));
+            pane.setOnAcceptAll(() -> events.add("all"));
+            pane.setOnRejectAll(() -> events.add("none"));
+            var toolbar = pane.lookup(".rme-review-toolbar");
+            ((javafx.scene.control.Button) toolbar.lookup("#review-reset")).fire();
+            pane.selectPrevious();
+            for (var id : List.of("accept", "reject", "acceptAll", "rejectAll")) {
+                ((javafx.scene.control.Button) toolbar.lookup("#review-" + id)).fire();
+            }
+            assertEquals(List.of("reset second", "accept first", "reject first", "all", "none"), events);
+            pane.removeChange(first);
+            assertEquals(List.of(second), pane.getChanges());
+        });
     }
 }

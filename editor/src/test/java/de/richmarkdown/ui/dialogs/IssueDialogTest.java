@@ -28,6 +28,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * TDD: Formatfehler-Dialog (AddFeatures #16).
@@ -82,5 +85,47 @@ class IssueDialogTest {
         assertNotNull(FxTestUtil.callAndWait(dialog::getCheckButton));
         assertNotNull(FxTestUtil.callAndWait(() ->
                 dialog.getDialogPane().lookupButton(DialogButtons.CLOSE)));
+    }
+
+    @Test
+    void selectedIssueControlsFixAndIgnoreActionsAndRefreshesResults() {
+        FxTestUtil.runAndWait(() -> {
+            var issues = new java.util.ArrayList<>(List.of(
+                    new MarkdownIssue(MarkdownIssue.Severity.WARNING, "Warnung", 0, 1, 1),
+                    new MarkdownIssue(MarkdownIssue.Severity.ERROR, "Ungeschlossener Code-Fence", 2, 2, 1)));
+            var dialog = new IssueDialog(() -> issues, null);
+            dialog.configureActions(issues::remove, issues::remove);
+            var body = (javafx.scene.layout.VBox) dialog.getDialogPane().getContent();
+            var actions = (javafx.scene.layout.HBox) body.getChildren().get(1);
+            var fix = (javafx.scene.control.Button) actions.getChildren().get(1);
+            var ignore = (javafx.scene.control.Button) actions.getChildren().get(2);
+            assertTrue(fix.isDisabled());
+            assertTrue(ignore.isDisabled());
+            dialog.getListView().getSelectionModel().selectFirst();
+            assertTrue(fix.isDisabled());
+            assertFalse(ignore.isDisabled());
+            dialog.getListView().getSelectionModel().selectLast();
+            assertFalse(fix.isDisabled());
+            fix.fire();
+            assertEquals(1, dialog.getIssues().size());
+            dialog.getListView().getSelectionModel().selectFirst();
+            ignore.fire();
+            assertTrue(dialog.getIssues().isEmpty());
+            assertTrue(ignore.isDisabled());
+        });
+    }
+
+    @Test
+    void severityCellsRenderPositionsAndClearRecycledContent() {
+        FxTestUtil.runAndWait(() -> {
+            var cell = new IssueDialog.IssueCell();
+            for (var severity : MarkdownIssue.Severity.values()) {
+                cell.updateItem(new MarkdownIssue(severity, "Issue", 1, 2, 3), false);
+                var label = (javafx.scene.control.Label) cell.getGraphic();
+                assertEquals("[" + severity.name().charAt(0) + "] Issue (Zeile 2, Spalte 3)", label.getText());
+            }
+            cell.updateItem(null, true);
+            assertNull(cell.getGraphic());
+        });
     }
 }

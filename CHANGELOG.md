@@ -6,6 +6,14 @@ in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.5.1]
+
+[Release notes / Versionshinweise](releases/1.5.1.md)
+
+- Preserve empty final paragraph styles and improve Markdown parsing with Windows line endings.
+- Keep numbered lists continuous across blank lines and verify table editing, undo and Markdown persistence.
+- Check JaCoCo coverage for each module and the table package in CI.
+
 ## [1.5.0] - 2026-12-29
 
 [Release notes / Versionshinweise](releases/1.5.0.md)

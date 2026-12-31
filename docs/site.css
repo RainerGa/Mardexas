@@ -303,6 +303,47 @@ header {
 }
 
 /* Downloads Section */
+.coverage {
+  scroll-margin-top: 6rem;
+  max-width: 860px;
+  margin: 0 auto 4rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.coverage h2 { font-size: 1.8rem; margin-bottom: .5rem; }
+.coverage dl { margin: 1.5rem 0; }
+.coverage dl > div {
+  display: grid;
+  grid-template-columns: 12rem 1fr;
+  align-items: center;
+  gap: .5rem;
+  margin: .9rem 0;
+}
+.coverage dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem;
+  align-items: center;
+  gap: .75rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.coverage-track {
+  background: var(--border);
+  height: .8rem;
+  overflow: hidden;
+  border-radius: 1rem;
+}
+.coverage-track span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+}
+.coverage a { display: inline-block; margin-top: .75rem; }
+@media (max-width: 600px) {
+  .coverage dl > div { grid-template-columns: 1fr; gap: .2rem; }
+}
 .downloads-section {
   margin-bottom: 6rem;
 }

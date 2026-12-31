@@ -47,6 +47,14 @@ class RoundTripTest {
         }
     }
 
+    @Test void numberedListContinuesAcrossBlankLineDespiteRepeatedMarker() {
+        String input = "7. Sieben\n\n7. Sieben";
+        String expected = "7. Sieben\n\n8. Sieben";
+        String saved = writer.write(parser.parseInto(input));
+        assertEquals(expected, saved);
+        assertEquals(expected, writer.write(parser.parseInto(saved)));
+    }
+
     // ---------- Kanon-Dokumente der Matrix (7.1) ----------
 
     private static final String[] CANONICAL_DOCUMENTS = {

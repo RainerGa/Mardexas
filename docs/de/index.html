@@ -27,6 +27,7 @@
       <ul class="nav-links">
         <li><a href="#features">Funktionen</a></li>
         <li><a href="#plugins">Plugins</a></li>
+        <li><a href="#coverage">Testabdeckung</a></li>
         <li><a href="#downloads">Downloads</a></li>
       </ul>
       <a class="nav-language" href="../" hreflang="en" lang="en">English</a>
@@ -70,6 +71,33 @@
         <p>Unter Extras → Plugins verwalten lassen sich signierte Pakete aus einer Datei oder von GitHub installieren.</p>
         <p><a href="https://github.com/RainerGa/Mardexas/blob/main/docs/PLUGINS.md">Plugin-Leitfaden</a> · <a href="https://github.com/RainerGa/Mardexas/blob/main/releases/1.5.0.md">Versionshinweise</a></p>
       </div>
+    </section>
+
+    <section class="coverage" id="coverage" aria-labelledby="coverage-title">
+      <h2 id="coverage-title">Testabdeckung</h2>
+      <p>Die Tabellen sind Teil des Editors. Die Balken zeigen den Anteil der durch JUnit-Tests ausgeführten Zeilen.</p>
+      <dl aria-label="Ausgeführte Codezeilen je Modul">
+        <div><dt>Editor</dt>
+          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 94.24%"></span></span>
+            <strong>94,24 %</strong></dd></div>
+        <div><dt>Tabellen</dt>
+          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 98.65%"></span></span>
+            <strong>98,65 %</strong></dd></div>
+        <div><dt>Rich Text Area</dt>
+          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 95.81%"></span></span>
+            <strong>95,81 %</strong></dd></div>
+        <div><dt>Plugin-SDK</dt>
+          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 98.17%"></span></span>
+            <strong>98,17 %</strong></dd></div>
+        <div><dt>Plugin-Laufzeit (Linux)</dt>
+          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 89.40%"></span></span>
+            <strong>89,40 %</strong></dd></div>
+        <div><dt>Emoji-Bibliothek</dt>
+          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 95.10%"></span></span>
+            <strong>95,10 %</strong></dd></div>
+      </dl>
+      <p>Bei den Tabellen decken die Tests auch 96,49 % der Zweige ab (302 von 313).</p>
+      <a href="https://github.com/RainerGa/Mardexas/blob/main/docs/DEVELOPMENT.md#junit-abdeckung-je-produktmodul">Messverfahren und Berichte</a>
     </section>
 
     <section id="downloads" class="downloads-section">

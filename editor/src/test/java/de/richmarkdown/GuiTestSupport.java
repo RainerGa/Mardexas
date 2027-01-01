@@ -3,6 +3,7 @@ package de.richmarkdown;
 import javafx.animation.AnimationTimer;
 import javafx.geometry.Point2D;
 import javafx.scene.Node;
+import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
 import javafx.scene.robot.Robot;
@@ -15,6 +16,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Real Glass input and rendered pulses, shared by the headless Stage regression tests. */
 public final class GuiTestSupport {
     private GuiTestSupport() { }
+
+    /** Windows cannot delete temporary images while the background loader holds the file. */
+    public static void awaitImageLoading(Node root) throws InterruptedException {
+        awaitCondition(() -> root.lookupAll("ImageView").stream()
+                .map(ImageView.class::cast)
+                .map(ImageView::getImage)
+                .filter(java.util.Objects::nonNull)
+                .allMatch(image -> image.getProgress() >= 1 || image.isError()),
+                "Image loading must finish before deleting temporary files");
+    }
 
     /** JavaFX menu accelerators use Command on macOS and Control elsewhere. */
     public static KeyCode shortcutModifier() {

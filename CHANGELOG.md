@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Preserve empty final paragraph styles and improve Markdown parsing with Windows line endings.
 - Keep numbered lists continuous across blank lines and verify table editing, undo and Markdown persistence.
 - Check JaCoCo coverage for each module and the table package in CI.
+- Bound Linux plugin shutdown to allow time for confirmation of process group cleanup.
 
 ## [1.5.0] - 2026-12-29
 

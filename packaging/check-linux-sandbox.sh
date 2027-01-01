@@ -22,7 +22,7 @@ trap 'exit 143' TERM
   --property=MemoryMax=512M --property=MemorySwapMax=0 --property=CPUQuota=20% \
   --property=CPUQuotaPeriodSec=5ms --property=CPUWeight=1 --property=Nice=19 --property=LimitNICE=0 \
   --property=CPUSchedulingPolicy=idle \
-  --property=TasksMax=64 --property=KillMode=control-group \
+  --property=TasksMax=64 --property=KillMode=control-group --property=TimeoutStopSec=2s \
   --property=RuntimeMaxSec=25 --property=LimitCORE=0 --property=UMask=0077 \
   /usr/bin/bwrap --unshare-all --unshare-user --unshare-cgroup \
   --disable-userns --assert-userns-disabled --die-with-parent --new-session \

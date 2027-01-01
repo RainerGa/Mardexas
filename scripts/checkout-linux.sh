@@ -71,5 +71,5 @@ if "$verify"; then
         '-Dmardexas.build.directory=${project.basedir}/target/checkout-verification' verify
 fi
 printf '\nNext steps (from the source directory):\n'
-printf '  code RichMarkDownEditor.code-workspace\n  ./editor/start.sh\n'
+printf '  code RichMarkDownEditor.code-workspace\n  ./start.sh\n'
 printf 'Development instructions: docs/DEVELOPMENT.md\n'

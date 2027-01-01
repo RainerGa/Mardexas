@@ -143,11 +143,11 @@ class EditingPositionTest {
                     .filter(javafx.scene.shape.Path.class::isInstance).map(javafx.scene.shape.Path.class::cast)
                     .filter(path -> !path.getElements().isEmpty()).toList();
             assertEquals(1, rendered.size(), "Exactly the active caret must be rendered");
-            assertTrue(rendered.stream().allMatch(node -> {
-                var caret = node.localToScene(node.getBoundsInLocal());
-                return caret.getHeight() > 0 && caret.getMinY() >= bounds.getMinY()
-                        && caret.getMaxY() <= bounds.getMaxY();
-            }), "The rendered caret must remain within the viewport");
+            var node = rendered.getFirst();
+            var caret = node.localToScene(node.getLayoutBounds());
+            assertTrue(caret.getHeight() > 0 && caret.getMinY() >= bounds.getMinY()
+                    && caret.getMaxY() <= bounds.getMaxY(),
+                    "The rendered caret must remain within the viewport. Caret " + caret + ", viewport " + bounds);
             assertTrue(editor.getControl().isFocused(), "Typing focus must return to the editor");
         });
     }

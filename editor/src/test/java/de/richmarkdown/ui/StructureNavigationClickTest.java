@@ -262,9 +262,9 @@ class StructureNavigationClickTest {
         assertNotNull(heading, "Die Zielüberschrift muss im Sichtbereich gerendert sein");
 
         javafx.geometry.Bounds caretBounds = FxTestUtil.callAndWait(() ->
-                caret.localToScreen(caret.getBoundsInLocal()));
+                caret.localToScreen(caret.getLayoutBounds()));
         assertTrue(caretBounds.getHeight() > 3, "Die Caret-Form muss eine sichtbare Höhe haben");
-        // Die Caret-Glyphe ist etwas größer als die Textzeile (vgl. ParagraphTile).
+        // Die Strichhöhe zählt zur Zeile, der helle Rand darf darüber hinausragen.
         double slack = 3d;
         assertTrue(caretBounds.getMinY() >= heading.getMinY() - slack
                         && caretBounds.getMaxY() <= heading.getMaxY() + slack,

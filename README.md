@@ -39,17 +39,17 @@ Mardexas is a native desktop application built with **JavaFX 25**.
 
 ---
 
-## Plugin support in Mardexas 1.5.1
+## Plugin support in Mardexas 1.6.0
 
 Plugin API v2 lets developers extend the editor with their own commands and integrate document tools such as diagnostics. Open Tools → Manage plugins to install signed packages from a file or GitHub.
 
-Version 1.5.1 preserves formatting in empty final paragraphs and improves list and heading recognition in Windows Markdown files.
+Version 1.6.0 lets you move paragraphs, list items, table rows and columns with the keyboard. The caret is easier to see and keeps its horizontal position across wrapped lines.
 
-[Plugin guide](docs/PLUGINS.md) · [Release notes](releases/1.5.1.md)
+[Plugin guide](docs/PLUGINS.md) · [Release notes](releases/1.6.0.md)
 
 ## Test coverage
 
-**94.24% of editor lines** and **98.65% of table lines** are exercised by JUnit tests on Linux. Table tests cover 96.49% of branches. [Coverage by module](https://rainerga.github.io/Mardexas/#coverage) · [Measurement and reports](docs/DEVELOPMENT.md#junit-abdeckung-je-produktmodul)
+**94.29% of editor lines** and **98.73% of table lines** are exercised by JUnit tests on Linux. Table tests cover 95.36% of branches. [Coverage by module](https://rainerga.github.io/Mardexas/#coverage) · [Measurement and reports](docs/DEVELOPMENT.md#junit-abdeckung-je-produktmodul)
 
 ## Download & Installation
 
@@ -197,7 +197,7 @@ mvn test
 ### 3. Run the Editor
 On Linux:
 ```sh
-./editor/start.sh
+./start.sh
 ```
 
 Or via Maven:

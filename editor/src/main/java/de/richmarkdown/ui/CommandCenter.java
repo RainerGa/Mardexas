@@ -43,6 +43,12 @@ public final class CommandCenter {
         if (!stored.isBlank()) pinned.addAll(List.of(stored.split("\\|")));
         boolean migrated = false;
         for (Command command : commands) {
+            if (command.id().startsWith("edit.move") && command.item().getAccelerator() != null
+                    && preferences.entrySet().stream().anyMatch(entry -> entry.getKey().startsWith("shortcut.")
+                            && entry.getValue().equals(command.item().getAccelerator().getName())))
+                command.item().setAccelerator(null);
+        }
+        for (Command command : commands) {
             Object legacy = command.item().getProperties().get(CommandIdentity.LEGACY_ID);
             String key = "shortcut." + command.id();
             String shortcut = preferences.getOrDefault(key, "");
@@ -53,6 +59,8 @@ public final class CommandCenter {
             if (legacy instanceof String oldId && !command.id().equals(oldId) && pinned.remove(oldId)) {
                 pinned.add(command.id()); migrated = true;
             }
+            if (preferences.containsKey(key) && shortcut.isBlank() && command.id().startsWith("edit.move"))
+                command.item().setAccelerator(null);
             if (!shortcut.isBlank()) {
                 try { applyShortcut(command, KeyCombination.keyCombination(shortcut)); }
                 catch (IllegalArgumentException invalid) { /* stale profile entry */ }
@@ -107,6 +115,18 @@ public final class CommandCenter {
         if (!command.id().startsWith("plugin.")) command.item().setAccelerator(key);
         WindowCommandRegistry.updateShortcuts();
     }
+    void resetShortcut(Command command) {
+        if (command.id().startsWith("plugin.")) {
+            I18n.setPreference("shortcut." + command.id(), "@default");
+        } else {
+            var key = (KeyCombination) command.item().getProperties().get("command.defaultShortcut");
+            validateShortcut(command, key);
+            I18n.setPreference("shortcut." + command.id(), key.getName());
+            command.item().setAccelerator(key);
+        }
+        WindowCommandRegistry.updateShortcuts();
+    }
+
     private void applyShortcut(Command command, KeyCombination key) {
         validateShortcut(command, key);
         command.item().setAccelerator(key);
@@ -266,19 +286,24 @@ public final class CommandCenter {
                     if (command != null) try { assignShortcut(command, shortcut.getText()); list.refresh(); }
                     catch (RuntimeException failure) { FeatureUi.error(window.getDialogOwner(), failure); }
                 });
-        Button reset = FeatureUi.button(FeatureUi.text("Plugin-Standard", "Plugin default"),
+        Button reset = FeatureUi.button(FeatureUi.text("Standard", "Default"),
                 FeatureUi.text("Persönliche Belegung zurücksetzen", "Restore default binding"), () -> {
                     var selected = list.getSelectionModel().getSelectedItem();
-                    if (selected == null || !selected.id().startsWith("plugin.")) return;
-                    I18n.setPreference("shortcut." + selected.id(), "@default");
-                    WindowCommandRegistry.updateShortcuts();
+                    if (selected == null) return;
+                    try {
+                        resetShortcut(selected);
+                    } catch (IllegalArgumentException conflict) {
+                        FeatureUi.error(window.getDialogOwner(), conflict);
+                        return;
+                    }
                     var key = WindowCommandRegistry.shortcut(selected.item());
                     shortcut.setText(key == null ? "" : key.getName());
                     list.refresh();
                 });
         reset.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(() -> {
             var selected = list.getSelectionModel().getSelectedItem();
-            return selected == null || !selected.id().startsWith("plugin.");
+            return selected == null || !selected.id().startsWith("plugin.")
+                    && !selected.item().getProperties().containsKey("command.defaultShortcut");
         }, list.getSelectionModel().selectedItemProperty()));
         Button execute = FeatureUi.button(FeatureUi.text("Ausführen", "Run"), FeatureUi.text("Ausgewählten Befehl ausführen", "Run selected command"), () -> {
             Command command = list.getSelectionModel().getSelectedItem();

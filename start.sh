@@ -15,7 +15,7 @@
 set -euo pipefail
 
 # Projektwurzel anhand dieses Skripts bestimmen (unabhängig vom Aufrufort)
-PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 echo "=== Mardexas ==="
 

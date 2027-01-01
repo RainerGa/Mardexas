@@ -379,6 +379,57 @@ class RibbonSurfaceGuiTest {
         assertEquals("Target text", text());
     }
 
+    @Test void tableShortcutsMoveWholeColumnsAndKeepHeaderFixed() throws Exception {
+        open("| A | B | C |\n|---|---|---|\n| x | y | z |");
+        String before = text();
+        var robot = new org.testfx.api.FxRobot();
+        go(before.indexOf("x"));
+        FxTestUtil.runAndWait(() -> window.getEditorControl().requestFocus());
+        GuiTestSupport.pulses();
+        robot.press(KeyCode.ALT, KeyCode.SHIFT).push(KeyCode.RIGHT).release(KeyCode.SHIFT, KeyCode.ALT);
+        GuiTestSupport.pulses();
+        assertEquals("B\u200bA\u200bC\u200by\u200bx\u200bz", text().strip());
+        robot.press(KeyCode.SHIFT, KeyCode.ALT).push(KeyCode.LEFT).release(KeyCode.ALT, KeyCode.SHIFT);
+        GuiTestSupport.pulses();
+        assertEquals(before, text());
+        robot.press(KeyCode.ALT, KeyCode.SHIFT).push(KeyCode.UP).release(KeyCode.SHIFT, KeyCode.ALT);
+        GuiTestSupport.pulses();
+        assertEquals(before, text());
+    }
+
+    @Test void nativeAltShiftArrowsMoveExactlyOnceInBothSurfaces() throws Exception {
+        var robot = new org.testfx.api.FxRobot();
+        for (var mode : UiMode.values()) {
+            FxTestUtil.runAndWait(() -> window.getCommandSurface().setMode(mode));
+            open("One\nTwo\nThree");
+            go(1);
+            FxTestUtil.runAndWait(() -> window.getEditorControl().requestFocus());
+            robot.press(KeyCode.ALT, KeyCode.SHIFT).push(KeyCode.DOWN).release(KeyCode.SHIFT, KeyCode.ALT);
+            FxTestUtil.flushFxEvents();
+            assertEquals("Two\nOne\nThree", text().strip());
+            robot.press(KeyCode.SHIFT, KeyCode.ALT).push(KeyCode.UP).release(KeyCode.ALT, KeyCode.SHIFT);
+            FxTestUtil.flushFxEvents();
+            assertEquals("One\nTwo\nThree", text().strip());
+            assertTrue(FxTestUtil.callAndWait(() -> window.getEditorControl().isFocused()));
+        }
+    }
+
+    @Test void altAloneEntersRibbonOnRelease() throws Exception {
+        FxTestUtil.runAndWait(() -> {
+            window.getCommandSurface().setMode(UiMode.RIBBON);
+            window.getEditorControl().requestFocus();
+        });
+        var robot = new org.testfx.api.FxRobot();
+        robot.press(KeyCode.ALT);
+        try {
+            assertTrue(FxTestUtil.callAndWait(() -> window.getEditorControl().isFocused()));
+        } finally {
+            robot.release(KeyCode.ALT);
+        }
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> assertTrue(window.getCommandSurface().getRibbon().getTabs().isFocused()));
+    }
+
     @Test void nativeF10EntersRibbonAndEscapeReturnsToWritingPosition() throws Exception {
         open("Target text"); go(4); showCommand(command("GROSSBUCHSTABEN"));
         FxTestUtil.runAndWait(() -> window.getEditorControl().requestFocus());

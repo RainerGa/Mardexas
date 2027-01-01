@@ -3,6 +3,7 @@ name: Submit complete Maven dependency graph
 on:
   push:
     branches: [ main ]
+    paths-ignore: ['docs/**', 'releases/*.md', 'README*.md', 'CONTRIBUTING.md', 'CHANGELOG*.md']
   workflow_dispatch:
 
 permissions:

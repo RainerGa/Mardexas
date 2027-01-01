@@ -60,23 +60,30 @@ public final class EditingCommands {
                 context.caret(), context.selection());
     }
     public void moveParagraph(int direction) {
+        move(false, direction, true);
+    }
+
+    public void moveColumn(int direction) {
+        move(true, direction, false);
+    }
+
+    private void move(boolean columns, int direction, boolean strict) {
         requireEditable();
         var source = editor.getDocumentSnapshot();
         var context = context();
-        int anchor = paragraphAnchor(source, context);
-        var range = DocumentEdits.paragraph(source.getText(), anchor);
-        requireOrdinaryParagraph(source, context, range);
-        if (direction != -1 && direction != 1) throw new IllegalArgumentException("Direction must be -1 or 1");
-        if (!hasNeighbor(source, range, direction)) return;
-        if (!EditingContext.ordinaryParagraph(source, DocumentEdits.paragraph(source.getText(), direction < 0 ? range.start() - 1 : range.end())))
-            throw new IllegalStateException(text("Absätze können hier nicht mit einem Listenpunkt, einer Überschrift, Tabelle, einem Bild, Zitat oder Codeblock vertauscht werden.",
-                    "Paragraphs cannot be swapped with list items, headings, tables, images, quotes or code blocks."));
-        var result = DocumentEdits.moveParagraph(source, anchor, direction);
-        if (result == source) return;
-        var neighbor = DocumentEdits.paragraph(source.getText(), direction < 0 ? range.start() - 1 : range.end());
-        var changedRange = new DocumentEdits.Range(Math.min(range.start(), neighbor.start()), Math.max(range.end(), neighbor.end()));
-        applyParagraph(result, context, range, result.getCaretPosition(), changedRange);
+        var move = BlockMove.plan(source, context.caret(), context.selection(), columns, direction);
+        if (move == null) {
+            if (strict && !context.selection().isDefined()) {
+                var range = DocumentEdits.paragraph(source.getText(), context.caret());
+                if (hasNeighbor(source, range, direction) && !EditingContext.hasTable(source, range))
+                    throw new IllegalStateException(text("Hier endet der Absatzbereich.", "End of paragraph range."));
+            }
+            return;
+        }
+        editor.replaceRange(move.range().start(), move.range().end(), move.replacement(), move.selection());
+        focus();
     }
+
     public void duplicateParagraph() {
         requireEditable();
         var source = editor.getDocumentSnapshot();
@@ -274,8 +281,8 @@ public final class EditingCommands {
         add(menu, "edit.sortLines", text("Zeilen sortieren", "Sort lines"), () -> commands.transform(DocumentEdits.Transform.SORT_LINES), owner);
         add(menu, "edit.uniqueLines", text("Doppelte Zeilen entfernen", "Remove duplicate lines"), () -> commands.transform(DocumentEdits.Transform.UNIQUE_LINES), owner);
         menu.getItems().add(new SeparatorMenuItem());
-        add(menu, "edit.moveParagraphUp", text("Absatz nach oben verschieben", "Move paragraph up"), () -> commands.moveParagraph(-1), owner);
-        add(menu, "edit.moveParagraphDown", text("Absatz nach unten verschieben", "Move paragraph down"), () -> commands.moveParagraph(1), owner);
+        add(menu, "edit.moveParagraphUp", text("Absatz nach oben verschieben", "Move paragraph up"), () -> commands.move(false, -1, false), owner);
+        add(menu, "edit.moveParagraphDown", text("Absatz nach unten verschieben", "Move paragraph down"), () -> commands.move(false, 1, false), owner);
         add(menu, "edit.duplicateParagraph", text("Absatz duplizieren", "Duplicate paragraph"), commands::duplicateParagraph, owner);
         add(menu, "edit.selectParagraph", text("Absatz auswählen", "Select paragraph"), commands::selectParagraph, owner);
         menu.getItems().add(new SeparatorMenuItem());
@@ -286,6 +293,9 @@ public final class EditingCommands {
         add(menu, "edit.pastePlainText", text("Nur Text einfügen", "Paste plain text"), () -> commands.paste(Clipboard.getSystemClipboard().getString(), false), owner);
         add(menu, "edit.pasteMarkdown", text("Als Markdown einfügen", "Paste as Markdown"), () -> commands.paste(Clipboard.getSystemClipboard().getString(), true), owner);
         add(menu, "edit.pasteLiteralMarkdown", text("Markdown-Quelltext wörtlich einfügen", "Paste Markdown source literally"), () -> commands.paste(Clipboard.getSystemClipboard().getString(), false), owner);
+        menu.getItems().add(new SeparatorMenuItem());
+        add(menu, "edit.moveColumnLeft", text("Spalte nach links verschieben", "Move column left"), () -> commands.moveColumn(-1), owner);
+        add(menu, "edit.moveColumnRight", text("Spalte nach rechts verschieben", "Move column right"), () -> commands.moveColumn(1), owner);
         // Calculate a single snapshot when the menu opens. Do not scan the entire
         // document once per item on every keystroke in a large document.
         Runnable refresh = () -> {
@@ -309,9 +319,8 @@ public final class EditingCommands {
                 boolean available = switch (index) {
                     case 0, 1, 2 -> words;
                     case 3, 4 -> reorder;
-                    case 6, 7 -> ordinary && hasNeighbor(source, paragraph, index == 6 ? -1 : 1)
-                            && EditingContext.ordinaryParagraph(source, DocumentEdits.paragraph(source.getText(),
-                                    index == 6 ? paragraph.start() - 1 : paragraph.end()));
+                    case 6, 7, 19, 20 -> BlockMove.plan(source, context.caret(), context.selection(),
+                            index >= 19, index == 6 || index == 19 ? -1 : 1) != null;
                     case 8 -> ordinary && !source.getText().isEmpty();
                     case 9 -> range.start() < range.end();
                     case 13 -> range.start() < range.end() && !EditingContext.hasTable(source, wholeParagraphs(source, range));
@@ -333,6 +342,18 @@ public final class EditingCommands {
     private static void add(Menu menu, String id, String label, Runnable action, java.util.function.Supplier<Window> owner) {
         var item = new MenuItem(label);
         item.setId(id);
+        var key = switch (id) {
+            case "edit.moveParagraphUp" -> "Up";
+            case "edit.moveParagraphDown" -> "Down";
+            case "edit.moveColumnLeft" -> "Left";
+            case "edit.moveColumnRight" -> "Right";
+            default -> null;
+        };
+        if (key != null) {
+            var shortcut = javafx.scene.input.KeyCombination.valueOf("Alt+Shift+" + key);
+            item.getProperties().put("command.defaultShortcut", shortcut);
+            item.setAccelerator(shortcut);
+        }
         item.setOnAction(event -> {
             if (item.isDisable()) return;
             try { action.run(); }

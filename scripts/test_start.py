@@ -10,7 +10,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "editor/start.sh"
+SCRIPT = Path(__file__).resolve().parents[1] / "start.sh"
 OUTPUT = "-Dmardexas.build.directory=${project.basedir}/target/standalone"
 
 
@@ -21,7 +21,7 @@ class StartTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.project = self.root / "checkout with spaces"
         (self.project / "editor").mkdir(parents=True)
-        shutil.copyfile(SCRIPT, self.project / "editor/start.sh")
+        shutil.copyfile(SCRIPT, self.project / "start.sh")
         self.log = self.root / "calls.jsonl"
         home = self.root / "jdk"
         (home / "bin").mkdir(parents=True)
@@ -46,7 +46,7 @@ class StartTest(unittest.TestCase):
                         START_TEST_LOG=str(self.log))
 
     def run_start(self):
-        return subprocess.run(['bash', str(self.project / 'editor/start.sh')],
+        return subprocess.run(['bash', str(self.project / 'start.sh')],
                               cwd=self.root, env=self.env, text=True, capture_output=True)
 
     def calls(self):
@@ -95,7 +95,7 @@ class StartTest(unittest.TestCase):
 
     def test_javafx_plugin_passes_configurable_cache_to_application_jvm(self):
         ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
-        pom = ET.parse(SCRIPT.parent / 'pom.xml')
+        pom = ET.parse(SCRIPT.parent / 'editor/pom.xml')
         plugin = next(p for p in pom.findall('.//m:build/m:plugins/m:plugin', ns)
                       if p.findtext('m:artifactId', namespaces=ns) == 'javafx-maven-plugin')
         options = [o.text for o in plugin.findall('m:configuration/m:options/m:option', ns)]

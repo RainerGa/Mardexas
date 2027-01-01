@@ -6,6 +6,16 @@ in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.6.0]
+
+[Release notes / Versionshinweise](releases/1.6.0.md)
+
+- Move paragraphs, list items with their children, table rows and columns using Alt+Shift and the arrow keys.
+- Keep the table header fixed when moving rows and undo each move in one step.
+- Improve caret contrast and preserve its horizontal position across wrapped lines.
+- Keep paragraph widths stable when scrolling up.
+- Start the editor on Linux with `./start.sh` from the repository root.
+
 ## [1.5.1]
 
 [Release notes / Versionshinweise](releases/1.5.1.md)

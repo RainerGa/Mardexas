@@ -128,11 +128,11 @@
 
     <section id="plugins">
       <div class="section-header">
-        <h2>Plugin support in Mardexas 1.5.1</h2>
+        <h2>Plugin support in Mardexas 1.6.0</h2>
         <p>Plugin API v2 lets developers extend the editor with their own commands and document tools such as diagnostics.</p>
         <p>Install signed plugins from a file or GitHub under Tools → Manage plugins.</p>
         <p><a href="https://github.com/RainerGa/Mardexas/blob/main/docs/PLUGINS.md">Plugin guide</a>
-          · <a href="https://github.com/RainerGa/Mardexas/blob/main/releases/1.5.1.md">Release notes</a></p>
+          · <a href="https://github.com/RainerGa/Mardexas/blob/main/releases/1.6.0.md">Release notes</a></p>
       </div>
     </section>
 
@@ -166,7 +166,7 @@
         <div class="feature-card">
           <span class="feature-icon">⚡</span>
           <h3>Native Desktop Performance</h3>
-          <p>Mardexas uses JavaFX 25 and offers a GraalVM native build for Linux. Version 1.5.1 preserves formatting in empty final paragraphs and improves list and heading recognition in Windows Markdown files.</p>
+          <p>Mardexas uses JavaFX 25 and offers a GraalVM native build for Linux. Version 1.6.0 lets you move paragraphs, list items, table rows and columns with the keyboard. The caret is easier to see and keeps its horizontal position across wrapped lines.</p>
         </div>
 
         <div class="feature-card">
@@ -225,25 +225,25 @@
       <p>Tables are part of the editor. Each bar shows the share of lines exercised by JUnit tests.</p>
       <dl aria-label="Lines exercised by tests in each module">
         <div><dt>Editor</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 94.24%"></span></span>
-            <strong>94.24%</strong></dd></div>
+          <dd data-coverage="editor"><span class="coverage-track" aria-hidden="true"><span style="width: 94.29%"></span></span>
+            <strong>94.29%</strong></dd></div>
         <div><dt>Tables</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 98.65%"></span></span>
-            <strong>98.65%</strong></dd></div>
+          <dd data-coverage="tables"><span class="coverage-track" aria-hidden="true"><span style="width: 98.73%"></span></span>
+            <strong>98.73%</strong></dd></div>
         <div><dt>Rich Text Area</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 95.81%"></span></span>
-            <strong>95.81%</strong></dd></div>
+          <dd data-coverage="rich-text-area/rta"><span class="coverage-track" aria-hidden="true"><span style="width: 95.70%"></span></span>
+            <strong>95.70%</strong></dd></div>
         <div><dt>Plugin SDK</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 98.17%"></span></span>
+          <dd data-coverage="plugin-sdk"><span class="coverage-track" aria-hidden="true"><span style="width: 98.17%"></span></span>
             <strong>98.17%</strong></dd></div>
         <div><dt>Plugin runtime (Linux + Windows)</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 91.31%"></span></span>
+          <dd data-coverage="plugin-runtime"><span class="coverage-track" aria-hidden="true"><span style="width: 91.31%"></span></span>
             <strong>91.31%</strong></dd></div>
         <div><dt>Emoji library</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 95.10%"></span></span>
+          <dd data-coverage="emoji-noto"><span class="coverage-track" aria-hidden="true"><span style="width: 95.10%"></span></span>
             <strong>95.10%</strong></dd></div>
       </dl>
-      <p>Table tests also cover 96.49% of branches (302 of 313).</p>
+      <p data-branches="tables">Table tests also cover 95.36% of branches (329 of 345).</p>
       <a href="https://github.com/RainerGa/Mardexas/blob/main/docs/DEVELOPMENT.md#junit-abdeckung-je-produktmodul">Measurement and reports</a>
     </section>
 
@@ -313,7 +313,7 @@
         <pre><code>&lt;dependency&gt;
   &lt;groupId&gt;de.richmarkdown&lt;/groupId&gt;
   &lt;artifactId&gt;RichMarkDownEditor&lt;/artifactId&gt;
-  &lt;version&gt;1.5.1&lt;/version&gt;
+  &lt;version&gt;1.6.0&lt;/version&gt;
 &lt;/dependency&gt;</code></pre>
         <pre><code>import de.richmarkdown.editor.MarkdownEditor;
 

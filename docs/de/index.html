@@ -66,10 +66,10 @@
 
     <section id="plugins" class="downloads-section">
       <div class="section-header">
-        <h2>Plugins für Mardexas 1.5.1</h2>
+        <h2>Plugins für Mardexas 1.6.0</h2>
         <p>Mit der Plugin-API v2 können Entwickler den Editor um eigene Befehle und Dokumentwerkzeuge wie Diagnosen erweitern.</p>
         <p>Unter Extras → Plugins verwalten lassen sich signierte Pakete aus einer Datei oder von GitHub installieren.</p>
-        <p><a href="https://github.com/RainerGa/Mardexas/blob/main/docs/PLUGINS.md">Plugin-Leitfaden</a> · <a href="https://github.com/RainerGa/Mardexas/blob/main/releases/1.5.1.md">Versionshinweise</a></p>
+        <p><a href="https://github.com/RainerGa/Mardexas/blob/main/docs/PLUGINS.md">Plugin-Leitfaden</a> · <a href="https://github.com/RainerGa/Mardexas/blob/main/releases/1.6.0.md">Versionshinweise</a></p>
       </div>
     </section>
 
@@ -78,25 +78,25 @@
       <p>Die Tabellen sind Teil des Editors. Die Balken zeigen den Anteil der durch JUnit-Tests ausgeführten Zeilen.</p>
       <dl aria-label="Ausgeführte Codezeilen je Modul">
         <div><dt>Editor</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 94.24%"></span></span>
-            <strong>94,24 %</strong></dd></div>
+          <dd data-coverage="editor"><span class="coverage-track" aria-hidden="true"><span style="width: 94.29%"></span></span>
+            <strong>94,29 %</strong></dd></div>
         <div><dt>Tabellen</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 98.65%"></span></span>
-            <strong>98,65 %</strong></dd></div>
+          <dd data-coverage="tables"><span class="coverage-track" aria-hidden="true"><span style="width: 98.73%"></span></span>
+            <strong>98,73 %</strong></dd></div>
         <div><dt>Rich Text Area</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 95.81%"></span></span>
-            <strong>95,81 %</strong></dd></div>
+          <dd data-coverage="rich-text-area/rta"><span class="coverage-track" aria-hidden="true"><span style="width: 95.70%"></span></span>
+            <strong>95,70 %</strong></dd></div>
         <div><dt>Plugin-SDK</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 98.17%"></span></span>
+          <dd data-coverage="plugin-sdk"><span class="coverage-track" aria-hidden="true"><span style="width: 98.17%"></span></span>
             <strong>98,17 %</strong></dd></div>
         <div><dt>Plugin-Laufzeit (Linux + Windows)</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 91.31%"></span></span>
+          <dd data-coverage="plugin-runtime"><span class="coverage-track" aria-hidden="true"><span style="width: 91.31%"></span></span>
             <strong>91,31 %</strong></dd></div>
         <div><dt>Emoji-Bibliothek</dt>
-          <dd><span class="coverage-track" aria-hidden="true"><span style="width: 95.10%"></span></span>
+          <dd data-coverage="emoji-noto"><span class="coverage-track" aria-hidden="true"><span style="width: 95.10%"></span></span>
             <strong>95,10 %</strong></dd></div>
       </dl>
-      <p>Bei den Tabellen decken die Tests auch 96,49 % der Zweige ab (302 von 313).</p>
+      <p data-branches="tables">Bei den Tabellen decken die Tests auch 95,36 % der Zweige ab (329 von 345).</p>
       <a href="https://github.com/RainerGa/Mardexas/blob/main/docs/DEVELOPMENT.md#junit-abdeckung-je-produktmodul">Messverfahren und Berichte</a>
     </section>
 

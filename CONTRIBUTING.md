@@ -19,7 +19,7 @@ opens the project without any machine-specific external source folders.
 3. Install JDK 25 and Maven.
 4. Build and run:
    ```sh
-   ./editor/start.sh
+   ./start.sh
    ```
    The launch script builds and runs from `target/standalone` in each module,
    separate from the IDE compiler's `target/classes` and `target/test-classes`.

@@ -3,10 +3,16 @@ name: Deploy project site to GitHub Pages
 on:
   push:
     branches: [ main ]
+    paths: ['docs/**', '.github/workflows/pages.yml']
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -16,6 +22,11 @@ concurrency:
 
 jobs:
   deploy:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -23,6 +34,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Render coverage from the matching successful main build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/site-coverage.py --github "$GITHUB_REPOSITORY"
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v4
         with:

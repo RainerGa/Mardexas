@@ -173,7 +173,7 @@ public final class WindowCommandRegistry implements AutoCloseable {
         }
         EditorCommand command = new EditorCommand(item.getId(), item.getText().replace("_", ""),
                 item.getText().replace("_", ""), item instanceof CheckMenuItem || item instanceof RadioMenuItem || FORMAT_TOGGLES.contains(item.getId()));
-        if (mutatesDocument(item.getId()) && !item.disableProperty().isBound())
+        if (mutatesDocument(item.getId()) && !item.getId().startsWith("edit.move") && !item.disableProperty().isBound())
             item.disableProperty().bind(window.getEditorControl().editableProperty().not());
         var explanation = javafx.beans.binding.Bindings.createStringBinding(command::explanation,
                 command.descriptionProperty(), command.labelProperty(), command.enabledProperty(), command.shortcutProperty(), command.selectedProperty());
@@ -249,7 +249,7 @@ public final class WindowCommandRegistry implements AutoCloseable {
     }
 
     private static boolean mutatesDocument(String id) {
-        return FORMAT_TOGGLES.contains(id) || Set.of("menu.heading1", "menu.heading2", "menu.heading3", "menu.heading4",
+        return id.startsWith("edit.move") || FORMAT_TOGGLES.contains(id) || Set.of("menu.heading1", "menu.heading2", "menu.heading3", "menu.heading4",
                 "menu.heading5", "menu.heading6", "menu.body", "menu.quote", "menu.indent", "menu.outdent",
                 "menu.listStartNumber", "menu.horizontalRule", "menu.link", "menu.image", "menu.codeBlock", "menu.insertTable").contains(id);
     }

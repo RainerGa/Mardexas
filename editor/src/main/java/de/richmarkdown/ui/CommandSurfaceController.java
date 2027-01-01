@@ -22,6 +22,7 @@ public final class CommandSurfaceController implements AutoCloseable {
     private final EventHandler<KeyEvent> keys = this::keyPressed;
     private UiMode mode = UiMode.CLASSIC;
     private boolean closed;
+    private boolean altAlone;
     private long layoutRevision;
 
     CommandSurfaceController(EditorWindow window, MenuBar menuBar, WindowCommandRegistry registry) {
@@ -40,9 +41,20 @@ public final class CommandSurfaceController implements AutoCloseable {
             if (target != null) FeatureUi.error(target.window.getDialogOwner(), failure);
         }) : () -> { };
         if (!followApplicationMode) apply(UiMode.CLASSIC);
-        window.getEditorRoot().addEventFilter(KeyEvent.KEY_PRESSED, keys);
+        window.getEditorRoot().addEventFilter(KeyEvent.ANY, keys);
     }
     private void keyPressed(KeyEvent event) {
+        if (event.getEventType() == KeyEvent.KEY_RELEASED) {
+            if (event.getCode() != KeyCode.ALT || !altAlone) return;
+            altAlone = false;
+        } else if (event.getEventType() == KeyEvent.KEY_PRESSED) {
+            altAlone = event.getCode() == KeyCode.ALT && !event.isShiftDown()
+                    && !event.isControlDown() && !event.isMetaDown();
+            if (event.getCode() == KeyCode.ALT) {
+                event.consume();
+                return;
+            }
+        } else return;
         if (event.getCode() == KeyCode.F10 || event.getCode() == KeyCode.ALT) {
             if (mode == UiMode.RIBBON) ribbon.getTabs().requestFocus(); else menuBar.requestFocus();
             event.consume();
@@ -105,7 +117,7 @@ public final class CommandSurfaceController implements AutoCloseable {
     @Override public void close() {
         if (!closed) {
             closed = true; layoutRevision++; unsubscribe.run(); ribbon.close();
-            window.getEditorRoot().removeEventFilter(KeyEvent.KEY_PRESSED, keys);
+            window.getEditorRoot().removeEventFilter(KeyEvent.ANY, keys);
         }
     }
 }

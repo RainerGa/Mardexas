@@ -39,17 +39,17 @@ Mardexas ist eine native Desktop-Anwendung auf Basis von **JavaFX 25**.
 
 ---
 
-## Plugin-Unterstützung in Mardexas 1.5.1
+## Plugin-Unterstützung in Mardexas 1.6.0
 
 Mit der Plugin-API v2 können Entwickler den Editor um eigene Befehle und Dokumentwerkzeuge wie Diagnosen erweitern. Unter Extras → Plugins verwalten lassen sich signierte Pakete aus einer Datei oder von GitHub installieren.
 
-Version 1.5.1 erhält die Formatierung leerer letzter Absätze und erkennt Listen und Überschriften in Markdown-Dateien mit Windows-Zeilenenden zuverlässiger.
+Version 1.6.0 verschiebt Absätze, Listenpunkte, Tabellenzeilen und Spalten per Tastatur. Der Cursor ist deutlicher sichtbar und behält bei Zeilenumbrüchen seine horizontale Position.
 
-[Plugin-Leitfaden](docs/PLUGINS.md) · [Release-Hinweise](releases/1.5.1.md)
+[Plugin-Leitfaden](docs/PLUGINS.md) · [Release-Hinweise](releases/1.6.0.md)
 
 ## Testabdeckung
 
-Die JUnit-Tests erreichen unter Linux **94,24 % der Editorzeilen** und **98,65 % der Zeilen im Tabellenpaket**. Dort decken sie 96,49 % der Zweige ab. [Abdeckung nach Modul](https://rainerga.github.io/Mardexas/de/#coverage) · [Messverfahren und Berichte](docs/DEVELOPMENT.md#junit-abdeckung-je-produktmodul)
+Die JUnit-Tests erreichen unter Linux **94,29 % der Editorzeilen** und **98,73 % der Zeilen im Tabellenpaket**. Dort decken sie 95,36 % der Zweige ab. [Abdeckung nach Modul](https://rainerga.github.io/Mardexas/de/#coverage) · [Messverfahren und Berichte](docs/DEVELOPMENT.md#junit-abdeckung-je-produktmodul)
 
 ## Download & Installation
 
@@ -177,7 +177,7 @@ mvn test
 ### 3. Editor starten
 Unter Linux:
 ```sh
-./editor/start.sh
+./start.sh
 ```
 
 Oder direkt über Maven:

@@ -89,7 +89,7 @@ git submodule sync --recursive
 git submodule update --init --recursive
 ```
 
-`./editor/start.sh` baut und startet die Anwendung mit eigenen Ausgaben unter
+`./start.sh` baut und startet die Anwendung mit eigenen Ausgaben unter
 `target/standalone` in jedem Modul. Beide Maven-Aufrufe verwenden dieses
 Verzeichnis. Damit überschreibt der IDE-Compiler keine Klassen der laufenden
 Anwendung; der Start muss auch keine von der IDE beschriebenen
@@ -332,9 +332,9 @@ Mardexas/
 ├── scripts/
 │   ├── checkout-linux.sh           Eigenständig ausführbares Checkout-Skript
 │   └── test_checkout_linux.py      Offline-Tests mit lokalen Git-Repositories
+├── start.sh                        Editor unter Linux starten
 ├── editor/
 │   ├── pom.xml
-│   ├── start.sh                    Editor unter Linux starten
 │   └── src/{main,test}/            Anwendung, öffentliche API, Ressourcen, Tests
 ├── emoji-noto/                     Emoji-Daten als Maven-Modul
 ├── rich-text-area/                 Eigenes Git-Repository (Submodul)
@@ -355,13 +355,13 @@ Entwicklungswerkzeuge, `packaging/` die Werkzeuge zur Auslieferung.
 ```bash
 code RichMarkDownEditor.code-workspace
 # Alternativ den Projektordner in der IDE öffnen und die Root-pom.xml importieren.
-./editor/start.sh
+./start.sh
 ```
 
 Der Workspace verwendet ausschließlich relative Projektpfade. In der IDE JDK 25
 für das Projekt einstellen und den Maven-Import vollständig abwarten. Die
 Java-Erweiterung selbst kann eine eigene Laufzeit verwenden. Startskript und
-`--verify` sind getrennte Schritte: `editor/start.sh` überspringt beim Bauen die
+`--verify` sind getrennte Schritte: `start.sh` überspringt beim Bauen die
 Tests und ersetzt deshalb keinen geprüften Build.
 
 Bei jeder Änderung gehören Dokumentation, passende Regressionstests und zwei

@@ -33,7 +33,7 @@ final class WorkspaceCommands {
             "menu.documentStructure", "menu.lineNumbers", "menu.maximize", "menu.minimize", "menu.closeAll",
             "menu.showHelp", "menu.about", "menu.licensing", "menu.thanks", "menu.recentFiles.clear",
             "edit.uppercase", "edit.lowercase", "edit.capitalizeSentences", "edit.sortLines", "edit.uniqueLines",
-            "edit.moveParagraphUp", "edit.moveParagraphDown", "edit.duplicateParagraph", "edit.selectParagraph",
+            "edit.moveParagraphUp", "edit.moveParagraphDown", "edit.moveColumnLeft", "edit.moveColumnRight", "edit.duplicateParagraph", "edit.selectParagraph",
             "edit.clearTextFormatting", "edit.removeLinks", "edit.ordinaryParagraph", "edit.pastePlainText",
             "edit.pasteMarkdown", "edit.pasteLiteralMarkdown", "links.inventory", "links.checkLocal",
             "links.checkWeb", "links.replaceDestination", "table.pasteTsv", "table.importDelimited",

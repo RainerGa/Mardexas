@@ -72,7 +72,7 @@ public final class RibbonView extends VBox implements AutoCloseable {
         addTab("table", FeatureUi.text("Tabelle", "Table"), "menu.table",
             spec("tables", "Tabelle erstellen", "Create table", "menu.table", "menu.insertTable", "table.importDelimited,table.pasteTsv", "", "table.exportDelimited"),
             spec("cells", "Zellen", "Cells", "table.copyRegion", "", "table.copyRegion,table.pasteRegion", "", ""),
-            spec("rows", "Zeilen und Spalten", "Rows and columns", "table.moveRow", "", "table.moveRow,table.moveColumn,table.duplicateRow", "", "table.duplicateColumn"),
+            spec("rows", "Zeilen und Spalten", "Rows and columns", "table.moveRow", "", "table.moveRow,table.moveColumn,edit.moveColumnLeft,edit.moveColumnRight,table.duplicateRow", "", "table.duplicateColumn"),
             spec("data", "Daten", "Data", "table.sortColumns", "", "table.sortColumns,table.calculateColumn,table.transpose", "", ""),
             spec("structure", "Tabellenstruktur", "Table structure", "table.split", "", "table.split,table.joinNext", "", ""));
         addTab("window", FeatureUi.text("Fenster", "Window"), "menu.window",

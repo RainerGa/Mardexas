@@ -100,7 +100,8 @@ class EditingMenuGuiTest {
         });
         clickItem(7); // Real pointer click on a disabled action must have no effect.
         FxTestUtil.runAndWait(() -> {
-            assertThrows(IllegalStateException.class, () -> new EditingCommands(editor).moveParagraph(1));
+            if (block.startsWith("|")) new EditingCommands(editor).moveParagraph(1);
+            else assertThrows(IllegalStateException.class, () -> new EditingCommands(editor).moveParagraph(1));
             assertThrows(IllegalStateException.class, () -> new EditingCommands(editor).duplicateParagraph());
             assertEquals(history, model().getUndoStackSize());
             assertEquals(caret, editor.getControl().getCaretPosition());
@@ -123,7 +124,7 @@ class EditingMenuGuiTest {
         assertEquals(caret, FxTestUtil.callAndWait(() -> editor.getControl().getCaretPosition()));
     }
 
-    @Test void multipleParagraphSelectionCannotSilentlyMoveOrDuplicateOnlyItsLastParagraph() throws Exception {
+    @Test void multipleParagraphSelectionMovesTogetherButCannotBeDuplicated() throws Exception {
         open("First\n\nSecond\n\nLast");
         FxTestUtil.runAndWait(() -> {
             int end = editor.getDocumentSnapshot().getText().indexOf("Last");
@@ -131,11 +132,108 @@ class EditingMenuGuiTest {
         }); pulses();
         String before = text(); showMenu();
         FxTestUtil.runAndWait(() -> {
-            assertTrue(menu.getItems().get(6).isDisable()); assertTrue(menu.getItems().get(7).isDisable());
+            assertTrue(menu.getItems().get(6).isDisable()); assertFalse(menu.getItems().get(7).isDisable());
             assertTrue(menu.getItems().get(8).isDisable());
-            assertThrows(IllegalStateException.class, () -> new EditingCommands(editor).moveParagraph(-1));
+            menu.getItems().get(7).fire();
             assertThrows(IllegalStateException.class, () -> new EditingCommands(editor).duplicateParagraph());
         });
+        pulses();
+        assertEquals("Last\n" + before.substring(0, before.indexOf("Last")).stripTrailing(), text().stripTrailing());
+        FxTestUtil.runAndWait(() -> editor.getControl().getActionFactory().undo().execute(new ActionEvent()));
+        pulses();
+        assertEquals(before, text());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"- First\n- Second", "7. First\n8. Second"})
+    void listMoveKeepsNumberingAndUndo(String source) throws Exception {
+        open(source);
+        clickText("Second");
+        String before = markdown();
+        showMenu();
+        FxTestUtil.runAndWait(() -> {
+            assertFalse(menu.getItems().get(6).isDisable());
+            menu.getItems().get(6).fire();
+        });
+        pulses();
+        assertEquals(before.strip().replace("First", "Second").replaceFirst("Second$", "First"), markdown().strip());
+        FxTestUtil.runAndWait(() -> editor.getControl().getActionFactory().undo().execute(new ActionEvent()));
+        pulses();
+        assertEquals(before, markdown());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"- A\n  - Child\n- B", "1. A\n   1. Child\n2. B"})
+    void parentMovesWithChildren(String source) throws Exception {
+        open(source);
+        String before = text();
+        FxTestUtil.runAndWait(() -> {
+            editor.goToPosition(0);
+            new EditingCommands(editor).moveParagraph(1);
+        });
+        pulses();
+        assertEquals("B\nA\nChild", text().strip());
+        String moved = markdown();
+        open(moved);
+        assertEquals("B\nA\nChild", text().strip());
+        FxTestUtil.runAndWait(() -> {
+            editor.goToPosition(0);
+            new EditingCommands(editor).moveParagraph(1);
+        });
+        pulses();
+        assertEquals(before, text());
+    }
+
+    @Test void columnMovementPreservesCellsAndRestoresSelectionOnUndo() throws Exception {
+        open("| A | B | C |\n|---|:---:|---:|\n| x | **y** | z |\n| p | q | r |");
+        String before = markdown();
+        int start = text().indexOf("y");
+        int end = text().indexOf("q") + 1;
+        FxTestUtil.runAndWait(() -> {
+            model().setCaretPosition(start);
+            model().setSelection(new Selection(start, end));
+            new EditingCommands(editor).moveColumn(-1);
+        });
+        pulses();
+        assertEquals("B\u200bA\u200bC\u200by\u200bx\u200bz\u200bq\u200bp\u200br", text().strip());
+        assertTrue(markdown().contains("**y**"));
+        String moved = markdown();
+        FxTestUtil.runAndWait(() -> {
+            assertFalse(model().getSelection().isDefined());
+            assertEquals(editor.getDocumentSnapshot().getText().indexOf("y"), model().getCaretPosition());
+            editor.getControl().getActionFactory().undo().execute(new ActionEvent());
+        });
+        pulses();
+        assertEquals(before, markdown());
+        FxTestUtil.runAndWait(() -> {
+            assertEquals(new Selection(start, end), model().getSelection());
+            editor.getControl().getActionFactory().redo().execute(new ActionEvent());
+        });
+        pulses();
+        assertEquals(moved, markdown());
+        open(moved);
+        assertEquals(moved, markdown());
+    }
+
+    @Test void rowMovementKeepsHeaderAndRejectsCrossingTableBoundary() throws Exception {
+        open("Before\n\n| A | B |\n|---|---|\n| x | 1 |\n| y | 2 |\n| z | 3 |\n\nAfter");
+        String before = text();
+        int start = before.indexOf("y");
+        int end = before.indexOf("3") + 1;
+        FxTestUtil.runAndWait(() -> {
+            model().setCaretPosition(end);
+            model().setSelection(new Selection(start, end));
+            new EditingCommands(editor).moveParagraph(-1);
+        });
+        pulses();
+        assertEquals(before.replace("x\u200b1\u200by\u200b2\u200bz\u200b3", "y\u200b2\u200bz\u200b3\u200bx\u200b1"), text());
+        FxTestUtil.runAndWait(() -> {
+            int history = model().getUndoStackSize();
+            new EditingCommands(editor).moveParagraph(-1);
+            assertEquals(history, model().getUndoStackSize());
+            editor.getControl().getActionFactory().undo().execute(new ActionEvent());
+        });
+        pulses();
         assertEquals(before, text());
     }
 

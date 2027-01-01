@@ -64,6 +64,31 @@ public record TableData(List<List<Cell>> rows) {
         checkColumn(from); checkColumn(to); List<List<Cell>> result = new ArrayList<>();
         for (List<Cell> source : rows) { List<Cell> row = new ArrayList<>(source); row.add(to, row.remove(from)); result.add(row); } return new TableData(result);
     }
+    /** Swap a contiguous range with the adjacent row or column. */
+    public TableData moveRange(boolean columns, int first, int last, int direction) {
+        int size = columns ? width() : rows.size();
+        if (Math.abs(direction) != 1 || first > last || first < (columns ? 0 : 1)
+                || last >= size || first + direction < (columns ? 0 : 1) || last + direction >= size)
+            throw new IllegalArgumentException("Invalid table move");
+        List<List<Cell>> result = new ArrayList<>(rows);
+        if (columns) {
+            result.replaceAll(source -> {
+                var row = new ArrayList<>(source);
+                rotate(row, first, last, direction);
+                return row;
+            });
+        } else {
+            rotate(result, first, last, direction);
+        }
+        return new TableData(result);
+    }
+
+    static void rotate(List<?> values, int first, int last, int direction) {
+        int start = direction < 0 ? first - 1 : first;
+        int end = direction < 0 ? last + 1 : last + 2;
+        Collections.rotate(values.subList(start, end), direction);
+    }
+
     /** Split before a body row; both resulting tables retain the original header. */
     public List<TableData> split(int beforeRow) {
         if (beforeRow < 1 || beforeRow >= rows.size()) throw new IllegalArgumentException("An einer Datenzeile teilen.");

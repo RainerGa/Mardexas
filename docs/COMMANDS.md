@@ -2,6 +2,14 @@
 
 Generated from the public command registry. Labels follow the selected language; IDs are stable. Availability and selected state depend on the active document. Embedded window/tab commands require a host handler and explicit permission.
 
+## Moving content
+
+Alt+Shift+Up and Alt+Shift+Down move the current paragraph, list item with its children, or table row by one position. Select several paragraphs or rows to move them together. The first table row stays in place. Alt+Shift+Left and Alt+Shift+Right move the columns between the selection endpoints. With a selection spanning several rows, the caret follows its cell and the selection clears. Each move can be undone in one step.
+
+## Inhalte verschieben
+
+Alt+Umschalt+↑ und Alt+Umschalt+↓ verschieben den aktuellen Absatz, den Listenpunkt mit seinen Unterpunkten oder die Tabellenzeile um eine Position. Eine Auswahl verschiebt mehrere Absätze oder Zeilen gemeinsam. Die Kopfzeile bleibt an erster Stelle. Alt+Umschalt+← und Alt+Umschalt+→ verschieben die Spalten zwischen den beiden Auswahlenden. Bei einer Auswahl über mehrere Zeilen folgt der Cursor seiner Zelle und die Markierung wird aufgehoben. Jede Verschiebung lässt sich in einem Schritt rückgängig machen.
+
 | Command ID | Label | Shortcut | Toggle |
 | --- | --- | --- | --- |
 | `commands.search` | Commands and shortcuts … | Ctrl+Shift+P |  |
@@ -9,8 +17,10 @@ Generated from the public command registry. Labels follow the selected language;
 | `edit.clearTextFormatting` | Clear text formatting |  |  |
 | `edit.duplicateParagraph` | Duplicate paragraph |  |  |
 | `edit.lowercase` | lowercase |  |  |
-| `edit.moveParagraphDown` | Move paragraph down |  |  |
-| `edit.moveParagraphUp` | Move paragraph up |  |  |
+| `edit.moveColumnLeft` | Move column left | Alt+Shift+Left |  |
+| `edit.moveColumnRight` | Move column right | Alt+Shift+Right |  |
+| `edit.moveParagraphDown` | Move paragraph down | Alt+Shift+Down |  |
+| `edit.moveParagraphUp` | Move paragraph up | Alt+Shift+Up |  |
 | `edit.ordinaryParagraph` | Convert to ordinary paragraph |  |  |
 | `edit.pasteLiteralMarkdown` | Paste Markdown source literally |  |  |
 | `edit.pasteMarkdown` | Paste as Markdown |  |  |

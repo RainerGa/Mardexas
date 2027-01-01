@@ -50,13 +50,17 @@ public final class TableDocuments {
         return new Document(prefix + table.getText() + suffix, spans, caret + prefix.length());
     }
     public static Document tables(List<TableData> tables) {
+        return tables(tables, new double[0]);
+    }
+
+    private static Document tables(List<TableData> tables, double[] widths) {
         if (tables.isEmpty()) throw new IllegalArgumentException("Keine Tabelle.");
         StringBuilder text = new StringBuilder(); List<DecorationModel> spans = new ArrayList<>();
         for (TableData table : tables) {
             if (!text.isEmpty()) { int offset = text.length(); text.append("\n\n"); spans.add(new DecorationModel(offset, 2, TextDecoration.builder().presets().build(), ParagraphDecoration.builder().presets().build())); }
             TextAlignment[][] alignment = new TextAlignment[table.rows().size()][table.width()];
             for (int r = 0; r < table.rows().size(); r++) for (int c = 0; c < table.width(); c++) alignment[r][c] = table.rows().get(r).get(c).alignment();
-            ParagraphDecoration pd = ParagraphDecoration.builder().presets().tableDecoration(new TableDecoration(table.rows().size(), table.width(), alignment)).build();
+            ParagraphDecoration pd = ParagraphDecoration.builder().presets().tableDecoration(new TableDecoration(table.rows().size(), table.width(), alignment, widths)).build();
             int count = 0;
             for (List<TableData.Cell> row : table.rows()) for (TableData.Cell cell : row) {
                 if (count++ > 0) { int offset = text.length(); text.append('\u200b'); spans.add(new DecorationModel(offset, 1, TextDecoration.builder().presets().build(), pd)); }
@@ -68,6 +72,18 @@ public final class TableDocuments {
         }
         return new Document(text.toString(), List.copyOf(spans), 0);
     }
+    public static Document moved(TableData table, TableDecoration style, boolean columns,
+                                 int first, int last, int direction) {
+        double[] widths = style.getColumnWidths();
+        if (columns && widths.length != 0) {
+            List<Double> values = new ArrayList<>();
+            for (double width : widths) values.add(width);
+            TableData.rotate(values, first, last, direction);
+            for (int i = 0; i < widths.length; i++) widths[i] = values.get(i);
+        }
+        return tables(List.of(table.moveRange(columns, first, last, direction)), widths);
+    }
+
     public static Document splice(Document source, int start, int end, Document insertion) {
         Objects.checkFromToIndex(start, end, source.getText().length());
         List<DecorationModel> spans = new ArrayList<>(slice(source, 0, start, 0, null));

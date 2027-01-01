@@ -33,6 +33,21 @@ class CommandCenterTest {
     }
     @AfterEach void cleanup() { FxTestUtil.runAndWait(() -> { window.disposeFeatures(); window.close(); }); I18n.setSettingsStore(ApplicationSettings.inMemory()); }
     private CommandCenter.Command command(String query) { return center.matching(query).getFirst(); }
+    @Test void movementShortcutsRespectPersonalBindingsAndRestoreDefault() {
+        FxTestUtil.runAndWait(() -> {
+            var commands = new CommandCenter(window, window.getCommandRegistry());
+            var move = commands.matching("").stream().filter(c -> c.id().equals("edit.moveColumnLeft")).findFirst().orElseThrow();
+            var original = KeyCombination.keyCombination("Alt+Shift+Left");
+            assertEquals(original, move.item().getAccelerator());
+            commands.assignShortcut(move, "Shortcut+Alt+K");
+            assertEquals(KeyCombination.keyCombination("Shortcut+Alt+K"), move.item().getAccelerator());
+            commands.assignShortcut(move, "");
+            assertNull(move.item().getAccelerator());
+            commands.resetShortcut(move);
+            assertEquals(original, move.item().getAccelerator());
+        });
+    }
+
     @Test void searchShortcutAndPinPersistOutsideDocument() {
         FxTestUtil.runAndWait(() -> {
             assertEquals(1, center.matching("ALPHA").size());

@@ -209,13 +209,13 @@ public final class DocumentEdits {
                 source.getPageFormat(), source.getHeadersFooters(), source.getAttributes());
     }
 
-    private static Document lineBody(Document document) {
+    static Document lineBody(Document document) {
         return document.getText().endsWith("\n") ? slice(document, 0, document.getText().length() - 1) : document;
     }
-    private static Document lineWithSeparator(Document source, Document document) {
+    static Document lineWithSeparator(Document source, Document document) {
         return document.getText().endsWith("\n") ? document : join(source, List.of(document, lineSeparator(document)), 0);
     }
-    private static Document lineSeparator(Document document) {
+    static Document lineSeparator(Document document) {
         if (document.getText().endsWith("\n")) return slice(document, document.getText().length() - 1, document.getText().length());
         var run = document.getDecorations().isEmpty() ? DecorationModel.createDefaultDecorationModel(1) : document.getDecorations().getLast();
         return new Document("\n", List.of(new DecorationModel(0, 1, run.getDecoration(), run.getParagraphDecoration())), 0);

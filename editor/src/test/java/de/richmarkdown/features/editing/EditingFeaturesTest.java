@@ -177,7 +177,13 @@ class EditingFeaturesTest {
         });
     }
     @Test void everyEditingMenuActionIsAvailable() {
-        FxTestUtil.runAndWait(() -> assertEquals(18, EditingCommands.createMenu(editor, stage).getItems().size()));
+        FxTestUtil.runAndWait(() -> {
+            var items = EditingCommands.createMenu(editor, stage).getItems();
+            assertEquals(21, items.size());
+            var ids = items.stream().map(javafx.scene.control.MenuItem::getId).toList();
+            assertTrue(ids.contains("edit.moveColumnLeft"));
+            assertTrue(ids.contains("edit.moveColumnRight"));
+        });
     }
     @Test void writingModesAreDisplayOnlyAndRestoreWidth() {
         open("# Heading\n\nbody"); String original = text();

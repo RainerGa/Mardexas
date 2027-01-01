@@ -49,4 +49,16 @@ class TableDataTest {
         var full = new TableData(Collections.nCopies(TableData.MAX_CELLS, List.of(new TableData.Cell(""))));
         assertThrows(IllegalArgumentException.class, () -> full.duplicateRow(0));
     }
+    @Test void rangeMovesPreserveOrderAndEmptyCells() {
+        var table = TableData.plain(List.of(List.of("a", "b", "c"), List.of("1", "", "3"),
+                List.of("4", "5", "6"), List.of("7", "8", "")));
+        var rows = table.moveRange(false, 1, 2, 1);
+        assertEquals(List.of(table.rows().get(0), table.rows().get(3), table.rows().get(1),
+                table.rows().get(2)), rows.rows());
+        assertEquals(table, rows.moveRange(false, 2, 3, -1));
+        var columns = table.moveRange(true, 1, 2, -1);
+        assertEquals(List.of("", "3", "1"), columns.rows().get(1).stream().map(TableData.Cell::text).toList());
+        assertEquals(table, columns.moveRange(true, 0, 1, 1));
+        assertThrows(IllegalArgumentException.class, () -> table.moveRange(false, 1, 1, -1));
+    }
 }

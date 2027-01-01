@@ -3,7 +3,12 @@ name: Plugin platform acceptance
 on:
   push:
     branches: [ main, feature/java-plugin-api, feature/plugin-enhancement-v2-publication ]
+    paths-ignore: ['docs/**', 'releases/*.md', 'README*.md', 'CONTRIBUTING.md', 'CHANGELOG*.md']
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

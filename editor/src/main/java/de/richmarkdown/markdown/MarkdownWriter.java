@@ -338,7 +338,10 @@ public class MarkdownWriter {
         }
         List<javafx.scene.text.TextAlignment> alignments = new ArrayList<>();
         for (int c = 0; c < columns; c++) alignments.add(tableDecoration.getCellAlignment()[0][c]);
-        return new TableBlock(rows, columns, cells, alignments);
+        TableBlock table = new TableBlock(rows, columns, cells, alignments);
+        if (tableDecoration instanceof CalculationDecoration calculation)
+            table.setCalculation(calculation.data());
+        return table;
     }
 
     private Block nestedQuote(int depth, Block child) {
@@ -589,6 +592,8 @@ public class MarkdownWriter {
                 sb.append(" |");
             }
         }
+        if (table.calculation() != null)
+            sb.append('\n').append(CalculationDecoration.comment(table.calculation()));
     }
 
     private void renderListItem(ListItemBlock item, StringBuilder sb, int[] counters) {

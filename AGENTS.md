@@ -1,3 +1,14 @@
+# Rich Text Area development
+
+Make all library changes exclusively in the standalone `rich-text-area`
+repository. This includes source code, tests, documentation, build files and
+CI. Create branches and commits there, including fixes prompted by editor tests.
+
+Use the `rich-text-area` submodule here only to build and test Mardexas and
+to select a verified, published library commit. Before updating the submodule,
+check for local changes. Preserve any existing work and reconcile it in the
+standalone repository first. Commit the updated submodule pointer in Mardexas.
+
 # Public documentation and releases
 
 Follow the release documentation rules in [CONTRIBUTING.md](CONTRIBUTING.md).

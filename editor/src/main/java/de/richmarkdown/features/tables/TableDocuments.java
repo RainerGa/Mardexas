@@ -7,7 +7,9 @@ import java.util.*;
 /** Table edits operate on exported document coordinates, retaining surrounding styles and images. */
 public final class TableDocuments {
     private TableDocuments() {}
-    public record Located(int start, int end, TableData data) {}
+    public record Located(int start, int end, TableData data, TableDecoration decoration) {
+        public Located(int start, int end, TableData data) { this(start, end, data, null); }
+    }
     public static Optional<Located> at(Document source, int caret) {
         String text = source.getText();
         if (caret < 0 || caret > text.length()) throw new IllegalArgumentException("Ungültige Schreibposition.");
@@ -24,7 +26,7 @@ public final class TableDocuments {
                     while (decorationIndex < decorations.size() && decorations.get(decorationIndex).getStart() + decorations.get(decorationIndex).getLength() <= pos) decorationIndex++;
                     for (int d = decorationIndex; d < decorations.size(); d++) { DecorationModel run = decorations.get(d); if (run.getStart() >= pos + cell.length()) break; int a = Math.max(pos, run.getStart()), b = Math.min(pos + cell.length(), run.getStart() + run.getLength()); if (b > a) runs.add(new DecorationModel(a - pos, b - a, run.getDecoration(), run.getParagraphDecoration())); }
                     row.add(new TableData.Cell(cell, runs, td.getCellAlignment()[r][c])); pos += cell.length() + 1; } rows.add(row); }
-                return Optional.of(new Located(start, end, new TableData(rows)));
+                return Optional.of(new Located(start, end, new TableData(rows), td));
             }
         }
         return Optional.empty();

@@ -54,5 +54,18 @@
         <module>rich-text-area/rta</module>
       </modules>
     </profile>
+    <profile>
+      <id>rich-text-area-local</id>
+      <modules><module>../rich-text-area/rta</module></modules>
+    </profile>
+    <profile>
+      <id>richcalcarea-submodule</id>
+      <activation><file><exists>RichCalcArea/richcalcarea/pom.xml</exists></file></activation>
+      <modules><module>RichCalcArea/richcalcarea</module></modules>
+    </profile>
+    <profile>
+      <id>richcalcarea-local</id>
+      <modules><module>../RichCalcArea/RichCalcArea/richcalcarea</module></modules>
+    </profile>
   </profiles>
 </project>

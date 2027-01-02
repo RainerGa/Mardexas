@@ -180,6 +180,7 @@ public class MarkdownEditor {
                 node -> node instanceof javafx.scene.text.Text || node instanceof javafx.scene.image.ImageView ? this::handleLinkClick : null);
         installEnterBehavior();
         installUnderlineAccelerator();
+        de.richmarkdown.features.tables.TableTools.installCalculationButtons(this);
     }
 
     /**

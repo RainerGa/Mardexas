@@ -61,6 +61,12 @@
       <version>${javafx.version}</version>
     </dependency>
 
+    <dependency>
+      <groupId>de.richcalcarea</groupId>
+      <artifactId>richcalcarea</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+
     <!-- The rich-text-area dependency is supplied by the sibling Maven reactor
          module from the pinned main-branch commit in the Git submodule. -->
     <dependency>

@@ -32,8 +32,13 @@ class TableMenuGuiTest {
     @AfterEach void close() { FxTestUtil.hideAllWindows(); }
 
     private void open(String markdown) throws Exception {
+        open(markdown, false);
+    }
+
+    private void open(String markdown, boolean viewportLayout) throws Exception {
         FxTestUtil.runAndWait(() -> {
             editor = new MarkdownEditor();
+            if (viewportLayout) editor.getControl().enableViewportLayout();
             stage = new Stage();
             menu = TableTools.createMenu(editor, () -> stage);
             bar = new MenuBar(menu);
@@ -92,6 +97,179 @@ class TableMenuGuiTest {
         assertEquals(original.replace("AlphaBeta\u200bZielwert", "AlphaBeta \u200bZielwert"),
                 FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText()));
         assertEquals(before, tableAnchorScreenY(), 0.5, "Typing a space must not move the table vertically");
+    }
+
+    @Test void typingAtCellEndKeepsDocumentStationary() throws Exception {
+        assertStableCellTyping("Hallo Welt".length());
+    }
+
+    @Test void typingBeforeWKeepsVisibleCaretOnTheSameLine() throws Exception {
+        assertStableCellTyping("Hallo ".length());
+    }
+
+    private void assertStableCellTyping(int offset) throws Exception {
+        open("Absatz vor der Tabelle.\n\n".repeat(45)
+                + "| Name | Zahl |\n| --- | --- |\n| Hallo Welt | Zielwert |\n\n"
+                + "Nach der Tabelle.\n\n".repeat(45), true);
+        String text = FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText());
+        int start = text.indexOf("Hallo Welt");
+        assertTrue(start >= 0);
+        int position = start + offset;
+        go(position);
+        FxTestUtil.runAndWait(() -> {
+            var flow = (javafx.scene.control.skin.VirtualFlow<?>) editor.getControl().lookup(".virtual-flow");
+            var bounds = flow.localToScreen(flow.getBoundsInLocal());
+            var shape = visibleCaret();
+            double bottom = shape.localToScreen(shape.getBoundsInLocal()).getMaxY();
+            flow.scrollPixels(bottom - bounds.getMaxY() + 32);
+        });
+        GuiTestSupport.pulses();
+        Node shape = FxTestUtil.callAndWait(this::visibleCaret);
+        var point = FxTestUtil.callAndWait(() -> shape.getBoundsInLocal());
+        GuiTestSupport.click(shape, point.getCenterX(), point.getCenterY());
+        assertEquals(position, caret());
+        double tableY = tableAnchorScreenY();
+        double caretY = visibleCaretScreenY();
+        for (KeyCode key : new KeyCode[]{KeyCode.A, KeyCode.B, KeyCode.C, KeyCode.D}) {
+            GuiTestSupport.key(key);
+            text = text.substring(0, position) + key.getName().toLowerCase(java.util.Locale.ROOT)
+                    + text.substring(position);
+            assertEquals(++position, caret());
+            assertEquals(text, FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText()));
+            assertEquals(tableY, tableAnchorScreenY(), 0.5, "Table moved after " + key);
+            assertEquals(caretY, visibleCaretScreenY(), 0.5, "Caret moved vertically after " + key);
+        }
+    }
+
+    @Test void wrappedTableTextFitsItsRowWithCalculationButton() throws Exception {
+        open("""
+                | Bereich | Verbindliche Prüfungen |
+                | --- | --- |
+                | Vollständigkeit | Mengenvergleich der Befehls-IDs beider Oberflächen; alle Aktionen, Menügruppen, dynamischen Varianten und Überlaufmenüs haben zugeordnete Icons. |
+                | Kontext | Listenpunkt, normaler Absatz, Überschrift, Code, Tabelle, Bild, leeres Dokument, schreibgeschütztes Dokument, fehlende Datei und ungeeignete Auswahl. Verfügbarkeit aktualisiert sich ohne vorheriges Öffnen eines klassischen Menüs. |
+                | Ausführung | Derselbe Befehl führt in beiden Oberflächen zum gleichen Text-/Markdown-Ergebnis, zu gleicher Auswahl und identischem Undo/Redo. Toggles schalten einmal; Kürzel lösen einmal aus. Gemischt formatierte Auswahlen und der Abbruch geöffneter Dialoge werden berücksichtigt. |
+                """, true);
+        for (int width = 950; width <= 1080; width += 10) {
+            int targetWidth = width;
+            FxTestUtil.runAndWait(() -> stage.setWidth(targetWidth));
+            GuiTestSupport.pulses();
+            FxTestUtil.runAndWait(() -> {
+                var grid = (javafx.scene.layout.GridPane) editor.getControl().lookup(".table");
+                assertNotNull(editor.getControl().lookup(".table-calculation-button"));
+                for (int row = 1; row < 4; row++) {
+                    var flow = (javafx.scene.text.TextFlow) grid.getChildren().get(row * 2 + 1).lookup(".text-flow");
+                    double required = flow.prefHeight(flow.getWidth()) + flow.getLayoutY();
+                    double available = grid.getCellBounds(1, row).getHeight();
+                    assertTrue(required <= available + 0.5,
+                            "Width " + targetWidth + ", row " + row + ": " + required + " > " + available
+                                    + " (flow width " + flow.getWidth() + ", preferred " + flow.getPrefWidth() + ")");
+                }
+            });
+        }
+    }
+
+    @Test void typingShowsOnlyTheInsertionCaretOnEveryPulse() throws Exception {
+        open("| Name | Betrag | Ort |\n| --- | ---: | --- |\n| Hallo Welt | 42 | Berlin |\n", true);
+        int start = FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText().indexOf("42"));
+        go(start + 1);
+        var errors = new java.util.ArrayList<String>();
+        var observedOffsets = new java.util.HashSet<Integer>();
+        Runnable measure = () -> {
+            var control = editor.getControl();
+            var carets = control.lookupAll(".caret").stream()
+                    .filter(n -> n.isVisible() && n.getOpacity() > 0 && !n.getBoundsInLocal().isEmpty()).toList();
+            if (carets.size() > 1) errors.add("Visible carets: " + carets.size());
+            for (Node shape : carets) {
+                var flow = (javafx.scene.text.TextFlow) shape.getParent().lookup(".text-flow");
+                int offset = control.getCaretPosition() - start;
+                observedOffsets.add(offset);
+                var expected = new javafx.scene.shape.Path(flow.getCaretShape(offset, true));
+                double x = flow.localToScene(expected.getLayoutBounds()).getCenterX();
+                double actual = shape.localToScene(shape.getLayoutBounds()).getCenterX();
+                if (Math.abs(x - actual) > 1) errors.add(offset + ": " + actual + " vs " + x);
+            }
+        };
+        FxTestUtil.runAndWait(() -> stage.getScene().addPostLayoutPulseListener(measure));
+        try {
+            for (KeyCode key : new KeyCode[]{KeyCode.DIGIT1, KeyCode.DIGIT2, KeyCode.DIGIT3, KeyCode.DIGIT4}) {
+                GuiTestSupport.key(key);
+            }
+        } finally {
+            FxTestUtil.runAndWait(() -> stage.getScene().removePostLayoutPulseListener(measure));
+        }
+        assertTrue(errors.isEmpty(), errors.toString());
+        assertTrue(observedOffsets.containsAll(java.util.List.of(2, 3, 4, 5)), observedOffsets.toString());
+    }
+
+    @Test void typingKeepsWrappedRowsStableOnEveryPulse() throws Exception {
+        open("Einleitung\n\n| Bereich | Beschreibung |\n| --- | --- |\n"
+                + "| Kontext | " + "Ein langer Text in der Tabelle. ".repeat(5) + "|\n"
+                + "| Ausführung | Ergebnis |\n\nNach der Tabelle", true);
+        go(FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText().indexOf("Kontext") + 3));
+        checkStableTableDuringTyping();
+    }
+
+    @Test void typingKeepsThreeColumnBoundariesStableOnEveryPulse() throws Exception {
+        open("| Name | Betrag | Ort |\n| --- | --- | --- |\n| Hallo Welt | 42 | Berlin |\n", true);
+        String text = FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText());
+        go(text.indexOf("Hallo Welt") + 6);
+        checkStableTableDuringTyping();
+    }
+
+    private void checkStableTableDuringTyping() throws Exception {
+        var original = FxTestUtil.callAndWait(this::tableEdges);
+        var samples = new java.util.ArrayList<java.util.List<Double>>();
+        Runnable measure = () -> samples.add(tableEdges());
+        var initialWidths = new java.util.ArrayList<Double>();
+        Runnable beforeLayout = () -> {
+            var grid = (javafx.scene.layout.GridPane) editor.getControl().lookup(".table");
+            var box = (javafx.scene.layout.HBox) grid.getParent();
+            initialWidths.add(box.getPrefWidth() - grid.getPrefWidth());
+        };
+        FxTestUtil.runAndWait(() -> stage.getScene().addPreLayoutPulseListener(beforeLayout));
+        FxTestUtil.runAndWait(() -> stage.getScene().addPostLayoutPulseListener(measure));
+        try {
+            for (KeyCode key : new KeyCode[]{KeyCode.A, KeyCode.B, KeyCode.C, KeyCode.D}) {
+                GuiTestSupport.key(key);
+                assertEquals(original, FxTestUtil.callAndWait(this::tableEdges));
+            }
+        } finally {
+            FxTestUtil.runAndWait(() -> stage.getScene().removePostLayoutPulseListener(measure));
+            FxTestUtil.runAndWait(() -> stage.getScene().removePreLayoutPulseListener(beforeLayout));
+        }
+        assertFalse(samples.isEmpty());
+        assertFalse(initialWidths.isEmpty());
+        for (double width : initialWidths) assertEquals(26d, width, 0.01);
+        for (var edges : samples) assertEquals(original, edges);
+    }
+
+    private java.util.List<Double> tableEdges() {
+        var grid = (javafx.scene.layout.GridPane) editor.getControl().lookup(".table");
+        var edges = new java.util.ArrayList<Double>();
+        for (int column = 0; column < grid.getColumnCount(); column++) {
+            edges.add(grid.localToScreen(grid.getCellBounds(column, 0)).getMinX());
+        }
+        for (int row = 0; row < grid.getRowCount(); row++) {
+            var bounds = grid.localToScreen(grid.getCellBounds(0, row));
+            edges.add(bounds.getMinY());
+            edges.add(bounds.getMaxY());
+        }
+        return edges;
+    }
+
+    private Node visibleCaret() {
+        var carets = editor.getControl().lookup(".table").lookupAll(".caret").stream()
+                .filter(node -> node.isVisible() && node.getOpacity() > 0 && !node.getBoundsInLocal().isEmpty())
+                .toList();
+        assertEquals(1, carets.size());
+        return carets.getFirst();
+    }
+
+    private double visibleCaretScreenY() {
+        return FxTestUtil.callAndWait(() -> {
+            Node caret = visibleCaret();
+            return caret.localToScreen(caret.getBoundsInLocal()).getMinY();
+        });
     }
 
     private double tableAnchorScreenY() {
@@ -181,13 +359,130 @@ class TableMenuGuiTest {
         FxTestUtil.flushFxEvents();
     }
 
+    @Test void calculationButtonTargetsItsOwnTableWithoutMovingTheCaret() throws Exception {
+        open("Text 😀\n\n| Erste |\n| --- |\n| 12 |\n\n| Zweite |\n| --- |\n| 25 |");
+        go(1);
+        String original = markdown();
+        var buttons = FxTestUtil.callAndWait(() -> editor.getControl().lookupAll(".table-calculation-button")
+                .stream().map(javafx.scene.control.Button.class::cast)
+                .sorted(java.util.Comparator.comparingDouble(button -> button.localToScene(0, 0).getY())).toList());
+        assertEquals(2, buttons.size());
+        var button = buttons.getLast();
+        assertTrue(FxTestUtil.callAndWait(() -> button.isVisible() && button.getGraphic() != null
+                && button.getTooltip() != null && !button.getAccessibleText().isBlank()));
+        FxTestUtil.runAndWait(() -> {
+            var grid = button.getParent().lookup(".table");
+            assertTrue(grid.getBoundsInParent().getMaxX() <= button.getBoundsInParent().getMinX(),
+                    () -> "Grid " + grid.getBoundsInParent() + ", button " + button.getBoundsInParent());
+            assertTrue(button.localToScene(button.getBoundsInLocal()).getMaxX() <= stage.getWidth(),
+                    () -> "Button " + button.localToScene(button.getBoundsInLocal()) + ", window " + stage.getWidth());
+        });
+        GuiTestSupport.click(button, 10, 10);
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            var dialog = Window.getWindows().stream().filter(Window::isShowing)
+                    .map(window -> window.getScene().getRoot())
+                    .filter(javafx.scene.control.DialogPane.class::isInstance)
+                    .map(javafx.scene.control.DialogPane.class::cast).findFirst().orElseThrow();
+            var spreadsheet = (de.richcalcarea.javafx.SpreadsheetEditor) dialog.getContent();
+            assertEquals("Zweite", spreadsheet.grid().getModel().getValue(
+                    new de.richcalcarea.core.model.CellAddress(0, 0)).textValue());
+            ((javafx.scene.control.Button) dialog.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+        });
+        FxTestUtil.flushFxEvents();
+        assertEquals(original, markdown());
+        assertEquals(1, caret());
+    }
+
+    @Test void tableButtonsFollowDocumentAndSceneChanges() throws Exception {
+        open("Nur Text");
+        var control = editor.getControl();
+        String selector = ".table-calculation-button";
+        assertNull(FxTestUtil.callAndWait(() -> control.lookup(selector)));
+        FxTestUtil.runAndWait(() -> editor.setMarkdown("| Kopf |\n| --- |\n| Inhalt |"));
+        GuiTestSupport.pulses();
+        assertEquals(1, FxTestUtil.callAndWait(() -> control.lookupAll(selector).size()));
+        FxTestUtil.runAndWait(() -> {
+            var pane = (VBox) stage.getScene().getRoot();
+            pane.getChildren().remove(control);
+            pane.getChildren().add(control);
+        });
+        GuiTestSupport.pulses();
+        assertEquals(1, FxTestUtil.callAndWait(() -> control.lookupAll(selector).size()));
+        FxTestUtil.runAndWait(() -> editor.setMarkdown("Nur Text"));
+        GuiTestSupport.pulses();
+        assertNull(FxTestUtil.callAndWait(() -> control.lookup(selector)));
+    }
+
+    @Test void pageViewShowsCalculationButton() throws Exception {
+        open("| Titel |\n| --- |\n| Inhalt |");
+        var pages = FxTestUtil.callAndWait(() -> {
+            var view = new com.gluonhq.richtextarea.DocumentView();
+            var pane = (VBox) stage.getScene().getRoot();
+            pane.getChildren().remove(editor.getControl());
+            view.setEditor(editor.getControl());
+            view.setPageFormat(editor.getControl().getPageFormat());
+            VBox.setVgrow(view, Priority.ALWAYS);
+            pane.getChildren().add(view);
+            return view;
+        });
+        GuiTestSupport.awaitCondition(() -> pages.lookup(".page-view .table-calculation-button") != null,
+                "The page must display the table action");
+        FxTestUtil.runAndWait(() -> {
+            var button = (javafx.scene.control.Button) pages.lookup(".page-view .table-calculation-button");
+            javafx.application.Platform.runLater(button::fire);
+        });
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            var dialog = Window.getWindows().stream().filter(Window::isShowing)
+                    .map(window -> window.getScene().getRoot())
+                    .filter(javafx.scene.control.DialogPane.class::isInstance)
+                    .map(javafx.scene.control.DialogPane.class::cast).findFirst().orElseThrow();
+            assertInstanceOf(de.richcalcarea.javafx.SpreadsheetEditor.class, dialog.getContent());
+            ((javafx.scene.control.Button) dialog.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+        });
+        FxTestUtil.flushFxEvents();
+    }
+
+    @Test void calculationDialogAppliesFormulaAsOneUndoableEdit() throws Exception {
+        open("Einleitung\n\n| Betrag |\n| --- |\n| 12 |");
+        int position = FxTestUtil.callAndWait(() -> editor.getDocumentSnapshot().getText().indexOf("12") + 1);
+        go(position);
+        String original = markdown();
+        FxTestUtil.runAndWait(() -> {
+            var item = menu.getItems().stream().filter(entry -> "table.openCalculation".equals(entry.getId()))
+                    .findFirst().orElseThrow();
+            javafx.application.Platform.runLater(item::fire);
+        });
+        GuiTestSupport.pulses();
+        FxTestUtil.runAndWait(() -> {
+            var dialog = Window.getWindows().stream().filter(Window::isShowing)
+                    .map(window -> window.getScene().getRoot())
+                    .filter(javafx.scene.control.DialogPane.class::isInstance)
+                    .map(javafx.scene.control.DialogPane.class::cast).findFirst().orElseThrow();
+            var spreadsheet = (de.richcalcarea.javafx.SpreadsheetEditor) dialog.getContent();
+            spreadsheet.grid().getModel().setRawInput(new de.richcalcarea.core.model.CellAddress(2, 0), "=A2*2");
+            var apply = dialog.getButtonTypes().stream().filter(button -> button.getButtonData().isDefaultButton())
+                    .findFirst().orElseThrow();
+            ((javafx.scene.control.Button) dialog.lookupButton(apply)).fire();
+        });
+        FxTestUtil.flushFxEvents();
+        assertTrue(markdown().contains("| 24 |"));
+        assertTrue(markdown().contains("<!-- richcalcarea:v1 "));
+        assertEquals(position, caret());
+        FxTestUtil.runAndWait(() -> editor.getControl().getActionFactory().undo().execute(new javafx.event.ActionEvent()));
+        FxTestUtil.flushFxEvents();
+        assertEquals(original, markdown());
+    }
+
     @Test void menuDisablesTableOperationsOutsideTablesAndMutationsInReadonlyMode() throws Exception {
         open("Text\n\n| Name |\n| --- |\n| Wert |");
         go(1);
         showMenu();
         FxTestUtil.runAndWait(() -> {
             assertFalse(menu.getItems().getFirst().isDisable());
-            for (int index = 2; index < menu.getItems().size(); index++)
+            assertFalse(menu.getItems().getLast().isDisable(), "A new workbook can be inserted in text");
+            for (int index = 2; index < menu.getItems().size() - 1; index++)
                 if (!(menu.getItems().get(index) instanceof javafx.scene.control.SeparatorMenuItem))
                     assertTrue(menu.getItems().get(index).isDisable(), menu.getItems().get(index).getText());
         });
@@ -199,6 +494,8 @@ class TableMenuGuiTest {
             assertFalse(menu.getItems().get(2).isDisable(), "Export remains available for a readonly table");
             assertFalse(menu.getItems().get(3).isDisable(), "Copy remains available for a readonly table");
             assertTrue(menu.getItems().get(7).isDisable(), "Transpose is a mutation");
+            assertTrue(menu.getItems().getLast().isDisable());
+            assertFalse(menu.getItems().get(menu.getItems().size() - 2).isDisable());
             assertTrue(menu.getItems().getFirst().isDisable());
         });
         GuiTestSupport.key(KeyCode.ESCAPE);

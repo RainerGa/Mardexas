@@ -6,11 +6,13 @@
 #   ./start.sh
 #
 # Das Skript prüft die Voraussetzungen (Java 25, Maven), baut den Maven-Reactor
-# einschließlich des RichTextArea-Submoduls und startet danach den Editor.
+# einschließlich Rich Text Area und startet danach den Editor.
 #
 # Umgebungsvariablen (optional):
 #   JAVA_HOME   – Java-Installation (falls java nicht im PATH)
 #   MVN         – Maven-Binary (falls mvn nicht im PATH)
+#   MARDEXAS_LOCAL_RTA – auto (Standard), 1 (lokale Arbeitskopie erforderlich)
+#                        oder 0 (benachbarte Arbeitskopie ignorieren)
 
 set -euo pipefail
 
@@ -51,7 +53,27 @@ fi
 echo "Maven: $MVN_BIN"
 
 # ---------- Anwendung starten ----------
-# Erst den Reactor bauen und die Fork-Abhängigkeit lokal verfügbar machen.
+REACTOR_PROFILES=()
+# Maven aktiviert das Submodul automatisch. In der Entwicklungsumgebung
+# stattdessen die benachbarte Arbeitskopie mit derselben Maven-Version bauen.
+RTA_MODE="${MARDEXAS_LOCAL_RTA:-auto}"
+LOCAL_RTA_POM="$PROJECT_DIR/../rich-text-area/rta/pom.xml"
+if [[ "$RTA_MODE" == 1 && ! -f "$LOCAL_RTA_POM" ]]; then
+    echo "FEHLER: ../rich-text-area/rta/pom.xml fehlt." >&2
+    exit 1
+fi
+if [[ ( "$RTA_MODE" == auto || "$RTA_MODE" == 1 ) && -f "$LOCAL_RTA_POM" ]]; then
+    REACTOR_PROFILES+=("-Prich-text-area-local,!include-rich-text-area-module")
+    echo "Rich Text Area: ../rich-text-area/rta (lokale Arbeitskopie)"
+elif [[ -f "$PROJECT_DIR/rich-text-area/rta/pom.xml" ]]; then
+    echo "Rich Text Area: rich-text-area/rta (Submodul)"
+else
+    echo "Rich Text Area: Maven-Abhängigkeit"
+fi
+if [[ ! -f "$PROJECT_DIR/RichCalcArea/richcalcarea/pom.xml" &&
+      -f "$PROJECT_DIR/../RichCalcArea/RichCalcArea/richcalcarea/pom.xml" ]]; then
+    REACTOR_PROFILES+=(-Prichcalcarea-local)
+fi
 # Der Start überspringt die Tests; diese laufen separat mit `mvn test`.
 # IDE-Compiler dürfen die laufende Anwendung nicht mit partiell kompilierten
 # Klassen überschreiben. Beide Maven-Aufrufe verwenden dieselben, pro Modul
@@ -61,7 +83,8 @@ BUILD_DIRECTORY='-Dmardexas.build.directory=${project.basedir}/target/standalone
 echo "Starte Anwendung ..."
 echo
 
-"$MVN_BIN" -f "$PROJECT_DIR/pom.xml" "$BUILD_DIRECTORY" -pl editor -am -Dmaven.test.skip=true clean install
+"$MVN_BIN" -f "$PROJECT_DIR/pom.xml" "$BUILD_DIRECTORY" "${REACTOR_PROFILES[@]}" \
+    -pl editor -am -Dmaven.test.skip=true clean install
 # Native Bibliotheken müssen außerhalb geteilter Projektlaufwerke liegen.
 # Jede Instanz erhält einen privaten Cache; ein weiterer Start darf geladene
 # Bibliotheken weder überschreiben noch durch `clean` entfernen.

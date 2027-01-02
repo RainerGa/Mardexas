@@ -9,6 +9,7 @@ import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Menu;
@@ -64,6 +65,18 @@ public final class TableTools {
         return createMenu(editor, owner, new Interaction());
     }
 
+    public static void installCalculationButtons(MarkdownEditor editor) {
+        var control = editor.getControl();
+        var tools = new TableTools(editor, () -> control.getScene().getWindow(), new Interaction());
+        new TableCalculationButtons(control, position -> {
+            try {
+                tools.calculation(false, position);
+            } catch (RuntimeException failure) {
+                tools.error(failure);
+            }
+        });
+    }
+
     static Menu createMenu(MarkdownEditor editor, Supplier<Window> owner, Interaction interaction) {
         return new TableTools(editor, owner, interaction).menu();
     }
@@ -95,6 +108,9 @@ public final class TableTools {
                 item("table.joinNext", "Mit nächster Tabelle verbinden…", this::join),
                 item("table.calculateColumn", "Spalte berechnen…", () -> edit(this::calculate))
         );
+        menu.getItems().addAll(new SeparatorMenuItem(),
+                item("table.openCalculation", "In Tabellenkalkulation öffnen…", () -> calculation(false, exportedCaret(editor))),
+                item("table.newCalculation", "Neue Kalkulation einfügen…", () -> calculation(true, exportedCaret(editor))));
         menu.getProperties().put(CommandIdentity.REFRESH, (Runnable) () -> updateAvailability(menu));
         menu.setOnShowing(event -> updateAvailability(menu));
         updateAvailability(menu);
@@ -111,10 +127,49 @@ public final class TableTools {
             if (i < 2) item.setDisable(!editable || table != null);
             else item.setDisable(table == null || i > 3 && !editable);
         }
+        menu.getItems().getLast().setDisable(!editable || table != null);
+        menu.getItems().get(menu.getItems().size() - 2).setDisable(table == null);
         if (table != null) {
             menu.getItems().get(12).setDisable(!editable || table.getRows() < 2);
             menu.getItems().get(14).setDisable(!editable || table.getRows() < 2);
         }
+    }
+
+    private void calculation(boolean create, int caret) {
+        Document before = editor.getDocumentSnapshot();
+        var source = create ? null : TableDocuments.at(before, caret)
+                .orElseThrow(() -> new IllegalArgumentException("Bitte zuerst in eine Tabelle klicken."));
+        var book = CalculationTable.open(source, owner.get());
+        if (book == null) return;
+        int originalCaret = exportedCaret(editor);
+        var spreadsheet = new de.richcalcarea.javafx.SpreadsheetEditor(book);
+        spreadsheet.setEditable(editor.getControl().isEditable());
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Tabellenkalkulation");
+        dialog.setResizable(true);
+        dialog.getDialogPane().setPrefSize(1000, 680);
+        dialog.getDialogPane().setContent(spreadsheet);
+        ButtonType apply = new ButtonType("Übernehmen", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CANCEL);
+        if (spreadsheet.grid().isEditable()) dialog.getDialogPane().getButtonTypes().add(apply);
+        dialog.getDialogPane().lookupButton(ButtonType.CANCEL).requestFocus();
+        if (spreadsheet.grid().isEditable()) {
+            dialog.getDialogPane().lookupButton(apply).addEventFilter(javafx.event.ActionEvent.ACTION,
+                    event -> spreadsheet.commit());
+        }
+        if (show(dialog).orElse(null) != apply) return;
+        checkUnchanged(before, "Das Dokument wurde geändert. Bitte die Kalkulation erneut öffnen.");
+        Document result = CalculationTable.document(book, source);
+        if (create) {
+            Document insertion = TableDocuments.insertion(before, caret, TableDocuments.at(result, 0).orElseThrow().data());
+            result = CalculationTable.decorate(insertion, book);
+            editor.replaceRange(caret, caret, result, Selection.UNDEFINED);
+        } else {
+            int position = CalculationTable.resultCaret(source, result, originalCaret);
+            result = new Document(result.getText(), result.getDecorations(), position);
+            editor.replaceRange(source.start(), source.end(), result, Selection.UNDEFINED);
+        }
+        Platform.runLater(editor.getControl()::requestFocus);
     }
 
     private MenuItem item(String id, String text, Runnable action) {

@@ -100,6 +100,14 @@ Ribbon-Bedienung im Dokument-Tab und den modularen Anwendungsstart mit frischem
 Native-Cache und Standardgrafikpfad abdecken. Headless-Tests mit Software-Rendering
 decken diesen plattformspezifischen Startpfad nicht ab.
 
+`./start.sh` baut die benachbarte Arbeitskopie `../rich-text-area/rta` automatisch
+mit, wenn dort eine `pom.xml` liegt. Sonst verwendet es das initialisierte
+Submodul. Das Skript zeigt die gewählte Quelle vor dem Build an.
+`MARDEXAS_LOCAL_RTA=0 ./start.sh` ignoriert die benachbarte Arbeitskopie,
+`MARDEXAS_LOCAL_RTA=1 ./start.sh` setzt sie voraus. Für einen direkten
+Maven-Build mit der Arbeitskopie die Profile
+`'-Prich-text-area-local,!include-rich-text-area-module'` auswählen.
+
 Jeder Start erhält einen privaten JavaFX-Native-Cache unter dem lokalen `/tmp`,
 außerhalb geteilter Checkout-Dateisysteme. Nach regulärem Ende oder gemeldetem
 Anwendungsfehler wird er entfernt; unterbrochene Skripte können einen Cache

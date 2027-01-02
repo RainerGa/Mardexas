@@ -44,6 +44,7 @@ class StartTest(unittest.TestCase):
         maven.chmod(0o755)
         self.env = dict(os.environ, JAVA_HOME=str(home), MVN=str(maven),
                         START_TEST_LOG=str(self.log))
+        self.env.pop('MARDEXAS_LOCAL_RTA', None)
 
     def run_start(self):
         return subprocess.run(['bash', str(self.project / 'start.sh')],
@@ -63,6 +64,56 @@ class StartTest(unittest.TestCase):
         self.assertEqual(build[-2:], ['clean', 'install'])
         self.assertEqual(launch[:2], ['-f', str(self.project / 'editor/pom.xml')])
         self.assertEqual(launch[-1], 'javafx:run')
+
+    def test_local_calculation_module_only_when_project_module_absent(self):
+        local = self.root / 'RichCalcArea/RichCalcArea/richcalcarea/pom.xml'
+        embedded = self.project / 'RichCalcArea/richcalcarea/pom.xml'
+        profile = '-Prichcalcarea-local'
+        for module in (None, local, embedded):
+            with self.subTest(module=module):
+                if module:
+                    module.parent.mkdir(parents=True)
+                    module.touch()
+                result = self.run_start()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                build, launch = self.calls()[-2:]
+                self.assertEqual(profile in build, module == local)
+                self.assertNotIn(profile, launch)
+
+    def test_default_start_prefers_local_text_area_and_preserves_calc_profile(self):
+        for pom in (self.project / 'rich-text-area/rta/pom.xml',
+                    self.root / 'RichCalcArea/RichCalcArea/richcalcarea/pom.xml'):
+            pom.parent.mkdir(parents=True)
+            pom.touch()
+        local = self.root / 'rich-text-area/rta/pom.xml'
+        profile = '-Prich-text-area-local,!include-rich-text-area-module'
+        for mode, use_local in [('submodule only', False), ('both', True), ('pinned', False)]:
+            with self.subTest(mode=mode):
+                if mode == 'both':
+                    local.parent.mkdir(parents=True)
+                    local.touch()
+                if mode == 'pinned':
+                    self.env['MARDEXAS_LOCAL_RTA'] = '0'
+                result = self.run_start()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                build, launch = self.calls()[-2:]
+                self.assertEqual(profile in build, use_local)
+                self.assertIn('-Prichcalcarea-local', build)
+                self.assertNotIn(profile, launch)
+
+    def test_explicit_local_text_area_requires_checkout(self):
+        self.env['MARDEXAS_LOCAL_RTA'] = '1'
+        self.assertNotEqual(self.run_start().returncode, 0)
+        self.assertFalse(self.log.exists())
+        local = self.root / 'rich-text-area/rta/pom.xml'
+        local.parent.mkdir(parents=True)
+        local.touch()
+        result = self.run_start()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        build, launch = self.calls()
+        profile = '-Prich-text-area-local,!include-rich-text-area-module'
+        self.assertIn(profile, build)
+        self.assertNotIn(profile, launch)
 
     def test_failed_build_never_launches_old_classes(self):
         self.env['START_TEST_EXIT'] = '7'

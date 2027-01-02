@@ -555,7 +555,15 @@ public class MarkdownParser {
             String separator = c < separators.length ? separators[c].strip() : "";
             alignments.add(separator.endsWith(":") ? (separator.startsWith(":") ? javafx.scene.text.TextAlignment.CENTER : javafx.scene.text.TextAlignment.RIGHT) : javafx.scene.text.TextAlignment.LEFT);
         }
-        blocks.add(new TableBlock(rows.size(), columnCount, cells, alignments));
+        TableBlock table = new TableBlock(rows.size(), columnCount, cells, alignments);
+        if (i < lines.size()) {
+            String data = CalculationDecoration.readComment(lines.get(i));
+            if (data != null) {
+                table.setCalculation(data);
+                i++;
+            }
+        }
+        blocks.add(table);
         return i;
     }
 
@@ -1202,7 +1210,9 @@ public class MarkdownParser {
         javafx.scene.text.TextAlignment[][] alignments = new javafx.scene.text.TextAlignment[table.getRows()][table.getColumns()];
         for (int r = 0; r < table.getRows(); r++) for (int c = 0; c < table.getColumns(); c++) alignments[r][c] = table.getColumnAlignment(c);
         ParagraphDecoration pd = ParagraphDecoration.builder().presets()
-                .tableDecoration(new TableDecoration(table.getRows(), table.getColumns(), alignments))
+                .tableDecoration(table.calculation() == null
+                        ? new TableDecoration(table.getRows(), table.getColumns(), alignments)
+                        : new CalculationDecoration(alignments, table.calculation()))
                 .build();
         return new ParagraphSpec(inlines, pd, null);
     }

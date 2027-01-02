@@ -29,6 +29,7 @@
 module RichMarkDownEditor {
     requires transitive de.richmarkdown.plugins.runtime;
     requires transitive javafx.controls;
+    requires de.richcalcarea;
     requires transitive com.gluonhq.richtextarea;
     // java.awt.Desktop für das Öffnen von Links (RME-002)
     requires java.desktop;

@@ -59,7 +59,7 @@ class TableEditorTest {
         FxTestUtil.runAndWait(() -> editor.getControl().getActionFactory().undo().execute(new javafx.event.ActionEvent())); flush(); assertEquals(original, FxTestUtil.callAndWait(editor::getMarkdownSource));
         FxTestUtil.runAndWait(() -> { editor.getControl().setEditable(false); assertThrows(IllegalStateException.class, () -> TableTools.insert(editor, TableData.plain(java.util.List.of(java.util.List.of("A"))))); });
     }
-    @Test void menuContainsAllUserOperations() { MarkdownEditor editor = editor(""); FxTestUtil.runAndWait(() -> assertEquals(14, TableTools.createMenu(editor, () -> stage).getItems().stream().filter(item -> !(item instanceof javafx.scene.control.SeparatorMenuItem)).count())); }
+    @Test void menuContainsAllUserOperations() { MarkdownEditor editor = editor(""); FxTestUtil.runAndWait(() -> assertEquals(16, TableTools.createMenu(editor, () -> stage).getItems().stream().filter(item -> !(item instanceof javafx.scene.control.SeparatorMenuItem)).count())); }
     @Test void insertionAfterEmojiUsesExportedDocumentCoordinates() {
         MarkdownEditor editor = editor("😀 Anfang\n\nEnde");
         FxTestUtil.runAndWait(() -> {

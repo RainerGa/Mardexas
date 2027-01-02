@@ -30,6 +30,10 @@ import javafx.scene.text.TextAlignment;
  * Syntaxelement behandelt, nicht als separate Modellzeile.
  */
 public class TableBlock extends Block {
+    private String calculation;
+
+    void setCalculation(String data) { calculation = data; }
+    String calculation() { return calculation; }
 
     private final int rows;
     private final int columns;

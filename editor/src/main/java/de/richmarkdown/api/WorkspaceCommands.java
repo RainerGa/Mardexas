@@ -39,7 +39,7 @@ final class WorkspaceCommands {
             "links.checkWeb", "links.replaceDestination", "table.pasteTsv", "table.importDelimited",
             "table.exportDelimited", "table.copyRegion", "table.pasteRegion", "table.sortColumns", "table.transpose",
             "table.duplicateRow", "table.duplicateColumn", "table.moveRow", "table.moveColumn",
-            "table.split", "table.joinNext", "table.calculateColumn", "view.distractionFree", "view.focusParagraph",
+            "table.split", "table.joinNext", "table.calculateColumn", "table.openCalculation", "table.newCalculation", "view.distractionFree", "view.focusParagraph",
             "view.typewriter", "view.readingWidth", "ui.mode.classic", "ui.mode.ribbon", "tools.writingDashboard",
             "tools.accessibility", "tabs.new", "tabs.next", "tabs.previous", "tabs.sideBySide", "tabs.closeSideView",
             "tabs.reopenClosed", "tabs.close", "speech.read", "speech.stop", "search.folder", "insert.codeAssistant",
